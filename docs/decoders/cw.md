@@ -82,7 +82,7 @@ The diagram also shows which receiver settings reach the decoder (RF gain, RTL A
 No language model and no call database are used yet: the decoder reads exactly what was keyed. Calls in the station
 list are found by the call sign pattern (the word after DE first). Their country comes from the prefix
 (`static/callcty.js`: the ITU callsign series and the common DXCC entities inside them, such as Hawaii, Canary Islands,
-Sardinia or Scotland; EA8/OM2AMR = Canary Islands, /P and /M ignored); the same table gives the countries of FT8 and
+Sardinia or Scotland; EA8/OM3ABC = Canary Islands, /P and /M ignored); the same table gives the countries of FT8 and
 WSPR.
 
 ### SPAN Visible

@@ -61,7 +61,7 @@ Test beta (GitHub branch `1.2beta5`; continues 1.2beta4).
   the called station (a CQ fills only FROM), the name in the tooltip; also in the station popup of the map.
 - **WSPR:** a **Country** column with the flag and name; also in the station popup of the map.
 - From the callsign prefix (ITU series + the common DXCC entities: Hawaii, Alaska, Canary Islands, Sardinia, Scotland,
-  Wales…), not from the locator: EA8/OM2AMR = Canary Islands, /P and /M ignored, /MM and /AM none. A table built once in
+  Wales…), not from the locator: EA8/OM3ABC = Canary Islands, /P and /M ignored, /MM and /AM none. A table built once in
   the browser (~1500 prefixes, about 100 kB); no measurable CPU.
 
 #### General

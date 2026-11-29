@@ -1,5 +1,5 @@
 // Country of an amateur callsign from its prefix (ITU callsign series + the common DXCC entities inside them),
-// for DECODERS › FT8 and WSPR. Not from the locator: OM2AMR → Slovakia wherever it is, EA8/OM2AMR → Canary Islands.
+// for DECODERS › FT8 and WSPR. Not from the locator: OM3ABC → Slovakia wherever it is, EA8/OM3ABC → Canary Islands.
 // The prefix map is built once on the first lookup (~1500 keys); the longest matching prefix (up to 4 characters) wins.
 
 /* eslint-disable no-unused-vars */
@@ -91,7 +91,7 @@ function callCtyBuild() {
 // suffixes that do not change the country (/P portable, /M mobile, /QRP …); /MM and /AM are at sea / in the air
 const CALLCTY_SUFFIX = new Set(["P", "M", "QRP", "QRPP", "A", "B", "R", "T", "LH", "J", "X", "LGT"]);
 
-/** {cc, name} of the country of a callsign ("OM2AMR", "EA8/OM2AMR", "<OM2AMR>", "OM2AMR/P"), or null. */
+/** {cc, name} of the country of a callsign ("OM3ABC", "EA8/OM3ABC", "<OM3ABC>", "OM3ABC/P"), or null. */
 function callCountry(call) {
   if (!call) return null;
   let c = String(call).toUpperCase().replace(/[<>]/g, "");
@@ -100,7 +100,7 @@ function callCountry(call) {
   if (parts.some((p) => p === "MM" || p === "AM")) return null;
   parts = parts.filter((p) => !CALLCTY_SUFFIX.has(p) && !/^\d$/.test(p));
   if (!parts.length) return null;
-  // a prefix written to the call (EA8/OM2AMR, OM2AMR/EA8) is the shorter part
+  // a prefix written to the call (EA8/OM3ABC, OM3ABC/EA8) is the shorter part
   const p = parts.length > 1 ? parts.reduce((x, y) => (y.length < x.length ? y : x)) : parts[0];
   if (!/^[A-Z0-9]+$/.test(p) || (parts.length === 1 && !(/\d/.test(p) && /[A-Z]/.test(p)))) return null;
   if (!callCtyMap) callCtyBuild();
@@ -111,8 +111,8 @@ function callCountry(call) {
   return null;
 }
 
-/** The callsigns of an FT8 message by role: [to, from] ("DL1ABC OM2AMR -10" → [DL1ABC, OM2AMR], "CQ DX OM2AMR JN88" →
- *  [null, OM2AMR]). Tokens like ft8MsgHtml: not CQ / its modifier, reports, grids, 73. */
+/** The callsigns of an FT8 message by role: [to, from] ("DL1ABC OM3ABC -10" → [DL1ABC, OM3ABC], "CQ DX OM3ABC JN88" →
+ *  [null, OM3ABC]). Tokens like ft8MsgHtml: not CQ / its modifier, reports, grids, 73. */
 function ft8Calls(msg) {
   const w = String(msg || "").trim().split(/\s+/), calls = [];
   w.forEach((t, i) => {
