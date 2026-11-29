@@ -36,6 +36,14 @@ Test beta (GitHub branch `1.2beta5`; continues 1.2beta4).
   them, as Whisper writes on noise, is dropped). DEBUG has two sub-tabs now: GLOBAL (as before) and ATC-AI.
 - **Daily log** of the transcripts (LOG in DEBUG › ATC-AI or SETTINGS › DATA/LOG): `data\logs\atc`.
 
+#### FR24 receiver
+
+- **Registration, type and model** of the aircraft of the local FR24 receiver (its SBS stream has none) from adsb.fi:
+  in DECODERS › ADS-B with FR24 ticked (Reg / Type column, popup), in the COMPOSITE map detail (Type, Model) and in the
+  popup of the FR24 RECEIVER map layer. One request for all aircraft within 250 NM of the station at most once a
+  minute, only while the receiver is connected and an aircraft is unknown; the rest one by one. Measured about 0.16 s of
+  CPU per request (~0.3 % of a core), the cache below ~1.5 MB.
+
 #### ISM *(by Brano, [brjanicek](https://github.com/brjanicek))*
 
 - **Weak devices at 433.92 MHz:** three more narrow channels (433.89, 433.93, 434.01 MHz, 64 kS/s) with a lower minimum

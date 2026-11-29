@@ -121,7 +121,7 @@ async function fr24ComFeed() {
     if (a.lat == null) continue;
     items.push({ src: "fr24", id: a.icao, label: a.flight || a.icao, lat: a.lat, lon: a.lon, alt_m: a.alt == null ? null : Math.round(a.alt * 0.3048),
       t: a.pos_time || a.last, trail: tr, track: a.track,
-      air: { hex: a.icao, reg: "", flight: a.flight || "", type: "", desc: "", alt_ft: a.alt, gs_kt: a.gs, squawk: a.squawk || "",
+      air: { hex: a.icao, reg: (a.net && a.net.reg) || "", flight: a.flight || "", type: (a.net && a.net.type) || "", desc: (a.net && a.net.desc) || "", alt_ft: a.alt, gs_kt: a.gs, squawk: a.squawk || "",
         ground: !!a.ground, track: a.track, vs_fpm: a.vrate ?? null, gs: "", n: a.n || 0 } });
   }
   return { sources: ["fr24"], hist_sources: [], items, gs: [] };
@@ -164,6 +164,8 @@ async function fr24MapLoad() {
 function fr24MapPopup(a) {
   const esc = escHtml, c = icaoCountry(a.icao);
   const lines = [`<b>${esc(a.flight || a.icao)}</b> ICAO ${a.icao}${c ? ` · ${esc(c.name)}` : ""}`];
+  const n = a.net || {}, rt = [n.reg, n.type, n.desc].filter(Boolean).join(" · ");
+  if (rt) lines.push(`${esc(rt)} <span class="muted">(${esc(n.src || "adsb.fi")})</span>`);
   const nav = [a.squawk ? `squawk ${a.squawk}` : "", adsbAlt(a) ? `${adsbAlt(a)} ft` : "", a.vrate != null ? `${a.vrate > 0 ? "+" : ""}${a.vrate} ft/min` : "",
     adsbSpd(a) ? `${adsbSpd(a)} kt` : "", adsbTrk(a)].filter(Boolean).join(" · ");
   if (nav) lines.push(esc(nav));

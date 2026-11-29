@@ -863,6 +863,9 @@ class AdsbDecoder:
             if f.get("squawk"):
                 a["squawk"] = f["squawk"]
                 a["emergency"] = SQUAWK_EMERGENCY.get(f["squawk"], "")
+            if f.get("net") and not (a["net"] and a["net"].get("found")):
+                # registration / type the FR24 feed got from adsb.fi (no position: that one is the receiver's)
+                a["net"] = dict(f["net"], found=True, lat=None, lon=None, time=round(now, 1))
             if "lat" in f:
                 a["lat"], a["lon"], a["pos_time"] = f["lat"], f["lon"], now
                 qth = self.station()

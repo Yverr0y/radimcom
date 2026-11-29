@@ -92,6 +92,8 @@ ATC speech to text
 - AI · ATC block in SETTINGS > STATION; the text sooner (0.1 s gap, 8 CPU threads).
 - SETTINGS > DEBUG > ATC-AI: the transcripts whole with the callsign and "on the map", Whisper settings (beam, fallback,
   gap, initial prompt, hotwords); daily log data\logs\atc.
+FR24 receiver
+- Registration, type and model of its aircraft from adsb.fi (ADS-B, COMPOSITE, FR24 layer); one request a minute at most.
 ISM (by Brano)
 - Three more narrow channels at 433.92 MHz with a lower level: about 2-3x more transmissions on test recordings.
 - One shared FFT for all channels: about 42 % -> 10 % of a CPU core.

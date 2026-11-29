@@ -7,6 +7,10 @@ lines become aircraft (like the ADS-B decoder makes them), with a trail of each 
     FR24 receiver :30003 --SBS lines--> Fr24Feed (aircraft, trails) --> /api/fr24 (COMPOSITE map, SETTINGS › FR24 RECEIVER)
                                                                     +-> on_update(icao, fields) (the ADS-B decoder, FR24 ticked)
 
+The SBS stream has no registration and type: they come from adsb.fi (net, _net_loop) – one area request around the
+station every NET_AREA_EVERY_S while an aircraft is still unknown, /hex one by one for those it did not have. Only
+the aircraft heard by the receiver get them; nothing from adsb.fi is added as an aircraft.
+
 The settings are one for the station (data\\fr24.json: host, port, on). Every VFO server has its own Fr24Feed, but it
 holds the connection only while somebody wants the data (a request in the last IDLE_S, or keep() says so), so usually
 only the server of the open page is connected.
@@ -23,7 +27,7 @@ import urllib.request
 
 from flask import jsonify, request
 
-from adsb import bearing, distance_km
+from adsb import bearing, distance_km, net_lookup
 from paths import data
 
 CFG_FILE = data("fr24.json")
@@ -38,6 +42,13 @@ WEB_EVERY_S = 300         # the status page of the receiver is read this often w
 WEB_ROWS = (("radar", "FR24 radar code"), ("feeding", "FR24 feeding"), ("status", "Status"), ("uptime", "Uptime"),
             ("temp", "Temperature"), ("gps", "Antenna status"), ("sats", "Satellites used"), ("ac", "1090MHz aicraft"))
 EMERG_SQ = {"7500": "hijack", "7600": "radio failure", "7700": "emergency"}
+# Registration, type and model (the SBS stream has none) from adsb.fi: one area request around the station for all the
+# aircraft at once, then one by one (/hex) only those the area answer did not have. Only while connected.
+NET_AREA_URL = "https://opendata.adsb.fi/api/v2/lat/{:.4f}/lon/{:.4f}/dist/250"
+NET_AREA_EVERY_S = 60     # the area request at most this often (and only while an aircraft is still unknown)
+NET_GAP_S = 1.1           # adsb.fi allows 1 request per second
+NET_AGAIN_S = 300         # an aircraft adsb.fi did not know (or no internet) is asked again after this time
+NET_CACHE = 2000          # icao -> registration / type kept (also of aircraft gone for now), ~1.5 MB
 
 
 def _num(s, kind=float):
@@ -130,7 +141,11 @@ class Fr24Feed:
         self._web_t = -1e9                         # monotonic time of the last read (at once on the first connection)
         self._sock = None
         self._reset = False
+        self._net = {}                             # icao -> {"reg", "type", "desc", "src"} from adsb.fi (NET_CACHE)
+        self._net_ask = {}                         # icao -> time.time() of the last /hex request that found nothing
+        self._area_t = 0.0                         # time.time() of the last area answer
         threading.Thread(target=self._loop, name="fr24-sbs", daemon=True).start()
+        threading.Thread(target=self._net_loop, name="fr24-net", daemon=True).start()
 
     # ---------- settings and users ----------
 
@@ -284,7 +299,7 @@ class Fr24Feed:
                     del self.aircraft[min(self.aircraft, key=lambda k: self.aircraft[k]["last"])]
                 a = {"icao": icao, "flight": "", "alt": None, "gs": None, "track": None, "vrate": None, "squawk": "",
                      "emergency": "", "ground": False, "lat": None, "lon": None, "pos_time": None, "dist_km": None, "az": None,
-                     "first": now, "last": now, "n": 0, "_trail": collections.deque(maxlen=TRAIL)}
+                     "first": now, "last": now, "n": 0, "net": self._net.get(icao), "_trail": collections.deque(maxlen=TRAIL)}
                 self.aircraft[icao] = a
             a["n"] += 1
             a["last"] = now
@@ -306,10 +321,11 @@ class Fr24Feed:
                 sq = a["squawk"] if a["squawk"] in EMERG_SQ else ""
                 if not tr or now - tr[-1][2] >= TRAIL_EVERY_S or (len(tr[-1]) > 3) != bool(sq):
                     tr.append([f["lat"], f["lon"], round(now, 1)] + ([sq] if sq else []))
+            net = a["net"]
         cb = self.on_update
         if cb:
             try:
-                cb(icao, dict(f), now)
+                cb(icao, dict(f, net=net) if net else dict(f), now)
             except Exception:
                 pass
 
@@ -318,6 +334,68 @@ class Fr24Feed:
         with self.lock:
             for k in [k for k, a in self.aircraft.items() if now - a["last"] > STALE_S]:
                 del self.aircraft[k]
+
+    # ---------- registration, type and model from adsb.fi ----------
+
+    def _net_put(self, icao, info):
+        """Under the lock: the info into the cache and into the aircraft."""
+        self._net.pop(icao, None)
+        self._net[icao] = info
+        while len(self._net) > NET_CACHE:
+            del self._net[next(iter(self._net))]
+        a = self.aircraft.get(icao)
+        if a is not None:
+            a["net"] = info
+
+    def _net_area(self, qth):
+        """One request for all the aircraft adsb.fi sees within 250 NM of the station. True when it answered."""
+        try:
+            req = urllib.request.Request(NET_AREA_URL.format(qth[0], qth[1]), headers={"User-Agent": "RADIMCOM"})
+            with urllib.request.urlopen(req, timeout=8) as r:
+                d = json.load(r)
+        except Exception:
+            return False                  # no internet, adsb.fi down or rate limited: tried again later
+        ac = d.get("ac") or d.get("aircraft") or []
+        with self.lock:
+            for x in ac:
+                icao = str(x.get("hex") or "").upper()
+                if len(icao) != 6 or icao.startswith("~"):
+                    continue
+                # also an empty one (adsb.fi has no type for it): not asked again
+                self._net_put(icao, {"reg": x.get("r", ""), "type": x.get("t", ""), "desc": x.get("desc", ""), "src": "adsb.fi"})
+            self._area_t = time.time()
+        return True
+
+    def _net_loop(self):
+        area_mono = -1e9
+        while True:
+            time.sleep(NET_GAP_S)
+            if self.status != "connected":
+                continue
+            now = time.time()
+            with self.lock:
+                todo = [(k, a["first"]) for k, a in self.aircraft.items() if a["net"] is None]
+            if not todo:
+                continue
+            qth = self.station()
+            if qth and time.monotonic() - area_mono >= NET_AREA_EVERY_S:
+                area_mono = time.monotonic()
+                if self._net_area(qth):
+                    continue
+            # one by one: only those already there at the last area answer (a new one waits for the next area request)
+            todo = [k for k, first in todo if (first < self._area_t or not qth) and now - self._net_ask.get(k, 0) >= NET_AGAIN_S]
+            if not todo:
+                continue
+            icao = min(todo, key=lambda k: self._net_ask.get(k, 0))
+            self._net_ask[icao] = now
+            info = net_lookup(icao)
+            if info and info.get("found"):
+                with self.lock:
+                    self._net_put(icao, {"reg": info.get("reg", ""), "type": info.get("type", ""), "desc": info.get("desc", ""),
+                                         "src": info.get("src", "adsb.fi")})
+                self._net_ask.pop(icao, None)
+            if len(self._net_ask) > NET_CACHE:
+                self._net_ask = {k: t for k, t in self._net_ask.items() if now - t < NET_AGAIN_S}
 
     def info(self):
         with self.lock:
