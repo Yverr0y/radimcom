@@ -81,6 +81,8 @@ from sstv import SstvDecoder
 from acars import ACARS_FREQS, AcarsDecoder
 from vdl2 import VDL2_CENTER, VDL2_RATE, VDL2_REGIONS, Vdl2Decoder, region_freqs
 from dsd import PROTOCOLS as DSD_PROTOCOLS, SLOTS as DSD_SLOTS, DsdDecoder
+import drm as drm_mod
+from sdr import DRM_MODE
 from dab import CHANNEL_HZ, DAB_CHANNELS, DAB_DEFAULT, DAB_RATE, DabDecoder
 import ism as ism_mod
 from ism import ISM_DEFAULT, ISM_FREQS, ISM_RATE, IsmDecoder
@@ -250,7 +252,7 @@ def save_config_later():
 
 # ---------- daily decoder logs (turned on with LOG in the decoder card) ----------
 
-LOG_KEYS = ("ft8", "wefax", "cw", "rtty", "sstv", "acars", "dsd", "ism", "packet", "pocsag", "hfdl", "ais", "adsb", "wspr", "msk144", "meteor", "q65", "bpsk", "navtex", "atc")
+LOG_KEYS = ("ft8", "wefax", "cw", "rtty", "sstv", "acars", "dsd", "ism", "packet", "pocsag", "hfdl", "ais", "adsb", "wspr", "msk144", "meteor", "q65", "bpsk", "navtex", "atc", "drm")
 _tag = cfg.get("vfo") or ""
 logs = {"ft8": DayLog("ft8", _tag), "wefax": DayLog("wefax", _tag), "sstv": DayLog("sstv", _tag), "dsd": DayLog("dsd", _tag), "ism": DayLog("ism", _tag), "packet": DayLog("packet", _tag), "pocsag": DayLog("pocsag", _tag), "hfdl": DayLog("hfdl", _tag), "ais": DayLog("ais", _tag), "adsb": DayLog("adsb", _tag),
         "cw": TextLog("cw", _tag), "rtty": TextLog("rtty", _tag)}
@@ -260,6 +262,7 @@ logs["q65"] = DayLog("q65", _tag)
 logs["bpsk"] = DayLog("bpsk", _tag)
 logs["navtex"] = DayLog("navtex", _tag)
 logs["atc"] = DayLog("atc", _tag)
+logs["drm"] = DayLog("drm", _tag)
 logs["meteor"] = DayLog("meteor", _tag)
 _saved_logged = {"wefax": None, "sstv": None}
 
@@ -325,6 +328,8 @@ def decoder_event(kind, data):
             logs["atc"].write(atc_mod.log_line(data), data.get("t"))
         elif kind == "navtex" and log_on("navtex"):
             logs["navtex"].write(navtex_mod.log_line(data))
+        elif kind == "drm" and log_on("drm"):
+            logs["drm"].write(drm_mod.log_line(data))
         elif kind == "msk144" and log_on("msk144"):
             logs["msk144"].write(f"{_mhz(data['freq_hz'])} {data['snr']:+d} dB DF {data['df']} Hz frames {data['nav']} | {data['msg']}")
         elif kind == "meteor" and log_on("meteor"):
@@ -434,6 +439,7 @@ sstv = SstvDecoder(on_event=decoder_event)
 acars = AcarsDecoder(on_event=hub.event, tag=_tag)
 acars.log_on = log_on("acars")
 dsd = DsdDecoder(on_event=decoder_event)
+drm_dec = drm_mod.DrmDecoder(on_event=decoder_event)     # DRM mode: Dream (lib\drm\dream.exe)
 if cfg.get("dsd_protocol") in DSD_PROTOCOLS:
     dsd.protocol = cfg["dsd_protocol"]
 if cfg.get("dsd_slot") in DSD_SLOTS:
@@ -499,7 +505,7 @@ def state():
     capable = tx_capable()
     return dict(receiver.state(), ft8=ft8.enabled, ft8_error=ft8.error, wspr=wspr_dec.enabled, wspr_error=wspr_dec.error, wspr_info=wspr_dec.info, wspr_prog=wspr_dec.progress(), msk144=msk_dec.enabled, msk144_error=msk_dec.error, msk144_info=msk_dec.info, meteor=meteors.enabled, meteor_error=meteors.error, meteor_info=meteors.info, wefax=wefax.enabled, cw=cw.enabled, rtty=rtty.enabled, packet=packet.enabled, pocsag=pocsag.enabled, sonde=sonde.enabled, sonde_multi=sonde.multi,
                 sstv=sstv.enabled, acars=acars.enabled, vdl2=vdl2.enabled, vdl2_error=vdl2.error, vdl2_region=vdl2.region, cpdlc=acars.cpdlc_on,
-                dsd=dsd.info(), dab=dab.enabled, dab_error=dab.error, dab_channel=dab.channel, dab_sids=cfg.get("dab_sids") or {}, ism=ism.enabled, ism_error=ism.error, ism_raw=ism.raw, hfdl=hfdl.enabled, hfdl_error=hfdl.error, ais=ais.enabled, ais_error=ais.error, adsb=adsb.enabled, adsb_error=adsb.error, ism_hz=cfg.get("ism_hz", ISM_DEFAULT), audio_muted=audio_muted(), recording=recorder.state(), iq_rec=iq_recorder.state(), retro=retro.state(), **q65_dec.status(), **bpsk_dec.status(), **navtex_dec.status(), **atc_stt.status(),logs={k: log_on(k) for k in LOG_KEYS},
+                dsd=dsd.info(), dab=dab.enabled, dab_error=dab.error, dab_channel=dab.channel, dab_sids=cfg.get("dab_sids") or {}, ism=ism.enabled, ism_error=ism.error, ism_raw=ism.raw, hfdl=hfdl.enabled, hfdl_error=hfdl.error, ais=ais.enabled, ais_error=ais.error, adsb=adsb.enabled, adsb_error=adsb.error, ism_hz=cfg.get("ism_hz", ISM_DEFAULT), audio_muted=audio_muted(), recording=recorder.state(), iq_rec=iq_recorder.state(), retro=retro.state(), **q65_dec.status(), **bpsk_dec.status(), **navtex_dec.status(), **atc_stt.status(), **drm_dec.status(),logs={k: log_on(k) for k in LOG_KEYS},
                 **doppler_trsp(), antenna=cfg.get("antenna", ""),
                 tx_capable=capable, tx_enabled=bool(cfg.get("tx_enabled", False)),
                 can_tx=capable and bool(cfg.get("tx_enabled", False)) and hasattr(receiver.sdr, "tx_start"))
@@ -617,6 +623,7 @@ receiver = Receiver(
     on_demod=lambda audio, fs: None if receiver.scan.on else sstv.feed(audio, fs),
     on_meter=lambda db: hub.event("meter", {"db": round(db, 1)}),
     on_dsd=dsd.process,
+    on_drm=drm_dec.process,
 )
 receiver.on_wide = lambda db: hub.event("wide", {"db": round(db, 2)})   # SUN NOISE › Meter WIDE: the noise of the whole band
 receiver.on_voice = lambda audio, env, fs: atc_stt.feed(audio, env, fs, cfg["tune_hz"], cfg["mode"])   # ATC: before LPF / HPF
@@ -666,6 +673,8 @@ def on_raw(raw, fs, center_hz):
     adsb.feed_raw(raw, fs, center_hz)
     if sonde.enabled and sonde.multi:
         sonde.feed_wide(raw, fs, center_hz, visible_view(fs, center_hz))
+    if cw.enabled and cw.span == "visible":
+        cw.feed_raw(raw, fs, center_hz, visible_view(fs, center_hz))
 
 
 def visible_view(fs, center_hz):
@@ -694,6 +703,7 @@ def sync_dsd(mode=None):
     """dsd-fme runs only in the DSD mode and not under DAB (DAB keeps the mode of the VFO, but its sound comes from
     welle-cli: dsd-fme would only decode noise there)."""
     dsd.set_enabled((mode or cfg["mode"]) == DSD_MODE and not dab.enabled)
+    drm_dec.set_enabled((mode or cfg["mode"]) == DRM_MODE and not dab.enabled)    # Dream likewise (DRM mode)
 
 
 sync_dsd()
@@ -1155,6 +1165,7 @@ meteor_rec_mod.register(app, meteor_rec)      # /api/meteors/rec: GRAVES REC (th
 q65_mod.register(app, q65_dec)      # /api/q65: DECODERS › Q65 / JT65 (jt9 of WSJT-X)
 bpsk_mod.register(app, bpsk_dec)    # /api/bpsk: DECODERS › BPSK (satellite telemetry: FUNcube AO-40 FEC, AX.25)
 navtex_mod.register(app, navtex_dec)    # /api/navtex: DECODERS › NAVTEX (SITOR-B maritime safety information)
+drm_mod.register(app, drm_dec)      # /api/drm: the DRM tab (DRM mode: Dream's state, the stations heard)
 atc_mod.register(app, atc_stt, lambda on: (cfg.__setitem__("atc", on), save_config_later()))   # /api/atc: ATC key
 if cfg.get("atc"):
     atc_stt.set_enabled(True)       # the model loads in the background

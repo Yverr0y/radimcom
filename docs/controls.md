@@ -104,8 +104,9 @@ browser – and the **CUE** key of that VFO (orange LED): that VFO stays audible
 
     ![WEFAX decoder: the stations of DWD and Northwood, LPM, IOC, SLANT with ALIGN, AFC VFO, and the gallery of the last saved weather charts](images/decoders_wefax.png)
 
-  - CW: a skimmer – a table of up to 16 stations decoded at once (frequency, call, WPM, SNR and as much of the text
-    as the width takes); SPAN = filter passband or Wide ±3.4 kHz. A click opens a row: the whole text of the station,
+  - CW: a skimmer – a table of up to 16 stations decoded at once (frequency, call, country, WPM, SNR and as much of the
+    text as the width takes); SPAN = filter passband, Wide ±3.4 kHz or Visible (the whole spectrum shown on the
+    waterfall, up to 64 stations). A click opens a row: the whole text of the station,
     its operator profile and TUNE; the opened station is the followed one (LOG, audio spectrum bubble, TUNE in the
     header), AUTO follows the strongest again, CLR empties the table (stations on the air come back with empty text). The decoder measures the noise and the mark level
     itself, so it does not depend on the ALC or the volume.

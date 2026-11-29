@@ -1,0 +1,456 @@
+diff --git a/dream.pro b/dream.pro
+index 445639c..db2c182 100644
+--- a/dream.pro
++++ b/dream.pro
+@@ -182,8 +182,9 @@ unix:!cross_compile {
+     }
+ }
+ win32 {
+-    LIBS += -lfftw3-3
+-    !multimedia {
++    win32-g++:LIBS += -lfftw3
++    else:LIBS += -lfftw3-3
++    !multimedia:!radimcom {
+         exists($$OUT_PWD/include/portaudio.h) {
+           CONFIG += portaudio sound
+         }
+@@ -206,7 +207,9 @@ win32 {
+     exists($$OUT_PWD/include/opus/opus.h) {
+         CONFIG += opus
+     }
+-    LIBS += -lsetupapi -lwsock32 -lws2_32 -lzdll -ladvapi32 -luser32
++    win32-g++:LIBS += -lz
++    else:LIBS += -lzdll
++    LIBS += -lsetupapi -lwsock32 -lws2_32 -ladvapi32 -luser32
+     DEFINES += HAVE_SETUPAPI \
+     HAVE_LIBZ _CRT_SECURE_NO_WARNINGS
+     DEFINES -= UNICODE
+@@ -375,6 +378,13 @@ consoleio {
+     LIBS += -lpthread
+     message("with terminal user interface")
+ }
++radimcom {
++    CONFIG += sound
++    DEFINES += USE_RADIMCOM_STDIO
++    HEADERS += src/windows/StdioSound.h src/windows/StatusJson.h
++    SOURCES += src/windows/StdioSound.cpp src/windows/StatusJson.cpp
++    message("with RADIMCOM stdin / stdout and JSON status")
++}
+ HEADERS += \
+     src/AMDemodulation.h \
+     src/AMSSDemodulation.h \
+diff --git a/src/DrmReceiver.cpp b/src/DrmReceiver.cpp
+index 4f14d8a..475b8fc 100644
+--- a/src/DrmReceiver.cpp
++++ b/src/DrmReceiver.cpp
+@@ -52,6 +52,9 @@
+ #ifdef USE_CONSOLEIO
+ # include "linux/ConsoleIO.h"
+ #endif
++#ifdef USE_RADIMCOM_STDIO
++# include "windows/StatusJson.h"
++#endif
+ #if 0
+ #include <fcd.h>
+ #endif
+@@ -1058,6 +1061,9 @@ CDRMReceiver::Start()
+             Run();
+ #ifdef USE_CONSOLEIO
+             CConsoleIO::Update();
++#endif
++#ifdef USE_RADIMCOM_STDIO
++            CStatusJson::Update(this);
+ #endif
+         }
+         while (Parameters.eRunState == CParameter::RUNNING);
+diff --git a/src/SDC/SDCReceive.cpp b/src/SDC/SDCReceive.cpp
+index 6f2cbc9..b89354e 100644
+--- a/src/SDC/SDCReceive.cpp
++++ b/src/SDC/SDCReceive.cpp
+@@ -34,6 +34,9 @@
+ \******************************************************************************/
+ 
+ #include "SDC.h"
++#ifdef USE_RADIMCOM_STDIO
++# include "../windows/StatusJson.h"
++#endif
+ 
+ 
+ /* Implementation *************************************************************/
+@@ -912,7 +915,15 @@ _BOOLEAN CSDCReceive::DataEntityType9(CVector<_BINARY>* pbiData,
+ {
+     /* Check length -> must be 2 bytes */
+     if (iLengthOfBody != 2)
++    {
++#ifdef USE_RADIMCOM_STDIO
++        /* xHE-AAC: audio coding 11, the entity carries its codec configuration (longer than 2 bytes) */
++        (*pbiData).Separate(4);    /* short ID, stream ID */
++        if ((*pbiData).Separate(2) == 3)
++            tRadimcomXheSeen = time(NULL);
++#endif
+         return TRUE;
++    }
+ 
+     /* Init error flag with "no error" */
+     _BOOLEAN bError = FALSE;
+@@ -947,6 +958,9 @@ _BOOLEAN CSDCReceive::DataEntityType9(CVector<_BINARY>* pbiData,
+         break;
+ 
+     default: /* 11 */
++#ifdef USE_RADIMCOM_STDIO
++        tRadimcomXheSeen = time(NULL);     /* xHE-AAC */
++#endif
+         bError = TRUE;
+         break;
+     }
+diff --git a/src/sound/sound.h b/src/sound/sound.h
+index f9d5c1a..b249212 100644
+--- a/src/sound/sound.h
++++ b/src/sound/sound.h
+@@ -29,7 +29,12 @@
+ #ifndef _SOUND_H
+ #define _SOUND_H
+ 
+-#if defined(WIN32) && !defined(USE_PORTAUDIO) && !defined(USE_JACK) && !defined(QT_MULTIMEDIA_LIB)
++#if defined(USE_RADIMCOM_STDIO)
++/* RADIMCOM: signal on stdin, audio on stdout */
++# include "../windows/StdioSound.h"
++typedef CSoundInStdio CSoundIn;
++typedef CSoundOutStdio CSoundOut;
++#elif defined(WIN32) && !defined(USE_PORTAUDIO) && !defined(USE_JACK) && !defined(QT_MULTIMEDIA_LIB)
+ /* mmsystem sound interface */
+ # include "../windows/Sound.h"
+ #else
+diff --git a/src/windows/StatusJson.cpp b/src/windows/StatusJson.cpp
+new file mode 100644
+index 0000000..b21f23e
+--- /dev/null
++++ b/src/windows/StatusJson.cpp
+@@ -0,0 +1,146 @@
++/******************************************************************************\
++ * RADIMCOM addition to Dream 2.1.1: receiver state as JSON lines on stderr.
++ *
++ * This program is free software; you can redistribute it and/or modify it under
++ * the terms of the GNU General Public License as published by the Free Software
++ * Foundation; either version 2 of the License, or (at your option) any later
++ * version.
++ *
++\******************************************************************************/
++
++#include "StatusJson.h"
++#include "../DrmReceiver.h"
++#include "../tables/TableFAC.h"
++#include <cstdio>
++#include <string>
++#include <chrono>
++
++time_t tRadimcomXheSeen = 0;
++
++static char St(ETypeRxStatus s)
++{
++    switch (s) {
++    case CRC_ERROR:  return 'X';
++    case DATA_ERROR: return '*';
++    case RX_OK:      return 'O';
++    default:         return '-'; }
++}
++
++static string Esc(const string& s)
++{
++    string o;
++    for (size_t i = 0; i < s.size(); i++)
++    {
++        unsigned char c = (unsigned char)s[i];
++        if (c == '"' || c == '\\') { o += '\\'; o += (char)c; }
++        else if (c == '\n' || c == '\r' || c == '\v' || c == '\f') o += "\\n";
++        else if (c == '\t') o += ' ';
++        else if (c < 0x20) { }
++        else o += (char)c;
++    }
++    return o;
++}
++
++static const char* Codec(const CAudioParam& a)
++{
++    switch (a.eAudioCoding) {
++    case CAudioParam::AC_AAC:  return "AAC";
++    case CAudioParam::AC_CELP: return "CELP";
++    case CAudioParam::AC_HVXC: return "HVXC";
++    case CAudioParam::AC_OPUS: return "OPUS";
++    default:                   return ""; }
++}
++
++void CStatusJson::Update(CDRMReceiver* pDRMReceiver)
++{
++    static long long last = 0;
++    const long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
++        std::chrono::steady_clock::now().time_since_epoch()).count();
++    if (now - last < GUI_CONTROL_UPDATE_TIME)
++        return;
++    last = now;
++
++    CParameter& P = *pDRMReceiver->GetParameters();
++    P.Lock();
++    string j = "{";
++    char b[512];
++    snprintf(b, sizeof(b), "\"time\":\"%c\",\"frame\":\"%c\",\"fac\":\"%c\",\"sdc\":\"%c\",\"msc\":\"%c\"",
++             St(P.ReceiveStatus.TSync.GetStatus()), St(P.ReceiveStatus.FSync.GetStatus()),
++             St(P.ReceiveStatus.FAC.GetStatus()), St(P.ReceiveStatus.SDC.GetStatus()),
++             St(P.ReceiveStatus.SLAudio.GetStatus()));
++    j += b;
++    const bool sig = pDRMReceiver->GetAcquiState() == AS_WITH_SIGNAL;
++    snprintf(b, sizeof(b), ",\"signal\":%d,\"if\":%.1f", sig ? 1 : 0, (double)P.GetIFSignalLevel());
++    j += b;
++    if (sig)
++    {
++        const char* rob;
++        switch (P.GetWaveMode()) {
++        case RM_ROBUSTNESS_MODE_A: rob = "A"; break;
++        case RM_ROBUSTNESS_MODE_B: rob = "B"; break;
++        case RM_ROBUSTNESS_MODE_C: rob = "C"; break;
++        case RM_ROBUSTNESS_MODE_D: rob = "D"; break;
++        default:                   rob = "";  }
++        double bw;
++        switch (P.GetSpectrumOccup()) {
++        case SO_0: bw = 4.5; break;
++        case SO_1: bw = 5;   break;
++        case SO_2: bw = 9;   break;
++        case SO_3: bw = 10;  break;
++        case SO_4: bw = 18;  break;
++        case SO_5: bw = 20;  break;
++        default:   bw = 0;   }
++        const char* il = P.eSymbolInterlMode == CParameter::SI_LONG ? "2 s"
++                       : P.eSymbolInterlMode == CParameter::SI_SHORT ? "400 ms" : "";
++        const char* sdcq = P.eSDCCodingScheme == CS_1_SM ? "4-QAM" : P.eSDCCodingScheme == CS_2_SM ? "16-QAM" : "";
++        const char* mscq;
++        switch (P.eMSCCodingScheme) {
++        case CS_2_SM:    mscq = "16-QAM";       break;
++        case CS_3_SM:    mscq = "64-QAM";       break;
++        case CS_3_HMSYM: mscq = "HMsym 64-QAM"; break;
++        case CS_3_HMMIX: mscq = "HMmix 64-QAM"; break;
++        default:         mscq = "";             }
++        snprintf(b, sizeof(b), ",\"snr\":%.1f,\"wmer\":%.1f,\"mer\":%.1f,\"dc\":%.1f,\"offs\":%.2f"
++                 ",\"doppler\":%.2f,\"delay\":%.2f,\"mode\":\"%s\",\"bw\":%g,\"il\":\"%s\",\"sdcq\":\"%s\",\"mscq\":\"%s\""
++                 ",\"prot\":\"%d/%d\",\"na\":%d,\"nd\":%d",
++                 (double)P.GetSNR(), (double)P.rWMERMSC, (double)P.rMER, (double)P.GetDCFrequency(),
++                 (double)P.rResampleOffset, (double)P.rSigmaEstimate, (double)P.rMinDelay, rob, bw, il, sdcq, mscq,
++                 P.MSCPrLe.iPartB, P.MSCPrLe.iPartA, (int)P.iNumAudioService, (int)P.iNumDataService);
++        j += b;
++        if (P.iYear || P.iMonth || P.iDay || P.iUTCHour || P.iUTCMin)
++        {
++            snprintf(b, sizeof(b), ",\"utc\":\"%04d-%02d-%02d %02d:%02d\"", P.iYear, P.iMonth, P.iDay, P.iUTCHour, P.iUTCMin);
++            j += b;
++        }
++    }
++    snprintf(b, sizeof(b), ",\"xhe\":%d,\"sel\":%d,\"svc\":[", tRadimcomXheSeen && time(NULL) - tRadimcomXheSeen < 10 ? 1 : 0,
++             P.GetCurSelAudioService());
++    j += b;
++    bool first = true;
++    for (int i = 0; i < MAX_NUM_SERVICES; i++)
++    {
++        const CService& s = P.Service[i];
++        if (!s.IsActive())
++            continue;
++        const bool audio = s.eAudDataFlag == CService::SF_AUDIO;
++        const char* lang = s.iLanguage >= 0 && s.iLanguage < LEN_TABLE_LANGUAGE_CODE
++                         ? strTableLanguageCode[s.iLanguage].c_str() : "";
++        const char* prog = audio && s.iServiceDescr >= 0 && s.iServiceDescr < LEN_TABLE_PROG_TYPE_CODE_TOT
++                         ? strTableProgTypCod[s.iServiceDescr].c_str() : "";
++        snprintf(b, sizeof(b), "%s{\"i\":%d,\"id\":\"%X\",\"audio\":%d,\"kbps\":%.2f,\"codec\":\"%s\",\"sbr\":%d,\"stereo\":%d",
++                 first ? "" : ",", i, (unsigned)s.iServiceID, audio ? 1 : 0, (double)P.GetBitRateKbps(i, !audio),
++                 audio ? Codec(s.AudioParam) : "", audio && s.AudioParam.eSBRFlag == CAudioParam::SB_USED ? 1 : 0,
++                 audio && s.AudioParam.eAudioMode != CAudioParam::AM_MONO ? 1 : 0);
++        j += b;
++        j += ",\"label\":\"" + Esc(s.strLabel) + "\",\"lang\":\"" + Esc(lang) + "\",\"lang2\":\"" + Esc(s.strLanguageCode)
++           + "\",\"country\":\"" + Esc(s.strCountryCode) + "\",\"prog\":\"" + Esc(prog) + "\"";
++        if (audio)
++            j += ",\"text\":\"" + Esc(s.AudioParam.strTextMessage) + "\"";
++        j += "}";
++        first = false;
++    }
++    j += "]}\n";
++    P.Unlock();
++    fputs(j.c_str(), stderr);
++    fflush(stderr);
++}
+diff --git a/src/windows/StatusJson.h b/src/windows/StatusJson.h
+new file mode 100644
+index 0000000..8379257
+--- /dev/null
++++ b/src/windows/StatusJson.h
+@@ -0,0 +1,31 @@
++/******************************************************************************\
++ * RADIMCOM addition to Dream 2.1.1
++ *
++ * Description:
++ * Writes the receiver state as one JSON object per line to stderr (every
++ * GUI_CONTROL_UPDATE_TIME ms), for the program that runs Dream as a decoder.
++ *
++ * This program is free software; you can redistribute it and/or modify it under
++ * the terms of the GNU General Public License as published by the Free Software
++ * Foundation; either version 2 of the License, or (at your option) any later
++ * version.
++ *
++\******************************************************************************/
++
++#ifndef _STATUSJSON_H
++#define _STATUSJSON_H
++
++#include <ctime>
++
++class CDRMReceiver;
++
++/* set by the SDC decoder when a service uses audio coding 11 (xHE-AAC), which Dream 2.1.1 cannot decode */
++extern time_t tRadimcomXheSeen;
++
++class CStatusJson
++{
++public:
++    static void Update(CDRMReceiver* pDRMReceiver);
++};
++
++#endif
+diff --git a/src/windows/StdioSound.cpp b/src/windows/StdioSound.cpp
+new file mode 100644
+index 0000000..500b63f
+--- /dev/null
++++ b/src/windows/StdioSound.cpp
+@@ -0,0 +1,80 @@
++/******************************************************************************\
++ * RADIMCOM addition to Dream 2.1.1: sound "card" on stdin / stdout.
++ *
++ * This program is free software; you can redistribute it and/or modify it under
++ * the terms of the GNU General Public License as published by the Free Software
++ * Foundation; either version 2 of the License, or (at your option) any later
++ * version.
++ *
++\******************************************************************************/
++
++#include "StdioSound.h"
++#include <cstdio>
++#include <cstdlib>
++#ifdef _WIN32
++# include <io.h>
++# include <fcntl.h>
++#endif
++
++static void SetBinary(FILE* f)
++{
++#ifdef _WIN32
++    _setmode(_fileno(f), _O_BINARY);
++#else
++    (void)f;
++#endif
++}
++
++CSoundInStdio::CSoundInStdio()
++{
++    SetBinary(stdin);
++}
++
++_BOOLEAN CSoundInStdio::Init(int, int, _BOOLEAN)
++{
++    return FALSE;
++}
++
++_BOOLEAN CSoundInStdio::Read(CVector<short>& psData)
++{
++    const size_t n = (size_t)psData.Size();
++    size_t got = 0;
++    while (got < n)
++    {
++        const size_t r = fread(&psData[(int)got], sizeof(short), n - got, stdin);
++        if (r == 0)
++            exit(0);    /* the feeding program closed the pipe: we are done */
++        got += r;
++    }
++    return FALSE;
++}
++
++void CSoundInStdio::Enumerate(vector<string>& names, vector<string>&)
++{
++    names.push_back("-");
++}
++
++CSoundOutStdio::CSoundOutStdio()
++{
++    SetBinary(stdout);
++}
++
++_BOOLEAN CSoundOutStdio::Init(int, int, _BOOLEAN)
++{
++    return FALSE;
++}
++
++_BOOLEAN CSoundOutStdio::Write(CVector<short>& psData)
++{
++    const size_t n = (size_t)psData.Size();
++    if (n == 0)
++        return FALSE;
++    if (fwrite(&psData[0], sizeof(short), n, stdout) != n || fflush(stdout) != 0)
++        exit(0);        /* nobody reads the audio any more */
++    return FALSE;
++}
++
++void CSoundOutStdio::Enumerate(vector<string>& names, vector<string>&)
++{
++    names.push_back("-");
++}
+diff --git a/src/windows/StdioSound.h b/src/windows/StdioSound.h
+new file mode 100644
+index 0000000..37fcaee
+--- /dev/null
++++ b/src/windows/StdioSound.h
+@@ -0,0 +1,52 @@
++/******************************************************************************\
++ * RADIMCOM addition to Dream 2.1.1
++ *
++ * Description:
++ * Sound "card" on the standard streams: the signal (interleaved 16 bit I/Q or
++ * stereo, native endian) is read from stdin, the decoded audio (interleaved
++ * 16 bit stereo) is written to stdout. End of stdin or a closed stdout ends
++ * the process. Used when Dream runs as a decoder behind another program.
++ *
++ * This program is free software; you can redistribute it and/or modify it under
++ * the terms of the GNU General Public License as published by the Free Software
++ * Foundation; either version 2 of the License, or (at your option) any later
++ * version.
++ *
++\******************************************************************************/
++
++#ifndef _STDIOSOUND_H
++#define _STDIOSOUND_H
++
++#include "../sound/soundinterface.h"
++
++class CSoundInStdio : public CSoundInInterface
++{
++public:
++    CSoundInStdio();
++    virtual ~CSoundInStdio() {}
++    virtual _BOOLEAN Init(int iSampleRate, int iNewBufferSize, _BOOLEAN bNewBlocking);
++    virtual _BOOLEAN Read(CVector<short>& psData);
++    virtual void     Enumerate(vector<string>& names, vector<string>& descriptions);
++    virtual string   GetDev() { return sDev; }
++    virtual void     SetDev(string sNewDev) { sDev = sNewDev; }
++    virtual void     Close() {}
++private:
++    string sDev;
++};
++
++class CSoundOutStdio : public CSoundOutInterface
++{
++public:
++    CSoundOutStdio();
++    virtual ~CSoundOutStdio() {}
++    virtual _BOOLEAN Init(int iSampleRate, int iNewBufferSize, _BOOLEAN bNewBlocking);
++    virtual _BOOLEAN Write(CVector<short>& psData);
++    virtual void     Enumerate(vector<string>& names, vector<string>& descriptions);
++    virtual string   GetDev() { return sDev; }
++    virtual void     SetDev(string sNewDev) { sDev = sNewDev; }
++    virtual void     Close() {}
++private:
++    string sDev;
++};
++
++#endif

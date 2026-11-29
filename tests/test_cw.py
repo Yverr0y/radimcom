@@ -155,6 +155,40 @@ class TestJson(unittest.TestCase):
         self.assertTrue(events)
 
 
+class TestVisible(unittest.TestCase):
+    def test_two_stations_in_the_view(self):
+        """SPAN VISIBLE: dongle samples (256 kS/s), two stations 60 kHz apart, both decoded, JSON-safe info."""
+        import json
+        fs, center, view = 256000.0, 7_000_000.0, (6_960_000.0, 7_040_000.0)
+        texts = {-30000.0: "CQ CQ DE OM2AMR OM2AMR K", 30000.0: "QRL? DE DL5XY GM OM TNX 73"}
+        rnd = random.Random(8)
+        envs = {f0: bench.envelope(bench.keying(t, 22, rnd), 8000.0) for f0, t in texts.items()}
+        n = int(max(len(e) for e in envs.values()) / 8000.0 * fs)
+        t = np.arange(n) / fs
+        rs = np.random.default_rng(2)
+        sig = np.sqrt(1.0 / (500 * 10 ** (10 / 10)) * fs / 2)
+        x = sig * (rs.standard_normal(n) + 1j * rs.standard_normal(n))
+        for f0, e in envs.items():
+            x += np.interp(t * 8000.0, np.arange(len(e)), e, right=0.0) * np.exp(2j * np.pi * f0 * t)
+        x = x.astype(np.complex64)
+        d = cw.CwDecoder(lambda k, v: None, mode="skimmer")
+        d.set_options(span="visible")
+        d.set_enabled(True)
+        for i in range(0, n, 65536):
+            d.feed(np.zeros(16, np.complex64), 32000.0, np.float64(7_010_000.0), (150.0, 3350.0))   # VFO: ignored
+            d._vis_block(x[i: i + 65536], fs, np.float64(center), view)
+        got = {round(c.tone): bench.norm("".join(c.text)) for c in d.channels}
+        self.assertEqual(len(got), 2)
+        for f0, text in texts.items():
+            tone = min(got, key=lambda k: abs(k - f0))
+            self.assertLess(abs(tone - f0), 5)
+            self.assertLess(bench.cer(text, got[tone]), 0.1)
+        i = d.info()
+        json.dumps(i)
+        self.assertAlmostEqual(i["channels"][0]["freq_hz"], center - 30000.0, delta=5)
+        self.assertAlmostEqual(i["channels"][0]["tone_hz"], -40000, delta=10)    # shown from the tuned frequency
+
+
 class TestPieces(unittest.TestCase):
     def test_find_call(self):
         self.assertEqual(cw.find_call("CQ CQ DE OM2AMR OM2AMR K"), "OM2AMR")

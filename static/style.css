@@ -5439,3 +5439,39 @@ details[data-sec=vmaps] > .map-opts-body:empty { display: none; }
 .cs-photo img { display: block; width: 100%; height: auto; max-height: 150px; object-fit: cover; }
 .cs-photo span { position: absolute; right: 4px; bottom: 3px; max-width: calc(100% - 8px); overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; padding: 0 5px; border-radius: 3px; background: rgba(0, 0, 0, .55); color: #e8eef4; font: 10px/1.5 system-ui, sans-serif; }
+
+/* ---------- DRM mode (static/drm.js): the DRM tab in blocks like SETTINGS › STATION, the tall DRM key ---------- */
+/* MODE: DRM in the 6th column, upper row (FM WFM LSB AM SAM DRM / DAB DSD USB CW DSB –); the place under it stays free */
+.r-keys #modes [data-v="DRM"] { grid-column: 6; grid-row: 1; }
+/* blocks: SYNC SIGNAL MODE CODING CHANNEL SERVICE(2) / TEXT(5) SERVICES(2); the rows as high as their content: every block
+   always has the same lines ("–" while empty), so nothing jumps when data comes */
+.drm-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 2fr); grid-template-rows: auto auto;
+  gap: 8px; margin: 8px 0; }
+.drm-grid .sdg-b { overflow: hidden; }
+.drm-grid .sdg-b.drm-wide { grid-column: 1 / 6; }
+.drm-grid .sdg-b.drm-svc { grid-column: 6; grid-row: 1; }
+.drm-grid .sdg-b.drm-svcs { grid-column: 6; grid-row: 2; }
+.drm-grid .sdg-b .chips { flex-wrap: nowrap; overflow: hidden; }
+.drm-grid .sdg-b .chips .sdg-c { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drm-grid .drm-label { font-size: 14px; }
+.drm-grid .drm-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 12px; }
+.drm .c-drm-st { width: 160px; }
+.drm .c-drm-snr { width: 70px; }
+.drm .c-drm-mode { width: 70px; }
+.drm .c-drm-aud { width: 100px; }
+.drm td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ===== Country of a callsign (static/callcty.js): FT8 TO / FROM columns, WSPR Country column, the map popups ===== */
+.callcty { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font: 11px system-ui, sans-serif; color: var(--muted); vertical-align: middle; }
+.callcty img { width: 18px; height: 13px; object-fit: cover; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .15); }
+.ft8-tbl col.c-cty { width: 56px; }
+.wspr-tbl col.c-cty { width: 150px; }
+/* CW skimmer: CTY column (flag + code) right after CALL */
+.cw-st col.c-cty { width: 60px; }
+.cw-st td.cty { text-overflow: ellipsis; }
+.cw-st td.cty .callcty { display: inline; margin-left: 0; }
+.cw-st td.cty .callcty img { margin-right: 4px; vertical-align: -2px; }
+.ft8 .ft8-tbl:not(.wspr-tbl) td.cty,.ft8 .ft8-tbl:not(.wspr-tbl) th.cty { padding-left: 4px; padding-right: 4px; }
+/* in a table cell inline (not flex), so a long name is cut with … (the whole name is in the tooltip of the cell) */
+.ft8-tbl td.cty .callcty { display: inline; margin-left: 0; }
+.ft8-tbl td.cty .callcty img { margin-right: 5px; vertical-align: -2px; }

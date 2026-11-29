@@ -92,11 +92,12 @@ const BANDWIDTHS = {
   USB: [1800, 2400, 2700, 3000],
   CW: [300, 500, 800, 1200],
   DSD: [12500],      // fixed channel width of the digital voice decoder
+  DRM: [10000],      // fixed channel width of the DRM decoder (static/drm.js)
 };
 // STEP keys: the same four steps in every mode; WFM remembers its own chosen step, the other modes share one
 const STEPS = [10, 100, 1000, 10000];
 // MODE keys: the demodulator modes and DAB (not a demodulator: DAB on with the DAB tab; lit while DAB runs)
-const MODE_KEYS = ["FM", "WFM", "LSB", "AM", "DAB", "DSD", "USB", "CW"];   // 2 rows; AM beside SAM (5th column), LSB above USB
+const MODE_KEYS = ["FM", "WFM", "LSB", "AM", "DAB", "DSD", "USB", "CW", "DRM"];   // 2 rows; AM beside SAM (5th column), LSB above USB; DRM one tall key (6th)
 const stepSet = (mode) => (mode === "WFM" ? "wfm" : "narrow");
 const STEP_SETS = { narrow: STEPS, wfm: STEPS };
 const STEP_KEYS = { narrow: "step", wfm: "stepWfm" };   // browser storage
@@ -1494,6 +1495,14 @@ for (const ev of ["click", "pointerdown", "wheel", "dblclick", "contextmenu"]) {
 }
 $("specCfg").addEventListener("mouseenter", renderSpecSchemes);   // the "Waterfall" sample follows the waterfall scheme
 renderSpecSchemes();
+// SHOW BANDPLAN INFO / SHOW MEMORIES in SPECTRUM SETTINGS (per browser, default on)
+let specShowBandplan = recall("specBandplan") !== "0", specShowMems = recall("specMems") !== "0";
+$("specBandplan").checked = specShowBandplan;
+$("specMems").checked = specShowMems;
+$("specBandplan").addEventListener("change", (e) => {
+  specShowBandplan = e.target.checked; store("specBandplan", specShowBandplan ? "1" : "0"); drawAxis();
+});
+$("specMems").addEventListener("change", (e) => { specShowMems = e.target.checked; store("specMems", specShowMems ? "1" : "0"); });
 
 // Spectrum zero (bar under the spectrum gear): the bottom edge of the spectrum moved against the noise floor in
 // 5 dB steps, −20 … +20 dB. + hides the noise, − shows more of it. Kept in the browser.
@@ -1993,7 +2002,7 @@ const MEM_COLOR = "#7ee0a8";
 let memTagBoxes = [];
 function drawMemTags(ctx, w, modeLabel) {
   memTagBoxes = [];
-  if (!mems.length) return;
+  if (!mems.length || !specShowMems) return;
   const v = viewNow();
   const f0 = v.c - v.span / 2, f1 = v.c + v.span / 2;
   const list = mems.filter((m) => m.tag !== false && m.freq_hz >= f0 && m.freq_hz <= f1)
@@ -2066,7 +2075,7 @@ function drawAxis() {
   ctx.font = "bold 10px system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  for (const [a, b, label, kind] of BANDPLAN) {
+  for (const [a, b, label, kind] of specShowBandplan ? BANDPLAN : []) {
     if (b < f0 || a > f1) continue;
     const [bg, strip, ink] = BANDPLAN_STYLES[kind];
     const x0 = Math.max(0, freqToX(a, w)), x1 = Math.min(w, freqToX(b, w));
@@ -2105,7 +2114,7 @@ function bandsAt(f) {
 $("axis").addEventListener("mousemove", (e) => {
   const cv = $("axis");
   const f = xToFreq(e.offsetX, cv.clientWidth);
-  const hits = bandsAt(f);
+  const hits = specShowBandplan ? bandsAt(f) : [];
   const tip = hits.map(([, , label, , desc]) => `${label}: ${desc}`).join("\n");
   if (cv.title !== tip) cv.title = tip;
 });
@@ -2124,7 +2133,7 @@ function passX(w) {
 }
 
 function bwEdgeAt(x, w) {
-  if (st.mode === "DSD") return null;      // fixed width
+  if (st.mode === "DSD" || st.mode === "DRM") return null;      // fixed width
   const [x0, x1] = passX(w);
   const d0 = st.mode === "USB" ? Infinity : Math.abs(x - x0);
   const d1 = st.mode === "LSB" ? Infinity : Math.abs(x - x1);
@@ -2706,7 +2715,7 @@ function renderRds() {
   $("dynExpInfo").textContent = !expOn ? "EXP off" : !ei ? "" : `${ei.auto ? "AUTO" : "manual"}${st.dyn_exp_fast ? " FAST" : ""} · sens ${ei.sens} · depth ${Math.round(ei.depth_db)} dB · hold ${ei.hold_ms} ms`
     + ` · SNR ${ei.snr_db == null ? "…" : Math.round(ei.snr_db) + " dB"}`;
   $("agcSmooth").checked = st.agc_smooth !== false;
-  const afiMode = st.mode !== "WFM" && st.mode !== "DSD";
+  const afiMode = st.mode !== "WFM" && st.mode !== "DSD" && st.mode !== "DRM";
   const atuMode = ATU_MODES.includes(st.mode);
   $("atuKey").disabled = !atuMode;
   $("atuKey").classList.toggle("on", atuMode && !!st.autotune);
@@ -3567,7 +3576,7 @@ function addFt8(d, fresh) {
     const sep = document.createElement("tr");
     const odd = Math.floor(Number(String(d.time).slice(-2)) / 15) % 2;   // 00/30 = even slot, 15/45 = odd
     sep.className = "cycle " + (odd ? "odd" : "even");
-    sep.innerHTML = `<td colspan="6"><span class="cy-t">${d.time}</span><span class="cy-n">0</span>` +
+    sep.innerHTML = `<td colspan="8"><span class="cy-t">${d.time}</span><span class="cy-n">0</span>` +
       `<span class="cy-s">${odd ? "2nd / odd" : "1st / even"}</span><i class="cy-strip"></i></td>`;
     tb.prepend(sep);
   }
@@ -3585,7 +3594,7 @@ function addFt8(d, fresh) {
     `<td class="snr ${snrCls}"><div class="cf"><span class="snr-v">${d.snr > 0 ? "+" : ""}${d.snr}</span><span class="snr-b"><i style="width:${(lvl * 100).toFixed(0)}%"></i></span></div></td>` +
     `<td class="num ${dtCls}">${d.dt >= 0 ? "+" : ""}${d.dt.toFixed(1)}</td>` +
     `<td class="hz"><div class="cf"><span class="hz-b"><i style="left:${pos.toFixed(1)}%"></i></span><span class="hz-v">${d.df}</span></div></td>` +
-    `<td class="num fq">${fmtKHz(d.freq_hz, 1)}</td><td class="msg">${ft8MsgHtml(d.msg)}</td>`;
+    `<td class="num fq">${fmtKHz(d.freq_hz, 1)}</td><td class="msg" title="${escHtml(d.msg)}">${ft8MsgHtml(d.msg)}</td>${ft8CtyCells(d.msg)}`;
   // New messages go to the top, right under the separator of their cycle.
   tb.insertBefore(tr, sep.nextSibling);
   const n = sep.querySelector(".cy-n");
@@ -3807,7 +3816,7 @@ const ft8LabelHtml = (s) => `${escHtml(s.call)} ${ft8RxChip(s.snr)}`;
 function ft8Popup(s) {
   const da = s.lat != null ? ft8DistAz(s.lat, s.lon) : null;
   const band = ft8BandOf(s.freq_hz);
-  return `<b class="ft8-pop-call">${escHtml(s.call)}</b>${s.grid ? ` <span class="ft8-pop-grid">${escHtml(s.grid)}</span>` : ""}<br>` +
+  return `<b class="ft8-pop-call">${escHtml(s.call)}</b>${s.grid ? ` <span class="ft8-pop-grid">${escHtml(s.grid)}</span>` : ""}${callCtyHtml(s.call)}<br>` +
     (da ? `${da.km.toLocaleString("en")} km · az ${da.az}°<br>` : "") +
     `<span class="ft8-pop-msg">${ft8MsgHtml(s.msg)}</span><br>` +
     `${ft8RxChip(s.snr, true)} · ${fmtKHz(s.freq_hz, 1)} kHz${band ? ` (${band} m)` : ""}<br>` +
@@ -3937,6 +3946,7 @@ function vfoAutoTab() {
   if (MAP_ONLY) return;
   if (st && st.dab) { setBodyTab("dab", false); return; }        // a mode with its own tab
   if (st && st.mode === "DSD") { setBodyTab("dsd", false); return; }
+  if (st && st.mode === "DRM") { setBodyTab("drm", false); return; }
   const run = DEC_PAGES.find((p) => decRunning(p.key));
   if (run && !decPageSaved) setDecPage(run.key, false);
   setBodyTab(run ? "dec" : "scope");
@@ -3962,6 +3972,7 @@ function guessBodyTab() {
   bodyTabGuess = false;
   if (st && st.dab) { setBodyTab("dab", false); return; }        // a mode with its own tab
   if (st && st.mode === "DSD") { setBodyTab("dsd", false); return; }
+  if (st && st.mode === "DRM") { setBodyTab("drm", false); return; }
   const run = DEC_PAGES.find((p) => decRunning(p.key));
   if (run && !decPageSaved) setDecPage(run.key, false);
   setBodyTab(run ? "dec" : "scope");
@@ -3991,6 +4002,7 @@ function setBodyTab(tab, save = true) {
   $("dabPane").hidden = tab !== "dab";
   $("dsdPane").hidden = tab !== "dsd";
   if (tab === "dsd") $("dsdTabDot").hidden = true;
+  $("drmPane").hidden = tab !== "drm";
   $("amsatPane").hidden = tab !== "sat";
   $("settingsCard").hidden = tab !== "set";
   $("memPane").hidden = tab !== "mem";
@@ -4110,7 +4122,9 @@ function renderModeTabs() {
   const dab = !!st.dab, dsd = st.mode === "DSD" && !dab;
   $("dabTab").hidden = !dab;
   $("dsdTab").hidden = !dsd;
-  if ((bodyTab === "dab" && !dab) || (bodyTab === "dsd" && !dsd)) setBodyTab("scope");
+  const drm = st.mode === "DRM" && !dab;
+  $("drmTab").hidden = !drm;
+  if ((bodyTab === "dab" && !dab) || (bodyTab === "dsd" && !dsd) || (bodyTab === "drm" && !drm)) setBodyTab("scope");
 }
 // decoders that need the raw samples, sample rate and centre of their own RTL-SDR dongle
 const DEC_RTL_ONLY = { vdl2: "VDL2", ism: "ISM" };
@@ -8972,7 +8986,7 @@ function cwRow(id) {
   let r = cwRows.get(id);
   if (r) return r;
   const tr = document.createElement("tr");
-  const cells = ["num", "call", "num", "num"].map((cl) => { const td = document.createElement("td"); td.className = cl; tr.append(td); return td; });
+  const cells = ["num", "call", "cty", "num", "num"].map((cl) => { const td = document.createElement("td"); td.className = cl; tr.append(td); return td; });
   const td = document.createElement("td");
   td.className = "txt";
   const box = document.createElement("div"), inner = document.createElement("span"), det = document.createElement("div");
@@ -9018,9 +9032,15 @@ function renderCwTable(i) {
     const fresh = !cwRows.has(c.id);
     const r = cwRow(c.id);
     if (fresh || !cwTexts.has(c.id)) cwTexts.set(c.id, { t: c.text, c: c.conf });   // seed with the end of its text
-    const [f, call, wpm, snr] = r.cells;
+    const [f, call, cty, wpm, snr] = r.cells;
     f.textContent = fmtKHz(c.freq_hz, 2);
-    call.textContent = c.call || "—";
+    if (call.dataset.call !== (c.call || "")) {   // only on a change: no flag reloads every refresh
+      call.dataset.call = c.call || "";
+      call.textContent = c.call || "—";
+      const v = callCountry(c.call);
+      cty.innerHTML = callCtyShort(c.call);
+      cty.title = v ? `${c.call}: ${v.name}` : "";
+    }
     wpm.textContent = c.acquired ? c.wpm : "…";
     snr.textContent = Math.round(c.snr_db);
     r.tr.className = [c.id === i.cur ? "cur" : "", c.present ? "" : "gone", cwOpen.has(c.id) ? "open" : ""].join(" ").trim();
@@ -12976,8 +12996,8 @@ async function loadMems() {
 // MEMORIES tab: the memory editor (CHANNELS, GROUPS, IMPORT, EXPORT; by Brano, brjanicek). A click on a row of CHANNELS
 // recalls the channel, so the table is also the list to tune from.
 // DAB: the channel of the memory is recalled (DAB on with it); DSD: the digital voice mode. Both have a fixed width.
-const MEM_MODES = ["AM", "FM", "WFM", "LSB", "USB", "CW", "DAB", "DSD"];
-const MEM_FIXED_BW = { DAB: 1536000, DSD: 12500 };
+const MEM_MODES = ["AM", "FM", "WFM", "LSB", "USB", "CW", "DAB", "DSD", "DRM"];
+const MEM_FIXED_BW = { DAB: 1536000, DSD: 12500, DRM: 10000 };
 let dabChannelList = [];     // [[channel, centre Hz]] from /api/state
 
 /** id -> names of the other memories on the same frequency (within 50 Hz) and mode, or the same DAB channel. */
@@ -14288,6 +14308,7 @@ function onStatus(s) {
   bpskStatus(s);
   navtexStatus(s);
   atcStatus(s);      // AUDIO › ATC key (static/atc.js)
+  drmStatus(s);      // DRM mode: the DRM tab and the AD (static/drm.js)
   mtStatus(s);
   decBandsMark(s);
   $("wefaxOn").checked = s.wefax;
@@ -14459,6 +14480,7 @@ function connectEvents(v) {
   on("packeteye", drawPktEye);
   on("packetspec", drawPktSpec);
   on("dsdcall", (c) => { addDsdCall(c); if (bodyTab !== "dsd") $("dsdTabDot").hidden = false; });
+  on("drm", drmAdd);   // DRM: a station / text message heard (static/drm.js)
   on("acars", (m) => { acarsReceive(m); decActivity(st && st.vdl2 ? "vdl2" : "acars"); });
   on("cpdlc", (c) => { if (c.imi === "ATN") { addAtn(c, true); decActivity("vdl2"); } });   // others come inside "acars"
   on("ft8", () => decActivity("ft8"));
@@ -14583,7 +14605,7 @@ function renderVfoAnns(row, s) {
   a("nf").classList.toggle("on", ["AM", "LSB", "USB"].includes(s.mode) && !!s.notch);
   a("sp").classList.toggle("on", !!s.spur_on);
   a("alc").classList.toggle("on", ["AM", "LSB", "USB", "CW"].includes(s.mode) && s.audio_agc !== false);
-  a("afi").classList.toggle("on", s.mode !== "WFM" && s.mode !== "DSD" && !!s.afi);
+  a("afi").classList.toggle("on", s.mode !== "WFM" && s.mode !== "DSD" && s.mode !== "DRM" && !!s.afi);
   a("asq").classList.toggle("on", ["AM", "FM", "WFM"].includes(s.mode) && !!s.auto_sql_on);
   a("nb").classList.toggle("on", !["WFM", "DAB"].includes(s.mode) && !!s.nb);
   a("nth").classList.toggle("on", ["AM", "LSB", "USB", "CW"].includes(s.mode) && !!s.dyn);
@@ -15043,6 +15065,7 @@ async function selectVfo(v, keepTab) {
   wsprReset();
   mskReset();
   q65Reset();
+  drmReset();
   bpskReset();
   navtexReset();
   mtTarget();        // GRAVES: a reset only when the page shows another VFO now (it stays on the VFO where GRAVES runs)
@@ -15110,6 +15133,7 @@ async function loadDecoders() {
   await wsprLoad(v);
   await mskLoad(v);
   await q65Load(v);
+  await drmLoad(v);
   await bpskLoad(v);
   await navtexLoad(v);
   mtLoad(mtTarget());
@@ -20066,6 +20090,7 @@ function sdgDemodPic(mode, sb) {
     p = `<path d="${d}"/>`;
   } else if (mode === "DAB") p = base + '<path class="sb" d="M8 22V7H72V22"/>' + '<path class="th" d="' + Array.from({ length: 15 }, (_, i) => `M${12 + i * 4} 8V21`).join("") + '"/>';
   else if (mode === "DSD") p = '<path d="M2 18H10V6H18V14H26V22H34V10H42V6H50V18H58V14H66V22H72V10H78"/>';
+  else if (mode === "DRM") p = base + '<path class="sb" d="M22 22V7H58V22"/>' + '<path class="th" d="' + Array.from({ length: 8 }, (_, i) => `M${26 + i * 4} 8V21`).join("") + '"/>';   // a narrow OFDM block
   else return "";
   return `<svg class="sdg-dpic" viewBox="0 0 80 24" aria-hidden="true">${p}</svg>`;
 }
@@ -20175,7 +20200,9 @@ function sdgLane(v) {
   // DSD: the FM discriminator goes straight into the DSD voice decoder (no HUM … AFI), its voice through LPF / HPF to
   // the output – the decoder sits in the audio chain, not at its end
   const dsdOn = mode === "DSD";                        // (DAB first: under DAB dsd-fme is off)
-  if (dsdOn) aChain.splice(0, aChain.length, lpfC, hpfC);
+  const drmOn = mode === "DRM";                        // DRM: the same place, Dream decodes the channel baseband
+  if (dsdOn || drmOn) aChain.splice(0, aChain.length, lpfC, hpfC);
+  const drmB = drmOn ? drmSdgBlock(s) : "";            // static/drm.js
   // DSD as its own block between DEMOD and AUDIO (in the AUDIO column, which has the room)
   const dsdB = dsdOn ? sdgBlk("DSD", `<span class="v">${escHtml(s.dsd.proto || "auto")}</span>` +
     (s.dsd.error ? `<span class="err">${escHtml(s.dsd.error)}</span>` : "<span>voice</span>"), `${s.dsd.error ? "lit bad" : "lit"} k-dec sdg-dsd`,
@@ -20293,7 +20320,7 @@ function sdgLane(v) {
   // AGC+ -> ASQ: along the bottom of the row up into the ASQ chip in AUDIO (placed by sdgPlace)
   const asqL = !hasSq ? "" : `<i class="sdg-asql${agcAsq ? " on" : ""}" title="AGC+ ${agcAsq ? "switches the auto squelch (ASQ) on" : "does not switch ASQ on now"}">` +
     `<i class="up"></i><em>AGC+ → ASQ ${agcAsq ? "ON" : "OFF"}</em></i>`;
-  return head + [ant, sdr, meterOnly(iq, why && !keepIq), meterOnly(mixer, why && !keepIq), meterOnly(spB, why && !keepIq), meterOnly(filt, why), idle(demod, why), dsdOn ? `<div class="sdg-pair">${dsdB}${idle(audio, why)}</div>` : idle(audio, why),
+  return head + [ant, sdr, meterOnly(iq, why && !keepIq), meterOnly(mixer, why && !keepIq), meterOnly(spB, why && !keepIq), meterOnly(filt, why), idle(demod, why), dsdOn || drmOn ? `<div class="sdg-pair">${dsdB || drmB}${idle(audio, why)}</div>` : idle(audio, why),
     dec, `<i class="sdg-busc"></i>`].join("") + out + bbl + wfB + agc + (why ? smB.replace('class="sdg-sml', 'class="sdg-sml nouse') : smB) + raw + recB + atcB + ctl + dop + asqL +
     // DAB: the sound comes from the DAB decoder on the raw IQ – a line from IQ DECODERS along the bottom up into OUTPUT
     (s.dab ? `<i class="sdg-dabl" title="DAB: the audio of the station comes from the DAB decoder (welle-cli) on the raw IQ samples">` +
@@ -21268,7 +21295,7 @@ function wsprAdd(d, fresh) {
     wsprCycle = d.time;
     const sep = document.createElement("tr");
     sep.className = "cycle even";
-    sep.innerHTML = `<td colspan="9"><span class="cy-t">${d.time}</span><span class="cy-n">0</span><span class="cy-s">2 min cycle</span></td>`;
+    sep.innerHTML = `<td colspan="10"><span class="cy-t">${d.time}</span><span class="cy-n">0</span><span class="cy-s">2 min cycle</span></td>`;
     tb.prepend(sep);
   }
   const sep = tb.firstChild;
@@ -21284,6 +21311,7 @@ function wsprAdd(d, fresh) {
     `<td class="snr ${snrCls}"><div class="cf"><span class="snr-v">${d.snr > 0 ? "+" : ""}${d.snr}</span><span class="snr-b"><i style="width:${(lvl * 100).toFixed(0)}%"></i></span></div></td>` +
     `<td class="num${Math.abs(d.dt) > 2 ? " dt-bad" : ""}">${d.dt >= 0 ? "+" : ""}${d.dt.toFixed(1)}</td><td class="num">${d.drift > 0 ? "+" : ""}${d.drift}</td>` +
     `<td class="num fq">${(d.freq_hz / 1e6).toFixed(6)}</td><td class="msg"><span class="t-call">${escHtml(d.call || d.msg)}</span></td>` +
+    `<td class="cty" title="${escHtml(callCountry(d.call)?.name || "")}">${callCtyHtml(d.call)}</td>` +
     `<td class="msg"><span class="t-grid">${escHtml(d.grid || "")}</span></td><td class="num pwr">${pwr}</td><td class="num">${km != null ? km : ""}</td>`;
   tb.insertBefore(tr, sep.nextSibling);
   const n = sep.querySelector(".cy-n");
@@ -21430,7 +21458,7 @@ function wsprPopup(s) {
   const band = wsprBandOf(s.freq_hz);
   const w = s.dbm != null ? 10 ** (s.dbm / 10) / 1000 : null;
   const pwr = s.dbm == null ? "" : ` · ${s.dbm} dBm (${w >= 1 ? `${+w.toFixed(w >= 10 ? 0 : 1)} W` : `${Math.round(w * 1000)} mW`})`;
-  return `<b class="ft8-pop-call">${escHtml(s.call)}</b>${s.grid ? ` <span class="ft8-pop-grid">${escHtml(s.grid)}</span>` : ""}<br>` +
+  return `<b class="ft8-pop-call">${escHtml(s.call)}</b>${s.grid ? ` <span class="ft8-pop-grid">${escHtml(s.grid)}</span>` : ""}${callCtyHtml(s.call)}<br>` +
     (da ? `${da.km.toLocaleString("en")} km · az ${da.az}°<br>` : "") +
     `${wsprRxChip(s.snr, true)} · ${(s.freq_hz / 1e6).toFixed(6)} MHz${band ? ` (${band} m)` : ""}<br>` +
     `drift ${s.drift > 0 ? "+" : ""}${s.drift ?? 0} Hz${pwr}<br>` +

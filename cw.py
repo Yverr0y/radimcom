@@ -14,6 +14,10 @@ Timing and characters:
   an adaptive operator profile (log-normal lengths of dot, dash and the three gaps, each learned separately:
   hand keying, bug, Farnsworth) gives the probability of each element -> beam search over all ways to read the
   elements; a character is written when all likely readings agree on it, with a confidence 0..1.
+SKIMMER VISIBLE (span "visible"): the stations are searched in the whole spectrum shown on the waterfall (its zoom),
+  from the dongle samples instead of the VFO channel: one FFT a block (overlap-save, ≈ 8 Hz bins) gives both the
+  detection spectrum (Hann by a 3-point convolution, local noise per 4 kHz) and each station's samples (its bins,
+  an inverse FFT to ≈ 8 kHz); from there on the chain is the same. Worker thread of its own, only while it is on.
 """
 import collections
 import math
@@ -22,9 +26,11 @@ import re
 import threading
 
 import numpy as np
+import scipy.fft as scipy_fft
 from scipy.ndimage import maximum_filter1d
 from scipy.signal import lfilter
 from scipy.special import i0e
+from scipy.stats import gamma as gamma_dist
 
 from sdr import lowpass
 
@@ -44,6 +50,15 @@ MASK = ((80.0, 10.0), (250.0, 20.0))   # (Hz, dB): a peak this close and this mu
 DROP_SEC = 20.0        # s, a silent channel is removed (SKIMMER)
 FOLLOW_LOST_SEC = 3.0  # s, auto-follow switches to another station after this long silence
 WIDE_SPAN = 3400.0     # Hz, SKIMMER WIDE: searches ± this around the tuned frequency, whatever the filter
+VIS_BIN_HZ = 8.0       # Hz, about: bin of the VISIBLE channelizer (block = fs / 2·VIS_BIN_HZ, a power of two)
+VIS_MAX_CH = 64       # stations decoded at once in VISIBLE
+VIS_EDGE = 0.45        # × fs: the usable part of the dongle band (its edges alias)
+VIS_NOISE_BINS = 512   # bins of one local noise median (≈ 4 kHz)
+VIS_EMA = 1 / 8        # weight of one half second in the detection spectrum (≈ 4 s memory)
+VIS_PRIME_BINS = 32768 # history for PRIME_SEC only while the visible part is at most this many bins (≤ 12 MB)
+VIS_PFA = 0.01        # false stations a look allowed by the threshold for a new one (over all the bins)
+VIS_DROP_NEW = 3.0     # s, a silent channel that never learned its level is dropped this soon (a noise peak)
+VIS_QUEUE = 8         # dongle blocks waiting for the worker (more: the oldest are skipped)
 NB_SIGMA = 4.5         # noise blanker: sample amplitude × noise RMS
 NB_MARK = 3.0          # ... and × the strongest mark level (whichever is higher)
 NB_MAX_MS = 20         # longer bursts are a signal, not a crash, and are kept
@@ -573,17 +588,76 @@ class Channel:
             return "straight"
         return None
 
-    def info(self, dial):
+    def info(self, dial, ref=None):
+        """dial: frequency the tone is relative to; ref: the tuned frequency the shown offset (tone_hz) is from."""
         p = self.prof.info()
         wpm = round(1200 / self.dot_ms)
         # Farnsworth: letters at full speed, longer gaps between them; effective speed from PARIS (31 dots + 19 gap units)
         farn = self.acquired and p["ic"] > 4.5
         eff = round(1200 / self.dot_ms * 50 / (31 + 4 * p["ic"] + p["iw"] + 0.0)) if farn else wpm
-        return {"id": self.id, "tone_hz": round(self.tone), "freq_hz": round(dial + self.tone), "wpm": wpm,
+        ref = dial if ref is None else ref
+        return {"id": self.id, "tone_hz": round(dial + self.tone - ref), "freq_hz": round(dial + self.tone), "wpm": wpm,
                 "eff_wpm": eff, "farnsworth": bool(farn), "snr_db": round(10 * math.log10(max(self.snr, 1e-3)), 1),
                 "present": bool(self.present), "call": self.call, "key": self.key_type(), "acquired": self.acquired,
                 "text": "".join(self.text)[-TEXT_TAIL:], "conf": _conf_digits(list(self.conf)[-TEXT_TAIL:]),
                 "profile": p}
+
+
+class _VisChz:
+    """VISIBLE: one FFT of the previous + the current block (overlap-save, N = 2·S points). A station takes the
+    M = N/D bins around its even bin k (so the blocks join without a phase step), tapered from rate/4, delayed by a
+    linear phase (a causal filter) and an inverse FFT gives its samples at rate = fs/D ≥ RATE."""
+
+    def __init__(self, fs):
+        self.fs = fs
+        self.S = 1 << max(10, int(round(math.log2(fs / (2 * VIS_BIN_HZ)))))
+        self.N = 2 * self.S
+        self.bin_hz = fs / self.N
+        d = 1
+        while fs / (d * 2) >= RATE and d * 2 <= self.S // 16:
+            d *= 2
+        self.D = d
+        self.M = self.N // d
+        self.rate = fs / d
+        f = (np.arange(self.M) - self.M // 2) * self.bin_hz
+        a = np.clip((np.abs(f) - self.rate / 4) / (self.rate / 4), 0, 1)
+        tau = 16 * d                                                  # input samples, a multiple of D
+        self.h = (0.5 * (1 + np.cos(np.pi * a)) * np.exp(-2j * np.pi * (np.arange(self.M) - self.M // 2) * tau / self.N)
+                  ).astype(np.complex64)
+        self.off = np.arange(-(self.M // 2), self.M - self.M // 2)
+        self.prev = np.zeros(self.S, np.complex64)
+        self.X = None
+
+    def frame(self, cur):
+        self.X = scipy_fft.fft(np.concatenate((self.prev, cur)), overwrite_x=True)   # complex64 in and out
+        self.prev = cur
+
+    def bin_of(self, hz):
+        return 2 * int(round(hz / self.bin_hz / 2))
+
+    def span(self, X, a, b):
+        """Bins a..b (signed, inclusive) of X in frequency order: slices, no index arrays."""
+        if a >= 0 or b < 0:
+            return X[a % self.N: b % self.N + 1]
+        return np.concatenate((X[a % self.N:], X[:b + 1]))
+
+    def cut(self, X, ks, base=0):
+        """Samples of the current block for the stations on bins ks; X is the whole FFT (base 0) or a part of it
+        that starts at bin `base` (signed, the history)."""
+        idx = np.asarray(ks)[:, None] + self.off[None, :]
+        idx = idx % self.N if base == 0 else idx - base
+        y = scipy_fft.ifft(np.fft.ifftshift(X[idx] * self.h[None, :], axes=1), axis=1) * np.float32(self.M / self.N)
+        return y[:, self.M // 2:]
+
+
+def _to_iq(raw):
+    """Dongle samples as complex64 ±1: uint8 I/Q of an RTL, or already complex."""
+    if raw.dtype == np.complex64:
+        return raw
+    iq = raw.astype(np.float32).view(np.complex64)
+    iq -= np.complex64(127.5 + 127.5j)
+    iq *= np.float32(1 / 127.5)
+    return iq
 
 
 # ---------- decoder ----------
@@ -597,13 +671,18 @@ class CwDecoder:
         self.conf = collections.deque(maxlen=6000)
         self.dial = 0.0
         self.mode = mode         # single = the strongest station, skimmer = all stations
-        self.span = "filter"     # skimmer: search in the filter passband or WIDE (± WIDE_SPAN)
+        self.span = "filter"     # skimmer: the filter passband, WIDE (± WIDE_SPAN) or VISIBLE (the waterfall)
         self.follow_id = None    # station chosen by the user (None = automatic)
         self.channels = []
         self.cur = None
         self._next_id = 1
         self._fs = None
         self.noise_db = None
+        self.vfo_hz = 0.0        # tuned frequency (VISIBLE: the channels are relative to the dongle centre)
+        self.vis = None          # VISIBLE channelizer (None = narrow chain)
+        self.vis_q = collections.deque(maxlen=VIS_QUEUE)
+        self.vis_ev = threading.Event()
+        self.vis_thread = None
 
     # ---------- compatibility (log, TUNE): the followed station ----------
 
@@ -625,6 +704,8 @@ class CwDecoder:
         with self.lock:
             self.enabled = bool(on)
             self._fs = None
+            self.vis = None
+            self.vis_q.clear()
         self._emit_state()
 
     def set_options(self, mode=None, span=None):
@@ -634,7 +715,14 @@ class CwDecoder:
                 self.follow_id = None
                 if mode == "single" and self.cur is not None:
                     self.channels = [self.cur]
-            if span in ("filter", "wide"):
+            if span in ("filter", "wide", "visible") and span != self.span:
+                if (span == "visible") != (self.span == "visible"):
+                    self._fs = None          # another chain: both start again with no stations
+                    self.vis = None
+                    self.vis_q.clear()
+                    self.channels = []
+                    self._set_cur(None)
+                    self.follow_id = None
                 self.span = span
         self._emit_state()
 
@@ -677,10 +765,10 @@ class CwDecoder:
             "follow": self.follow_id, "cur": None if c is None else c.id,
             "wpm": round(1200 / self.dot_ms), "present": bool(self.present),
             "snr_db": 0.0 if c is None else round(10 * math.log10(max(c.snr, 1e-3)), 1),
-            "tone_hz": None if c is None else round(c.tone),
+            "tone_hz": None if c is None else round(self.dial + c.tone - self._ref()),
             "freq_hz": None if c is None else round(self.dial + c.tone),
-            "channels": [ch.info(self.dial) for ch in sorted(self.channels, key=lambda ch: ch.tone)],
-            "station": None if c is None else c.info(self.dial),
+            "channels": [ch.info(self.dial, self._ref()) for ch in sorted(self.channels, key=lambda ch: ch.tone)],
+            "station": None if c is None else c.info(self.dial, self._ref()),
             "text": "".join(self.text),
             "conf": _conf_digits(self.conf),
         }
@@ -713,6 +801,9 @@ class CwDecoder:
         if not self.enabled:
             return
         dial_hz = float(dial_hz)     # the receiver gives numpy numbers: they would leak into the JSON (numpy bool)
+        self.vfo_hz = dial_hz
+        if self.span == "visible":
+            return                   # the stations come from feed_raw
         band = (float(band[0]), float(band[1]))
         with self.lock:
             if fs != self._fs:
@@ -743,6 +834,186 @@ class CwDecoder:
         if self.since_state >= self.r:
             self.since_state = 0
             self._emit_state()
+
+    def _ref(self):
+        """The tuned frequency the shown tone offsets are from (VISIBLE: the channels are relative to the centre)."""
+        return self.vfo_hz if self.vis is not None else self.dial
+
+    # ---------- VISIBLE: the whole waterfall from the dongle samples ----------
+
+    def feed_raw(self, raw, fs, center_hz, view):
+        """Dongle samples (receiver thread), view = (lo, hi) Hz shown on the waterfall. Only queued here."""
+        if not (self.enabled and self.span == "visible"):
+            return
+        self.vis_q.append((np.array(raw), float(fs), float(center_hz), (float(view[0]), float(view[1]))))
+        if self.vis_thread is None or not self.vis_thread.is_alive():
+            self.vis_thread = threading.Thread(target=self._vis_loop, name="cw-visible", daemon=True)
+            self.vis_thread.start()
+        self.vis_ev.set()
+
+    def _vis_loop(self):
+        while True:
+            if not self.vis_ev.wait(30):
+                if not (self.enabled and self.span == "visible"):
+                    return                   # idle: the thread ends, the next block starts it again
+                continue
+            self.vis_ev.clear()
+            while True:
+                try:
+                    raw, fs, center_hz, view = self.vis_q.popleft()
+                except IndexError:
+                    break
+                try:
+                    self._vis_block(_to_iq(raw), fs, center_hz, view)
+                except Exception as e:      # a bad block must not end the thread
+                    print(f"CW VISIBLE: {e!r}", flush=True)
+
+    def _vis_setup(self, fs, center_hz):
+        c = _VisChz(fs)
+        self.vis = c
+        self._fs = None
+        self.r = c.rate
+        self.tick_hz = c.rate / R_CIC
+        self.dial = center_hz
+        self.buf = np.zeros(0, np.complex64)       # the narrow chain's buffer stays empty (its _detect does nothing)
+        self.pend = np.zeros(0, np.complex64)
+        self.cic_off = 0
+        self.t = 0.0
+        self.t_clear = 0.0
+        self.since_afc = self.since_state = 0
+        self.n0var = None
+        self.vis_acc, self.vis_cnt, self.vis_ema, self.vis_k = None, 0, None, 0
+        self.vis_slice = None                      # (first bin, last bin) of the detection part (signed)
+        self.vis_odd = False                       # the detection spectrum takes every other frame
+        self.vis_hist = collections.deque(maxlen=max(1, int(PRIME_SEC * fs / c.S)))
+        self.channels = []
+        self._set_cur(None)
+        self.follow_id = None
+
+    def _vis_block(self, iq, fs, center_hz, view):
+        with self.lock:
+            if not (self.enabled and self.span == "visible"):
+                return
+            if self.vis is None or self.vis.fs != fs:
+                self._vis_setup(fs, center_hz)
+            c = self.vis
+            if center_hz != self.dial:
+                # the stations stay where they are on the band; their bins follow, the detection starts again
+                d = center_hz - self.dial
+                self.dial = center_hz
+                for ch in self.channels:
+                    ch.tone -= d
+                    ch.k = c.bin_of(ch.tone)
+                self._vis_restart()
+                self.vis_hist.clear()
+            lo = max(view[0] - center_hz, -VIS_EDGE * fs)
+            hi = min(view[1] - center_hz, VIS_EDGE * fs)
+            if hi - lo < 1000:
+                return
+            b0, b1 = int(math.floor(lo / c.bin_hz)), int(math.ceil(hi / c.bin_hz))
+            if self.vis_slice != (b0, b1):            # another zoom / view: the detection spectrum starts again
+                self.vis_slice = (b0, b1)
+                self._vis_restart()
+                self.vis_hist.clear()
+            pend = np.concatenate((self.pend, iq)) if len(self.pend) else iq
+            while len(pend) >= c.S:
+                cur, pend = pend[:c.S], pend[c.S:]
+                self._vis_frame(np.asarray(cur, np.complex64), (lo, hi), b0, b1)
+            self.pend = pend.copy()
+        if self.since_state >= self.r:
+            self.since_state = 0
+            self._emit_state()
+
+    def _vis_frame(self, cur, band, b0, b1):
+        c = self.vis
+        c.frame(cur)
+        X = c.X
+        # detection: Hann window as a 3-point convolution of the bins (×2: 1 - ½ - ½), summed for half a second; only
+        # every other block: the blocks overlap by half, so these already cover all the time
+        self.vis_odd = not getattr(self, "vis_odd", False)
+        if self.vis_odd:
+            xs = c.span(X, b0 - 1, b1 + 1)
+            w = xs[1:-1] - 0.5 * (xs[:-2] + xs[2:])
+            pw = w.real * w.real
+            pw += w.imag * w.imag
+            if self.vis_acc is None:
+                self.vis_acc = pw
+            else:
+                self.vis_acc += pw
+            self.vis_cnt += 1
+        n = c.S // c.D
+        self.t += c.S / c.fs
+        self.since_afc += n
+        self.since_state += n
+        if self.since_afc >= self.r / 2:
+            self.since_afc = 0
+            if self.vis_cnt:
+                p = self.vis_acc / self.vis_cnt
+                nfr = self.vis_cnt
+                self.vis_acc, self.vis_cnt = None, 0
+                self.vis_k += 1
+                # a plain mean of the half seconds until the EMA is full (an EMA started from the first one would
+                # keep its noise peaks for seconds), then the EMA
+                a = max(VIS_EMA, 1.0 / self.vis_k)
+                self.vis_ema = p if self.vis_ema is None else self.vis_ema + np.float32(a) * (p - self.vis_ema)
+                # independent segments in the spectrum (every other frame, so they do not overlap); the EMA holds
+                # ≈ 2/VIS_EMA - 1 half seconds
+                self._vis_detect(band, b0, max(1, round(nfr * min(self.vis_k, 2 / VIS_EMA - 1))))
+        if self.channels:
+            for ch in self.channels:
+                if getattr(ch, "k", None) is None:
+                    ch.k = c.bin_of(ch.tone)
+            for ch in self.channels:
+                if not ch.primed:
+                    ch.primed = True
+                    self._vis_prime(ch)
+            ys = c.cut(X, [ch.k for ch in self.channels])
+            self._run(self.channels, ys, self.cic_off)
+        self.cic_off = (self.cic_off - n) % R_CIC
+        m = c.M // 2 + 4
+        if b1 - b0 + 2 * m <= VIS_PRIME_BINS:        # history of the visible bins for the new stations
+            self.vis_hist.append((b0 - m, c.span(X, b0 - m, b1 + m)))
+        self._forward()
+
+    def _vis_restart(self):
+        """Another view or centre: the detection spectrum starts again, its first look after a full half second."""
+        self.vis_ema, self.vis_k, self.vis_acc, self.vis_cnt = None, 0, None, 0
+        self.since_afc = 0
+
+    def _vis_prime(self, ch):
+        """A new station: first the history of its bins (nothing from before CLR)."""
+        c = self.vis
+        keep = int(min(PRIME_SEC, self.t - self.t_clear) * c.fs / c.S)
+        hist = list(self.vis_hist)[-keep:] if keep > 0 else []
+        if not hist or not all(0 <= ch.k - c.M // 2 - base and ch.k + c.M // 2 - base < len(X) for base, X in hist):
+            return
+        y = np.concatenate([c.cut(X, [ch.k], base)[0] for base, X in hist])
+        self._run([ch], y, (self.cic_off + len(y)) % R_CIC)
+
+    def _vis_detect(self, band, b0, k):
+        c = self.vis
+        p = self.vis_ema
+        m = len(p)
+        f = (b0 + np.arange(m)) * c.bin_hz
+        # local noise: median of each VIS_NOISE_BINS part, interpolated between their centres
+        seg = max(16, min(VIS_NOISE_BINS, m))
+        nseg = max(1, m // seg)
+        med = np.median(p[:nseg * seg].reshape(nseg, seg), axis=1) + 1e-20
+        noise = np.interp(np.arange(m), (np.arange(nseg) + 0.5) * seg, med)
+        # one sample at the channel rate: E|X|² of white noise = var·N (raw), the Hann bins (1, -½, -½) carry 1.5×
+        # that, the station's stream keeps var / D
+        corr = (1 - 2 / (9 * k)) ** 3 * 1.5 * c.N * c.D
+        n0 = noise / corr
+        self.n0var = float(np.median(n0))
+        self.noise_db = 10 * math.log10(float(np.median(noise)))
+        ratio = p / noise
+        # hundreds of thousands of bins: a new station must be above what the noise of a mean of k reaches in any of
+        # them (≈ 0.01 false station a look); the noise is a median, below the mean by (1 - 2/9k)³
+        floor = float(gamma_dist.isf(VIS_PFA / m, k, scale=1.0 / k)) / (1 - 2 / (9 * k)) ** 3
+        self._match(f, ratio, np.ones(m, bool), band, k, VIS_MAX_CH, floor=floor, quick_drop=VIS_DROP_NEW)
+        for ch in self.channels:
+            j = int(np.clip(round(ch.tone / c.bin_hz) - b0, 0, m - 1))
+            ch.n0var = float(n0[j])
 
     def _band(self, band):
         lim = 0.45 * self.r
@@ -793,15 +1064,23 @@ class CwDecoder:
         # gives a peak a²(Σw)² in the raw spectrum, × the key-down share (~0.4–0.5); also the mark levels of the channels
         lvl = math.sqrt(float(p[sel].max()) / 0.4) / float(np.sum(win))
         self.hi = max([lvl] + [math.exp(c.logA) for c in self.channels if c.logA is not None])
-        df = f[1] - f[0]
         ratio = np.where(sel, ps / noise, 0.0)
+        self._match(f, ratio, sel, band, k, MAX_CH)
+
+    def _match(self, f, ratio, sel, band, k, max_ch, floor=0.0, quick_drop=None):
+        """Peaks of the spectrum (ratio = power / noise per bin, f its Hz, sel the searched bins, k the segments
+        averaged): existing channels matched, new ones started, silent ones dropped. VISIBLE: floor = least ratio of
+        a new station, quick_drop = s after which a silent channel that never learned its level goes, and a full
+        list gives the place of a silent channel to a new station."""
+        lo, hi = band
+        df = f[1] - f[0]
         loc = maximum_filter1d(ratio, 2 * max(1, int(CH_SEP / 2 / df)) + 1)
         idx = np.flatnonzero(sel & (ratio == loc) & (ratio >= KEEP_SNR))
         cands = []
         for i in idx[np.argsort(-ratio[idx])]:
             fi = float(f[i])
-            if 0 < i < len(ps) - 1:
-                a, b, c = ps[i - 1], ps[i], ps[i + 1]
+            if 0 < i < len(ratio) - 1:
+                a, b, c = ratio[i - 1], ratio[i], ratio[i + 1]
                 d = a - 2 * b + c
                 if d < 0:
                     fi += 0.5 * (a - c) / d * df
@@ -825,12 +1104,14 @@ class CwDecoder:
             if ch.present:
                 ch.seen = self.t
         # a mean of few segments has noise peaks far above the median: stricter until the spectrum is averaged
-        min_snr = MIN_SNR * (1 + 1 / math.sqrt(k))
+        min_snr = max(MIN_SNR * (1 + 1 / math.sqrt(k)), floor)
         new = [c for c in cands if not c[2] and c[1] >= min_snr and not masked(c[0], c[1])
                and all(abs(c[0] - ch.tone) > CH_SEP for ch in self.channels)]
         if self.mode == "skimmer":
             self.channels = [ch for ch in self.channels if (self.t - ch.seen < DROP_SEC or ch is self.cur)
-                             and lo - 50 <= ch.tone <= hi + 50]
+                             and lo - 50 <= ch.tone <= hi + 50
+                             and not (quick_drop and ch.logA is None and not ch.present and ch is not self.cur
+                                      and self.t - ch.seen >= quick_drop)]
             # two channels that the tone tracking pulled onto one station: the followed or older one stays
             keep = []
             for ch in sorted(self.channels, key=lambda c: (c is not self.cur, c.born)):
@@ -838,8 +1119,11 @@ class CwDecoder:
                     keep.append(ch)
             self.channels = sorted(keep, key=lambda c: c.born)
             for c in new:
-                if len(self.channels) >= MAX_CH:
-                    break
+                if len(self.channels) >= max_ch:
+                    gone = [ch for ch in self.channels if not ch.present and ch is not self.cur]
+                    if quick_drop is None or not gone:
+                        break
+                    self.channels.remove(min(gone, key=lambda ch: ch.seen))   # the longest silent one
                 self._add(c[0], c[1])
         else:
             cur = self.channels[0] if self.channels else None
@@ -895,16 +1179,18 @@ class CwDecoder:
         self.cic_off = (self.cic_off - n) % R_CIC
 
     def _run(self, chs, y, off):
-        n = len(y)
-        steps = np.array([-2 * np.pi * c.tone / self.r for c in chs])
+        """y: one stream for all channels (narrow) or one row per channel (VISIBLE: centred on the channel's bin)."""
+        n = y.shape[-1]
+        vb = self.vis.bin_hz if self.vis is not None else 0.0
+        steps = np.array([-2 * np.pi * (c.tone - vb * (getattr(c, "k", None) or 0)) / self.r for c in chs])
         ph = np.array([c.phase for c in chs])
-        z = y[None, :] * np.exp(1j * (ph[:, None] + steps[:, None] * np.arange(n)[None, :]))
+        z = (y if y.ndim == 2 else y[None, :]) * np.exp(1j * (ph[:, None] + steps[:, None] * np.arange(n)[None, :]))
         zf, zi = lfilter(H_CIC, 1.0, z, axis=1, zi=np.vstack([c.zi for c in chs]))
         zd = zf[:, off::R_CIC]
         for k, c in enumerate(chs):
             c.phase = float((ph[k] + steps[k] * n) % (2 * np.pi))
             c.zi = zi[k]
-            c.process(zd[k], self.n0var)
+            c.process(zd[k], getattr(c, "n0var", None) or self.n0var)
 
     def _forward(self):
         """New characters of every station to the browser (cwchan, the table); those of the followed station also

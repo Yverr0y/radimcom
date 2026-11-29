@@ -45,6 +45,25 @@ Test beta (GitHub branch `1.2beta5`; continues 1.2beta4).
   of a core at 433.92 MHz (the rtl_433 processes 2 % → 3 %, their memory 130 → 250 MB with six instead of three).
 - The channels stay on their frequencies when the VFO is dragged away from the preset in the spectrum.
 
+#### CW skimmer
+
+- **SPAN Visible:** the stations are searched in the whole spectrum shown on the waterfall (its zoom), not only in the
+  VFO channel: up to **64 stations at once**, the strongest first. One FFT of the dongle samples a block (≈ 8 Hz bins)
+  gives both the spectrum for the search and the samples of each station; a threshold over all the bins keeps the
+  noise from starting false stations. Moving or zooming the waterfall starts the search again; the stations stay.
+  Measured (synthetic test, 2.048 MS/s): 7–12 % of a CPU core with no station (zoom 1/8 … whole band) and about
+  1–2 % more for each station decoded; the worker runs only while Visible is chosen.
+- **CTY** column: flag and code of the country of the call (SK, DE, SCT…), the name in the tooltip.
+
+#### Country from the callsign
+
+- **FT8:** **FROM** and **TO** columns at the right end of the table: the flag and code of the country of the sending and
+  the called station (a CQ fills only FROM), the name in the tooltip; also in the station popup of the map.
+- **WSPR:** a **Country** column with the flag and name; also in the station popup of the map.
+- From the callsign prefix (ITU series + the common DXCC entities: Hawaii, Alaska, Canary Islands, Sardinia, Scotland,
+  Wales…), not from the locator: EA8/OM2AMR = Canary Islands, /P and /M ignored, /MM and /AM none. A table built once in
+  the browser (~1500 prefixes, about 100 kB); no measurable CPU.
+
 #### General
 
 - Tooltips stay open when the element under the mouse is drawn again (panels refreshed every few seconds).

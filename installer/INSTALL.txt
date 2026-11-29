@@ -95,6 +95,12 @@ ATC speech to text
 ISM (by Brano)
 - Three more narrow channels at 433.92 MHz with a lower level: about 2-3x more transmissions on test recordings.
 - One shared FFT for all channels: about 42 % -> 10 % of a CPU core.
+CW skimmer
+- SPAN Visible: stations in the whole spectrum shown on the waterfall, up to 64 at once (7-12 % of a CPU core
+  + about 1-2 % per station).
+- CTY column: flag and code of the country of the call.
+Country from the callsign (by the prefix, not the locator)
+- FT8: FROM and TO columns (flag + country code), WSPR: Country column; also in the map popups.
 General
 - Tooltips stay open while the panel under the mouse is drawn again.
 

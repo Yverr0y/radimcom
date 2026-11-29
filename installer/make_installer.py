@@ -102,7 +102,7 @@ def make_upgrade(full_zip):
 
 
 CODE = ["app.py", "launcher.py", "paths.py", "serverlog.py", "sdr.py", "gainctl.py", "autotune.py", "lime.py", "airspy.py", "rds.py", "cw.py", "rtty.py", "packet.py", "pocsag.py", "sonde.py", "sonde_ext.py", "sonde_sites.py", "wind.py", "aprs.py", "daylog.py", "ft8.py", "wspr.py", "clocksync.py", "spyserver.py", "sources.py", "backup.py", "countries.json", "wefax.py", "sstv.py", "acars.py", "cpdlc.py", "cpdlc_schema.py", "adsc.py", "vdl2.py", "hfdl.py", "ais.py", "adsb.py", "fr24.py", "atc.py", "openflights_airlines.dat","tonesq.py", "scanner.py", "airports.py", "dab.py", "ism.py", "dsd.py", "recorder.py", "iqrec.py", "iqplay.py","install_dsd.py", "install_dsd.bat", "install_atc.py", "install_atc.bat",
-        "memories.py", "datafiles.py", "satellites.py", "update_check.py", "sattrack.py", "moon.py", "satplan.py", "audiofx.py", "nrx.py", "wfcomp.py", "imd.py", "msk144.py", "msk144_ldpc.py", "q65.py", "bpsk.py", "funcube.py", "vectormaps.py", "spotting.py", "meteor.py", "meteor_sat.py", "meteor_air.py", "meteor_store.py", "meteor_audio.py", "meteor_fine.py", "meteor_weak.py", "meteor_rec.py", "meteor_phys.py", "meteor_head.py", "meteor_size.py", "navtex.py","dbgstats.py", "retro.py", "sunnoise.py", "location.py", "antennas.py", "sysload.py", "rotor.py", "iqshare.py", "eeprom_tool.py", "setup_sdr.py", "setup_web.py", "rtltcp.py", "spacewx.py", "dxcluster.py", "start.bat", "setup.bat", "README.md", "CHANGELOG.md",
+        "memories.py", "datafiles.py", "satellites.py", "update_check.py", "sattrack.py", "moon.py", "satplan.py", "audiofx.py", "nrx.py", "wfcomp.py", "imd.py", "msk144.py", "msk144_ldpc.py", "q65.py", "bpsk.py", "funcube.py", "vectormaps.py", "spotting.py", "meteor.py", "meteor_sat.py", "meteor_air.py", "meteor_store.py", "meteor_audio.py", "meteor_fine.py", "meteor_weak.py", "meteor_rec.py", "meteor_phys.py", "meteor_head.py", "meteor_size.py", "navtex.py", "drm.py","dbgstats.py", "retro.py", "sunnoise.py", "location.py", "antennas.py", "sysload.py", "rotor.py", "iqshare.py", "eeprom_tool.py", "setup_sdr.py", "setup_web.py", "rtltcp.py", "spacewx.py", "dxcluster.py", "start.bat", "setup.bat", "README.md", "CHANGELOG.md",
         "LICENSE", "NOTICE.md", "API/API.md",
         # rtl_tcp server for a Raspberry Pi (brjanicek): install script + manager, also pushed by the UPDATE key (rtltcp.latest_manager)
         "rpi/install_rtltcp.sh", "rpi/rtltcp_manager.py"]
@@ -120,6 +120,8 @@ LIBS += ["lib/ism/rtl_433.exe"]
 LIBS += ["lib/wspr/wsprd.exe"] if os.path.isfile(os.path.join(ROOT, "lib", "wspr", "wsprd.exe")) else []
 # Q65 / JT65: jt9 of WSJT-X 2.7.0 built with MSYS2 UCRT64, static (installer/build_jt9.sh, see installer/JT9.txt)
 LIBS += ["lib/jt9/jt9.exe"] if os.path.isfile(os.path.join(ROOT, "lib", "jt9", "jt9.exe")) else []
+# DRM: Dream 2.1.1 (GPLv2+) console build with our patch, MSYS2 UCRT64, static (installer/build_drm.sh)
+LIBS += ["lib/drm/dream.exe", "lib/drm/COPYING.txt"] if os.path.isfile(os.path.join(ROOT, "lib", "drm", "dream.exe")) else []
 # HFDL: dumphfdl built with MSYS2 (installer/build_hfdl.sh, see installer/HFDL.txt) with its DLLs and ground station table
 LIBS += sorted("lib/hfdl/" + f for f in os.listdir(os.path.join(ROOT, "lib", "hfdl"))
                if f.lower().endswith((".exe", ".dll", ".conf"))) if os.path.isdir(os.path.join(ROOT, "lib", "hfdl")) else []

@@ -301,6 +301,7 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
     <button data-tab="scope" class="on">SPECTRUM</button>
     <button data-tab="dab" id="dabTab" hidden>DAB</button>
     <button data-tab="dsd" id="dsdTab" hidden>DSD <span id="dsdTabDot" class="dec-new" hidden>●</span></button>
+    <button data-tab="drm" id="drmTab" hidden>DRM</button>
     <button data-tab="dec" id="decTab">DECODERS <span id="decCount" class="dec-count"></span><span id="decNew" class="dec-new" hidden>●</span></button>
     <button data-tab="sat" id="amsatTab">SATELLITES</button>
     <button data-tab="rot" id="rotTab" hidden>ROTOR CONTROL</button>
@@ -328,6 +329,8 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
           <div class="wf-cfg-title">SPECTRUM SETTINGS</div>
           <div class="wf-cfg-lbl">Colours (background / curve)</div>
           <div class="wf-schemes spec-schemes" id="specSchemes"></div>
+          <label class="wf-cfg-row" title="BANDPLAN: the bands of the band plan as coloured strips with their names on the frequency axis, their description in the tooltip there"><span><input type="checkbox" id="specBandplan" checked> SHOW BANDPLAN INFO</span></label>
+          <label class="wf-cfg-row" title="MEMORIES: the ▲ marks and name tags of the memories at the top edge of the spectrum (each memory can also hide its own tag in MEMORIES)"><span><input type="checkbox" id="specMems" checked> SHOW MEMORIES</span></label>
         </div>
       </div>
       <!-- zero level of the spectrum (bottom edge) in dB against the noise floor, the same bar as the waterfall speed -->
@@ -461,6 +464,27 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
       </div>
     </section>
     </div>
+    <!-- DRM tab (DRM mode: Dream, drm.py; its script is static/drm.js): the receiver state in blocks, the stations heard -->
+    <div class="dec-pane mode-pane" id="drmPane" hidden>
+    <section class="card ft8 dsd drm" id="drmCard">
+      <div class="ft8-head">
+        <b>DRM</b>
+        <span class="txt-info" id="drmInfo"></span>
+        <label class="wf-opt log-opt" title="Write to the daily log data\logs\drm\YYYY\MM\DD\drm_YYYY-MM-DD.txt (UTC, shared by all VFOs): each station when first decoded, then its text messages"><input type="checkbox" data-log="drm">LOG</label>
+        <button id="drmClear" class="key small" title="Clear the list">CLR</button>
+      </div>
+      <div class="dsd-error" id="drmError" hidden></div>
+      <div class="drm-grid" id="drmGrid"></div>
+      <div class="ft8-table">
+        <table>
+          <colgroup><col class="c-utc"><col class="c-freq"><col class="c-drm-st"><col class="c-drm-snr"><col class="c-drm-mode"><col class="c-drm-aud"><col></colgroup>
+          <thead><tr><th>UTC</th><th title="Frequency in MHz (a click tunes there)">Freq</th><th>Station</th><th title="SNR when the station was first decoded">SNR</th><th title="Robustness mode and bandwidth">Mode</th><th title="Audio codec and bit rate">Audio</th><th title="Text message of the station">Text</th></tr></thead>
+          <tbody id="drmRows"></tbody>
+        </table>
+        <div id="drmEmpty" class="ft8-empty">No station yet. Tune to the centre of a DRM channel (the nominal frequency of the station); decoded stations and their text messages are listed here.</div>
+      </div>
+    </section>
+    </div>
     <!-- DECODERS tab (DECODE key): a page for each decoder; the cards cover the spectrum and waterfall (those keep running) -->
     <div class="dec-pane" id="decPane" hidden>
       <!-- a page for each decoder; its ON key is in the top left corner of the card -->
@@ -473,8 +497,8 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
     <section class="card ft8 txtdec cwdec" id="cwCard" data-dec="cw" hidden>
       <div class="ft8-head">
         <label class="key small toggle" data-dec-on="cw" title="CW decoder on/off"><input id="cwOn" type="checkbox">ON</label>
-        <label class="wf-opt" id="cwSpanWrap" title="Where to search for stations: in the filter passband, or ±3.4 kHz around the tuned frequency whatever the filter">SPAN
-          <select id="cwSpan"><option value="filter">Filter</option><option value="wide">Wide ±3.4 kHz</option></select>
+        <label class="wf-opt" id="cwSpanWrap" title="Where to search for stations: in the filter passband, ±3.4 kHz around the tuned frequency whatever the filter, or the whole spectrum shown on the waterfall (its zoom; up to 64 stations, the strongest first)">SPAN
+          <select id="cwSpan"><option value="filter">Filter</option><option value="wide">Wide ±3.4 kHz</option><option value="visible">Visible</option></select>
         </label>
         <span class="txt-info" id="cwInfo"></span>
         <button id="cwAuto" class="key small" hidden title="The strongest station is the followed one again (automatic): its text goes to the log and the audio spectrum bubble">AUTO</button>
@@ -484,8 +508,8 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
       </div>
       <div class="cw-list" id="cwList">
         <table class="cw-st">
-          <colgroup><col class="c-f"><col class="c-call"><col class="c-n"><col class="c-n"><col></colgroup>
-          <thead><tr><th>kHz</th><th>CALL</th><th>WPM</th><th>SNR</th><th>TEXT</th></tr></thead>
+          <colgroup><col class="c-f"><col class="c-call"><col class="c-cty"><col class="c-n"><col class="c-n"><col></colgroup>
+          <thead><tr><th>kHz</th><th>CALL</th><th title="Country from the callsign prefix">CTY</th><th>WPM</th><th>SNR</th><th>TEXT</th></tr></thead>
           <tbody id="cwStBody"></tbody>
         </table>
         <div id="cwEmpty" class="cw-empty cw-list-empty">waiting for CW stations…</div>
@@ -654,9 +678,9 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
       <div class="ft8-split">
       <div class="ft8-table">
         <table class="ft8-tbl">
-          <colgroup><col class="c-utc"><col class="c-snr"><col class="c-dt"><col class="c-hz"><col class="c-f"><col></colgroup>
+          <colgroup><col class="c-utc"><col class="c-snr"><col class="c-dt"><col class="c-hz"><col class="c-f"><col><col class="c-cty"><col class="c-cty"></colgroup>
           <thead><tr><th>UTC</th><th title="Signal-to-noise ratio in 2.5 kHz">SNR dB</th><th class="num" title="Time offset from the PC clock">DT s</th>
-            <th title="Audio offset in the 0–3 kHz passband">Audio Hz</th><th class="num">kHz</th><th>Message</th></tr></thead>
+            <th title="Audio offset in the 0–3 kHz passband">Audio Hz</th><th class="num">kHz</th><th>Message</th><th class="cty" title="Country of the sending station, from its callsign prefix">From</th><th class="cty" title="Country of the called station, from its callsign prefix">To</th></tr></thead>
           <tbody id="ft8Rows"></tbody>
         </table>
         <div id="ft8Empty" class="ft8-empty">No messages yet.</div>
@@ -1022,9 +1046,9 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
       <div class="ft8-split">
       <div class="ft8-table">
         <table class="ft8-tbl wspr-tbl">
-          <colgroup><col class="c-utc"><col class="c-snr"><col class="c-dt"><col class="c-dr"><col class="c-f"><col class="c-call"><col class="c-grid"><col class="c-pwr"><col></colgroup>
+          <colgroup><col class="c-utc"><col class="c-snr"><col class="c-dt"><col class="c-dr"><col class="c-f"><col class="c-call"><col class="c-cty"><col class="c-grid"><col class="c-pwr"><col></colgroup>
           <thead><tr><th>UTC</th><th title="Signal-to-noise ratio in 2.5 kHz">SNR dB</th><th class="num" title="Time offset from the PC clock">DT s</th>
-            <th class="num" title="Frequency drift during the transmission">Drift Hz</th><th class="num">MHz</th><th>Call</th><th>Locator</th>
+            <th class="num" title="Frequency drift during the transmission">Drift Hz</th><th class="num">MHz</th><th>Call</th><th title="Country from the callsign prefix">Country</th><th>Locator</th>
             <th class="num" title="Transmit power the station reports">Power</th><th class="num" title="Distance from the station location (SETTINGS › GENERAL › LOCATION)">km</th></tr></thead>
           <tbody id="wsprRows"></tbody>
         </table>
@@ -2931,6 +2955,7 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
 
 <script src="/static/debug.js"></script><!-- SETTINGS › DEBUG: first, it measures the listeners / timers of all -->
 <script src="/static/icao_countries.js"></script>
+<script src="/static/callcty.js"></script><!-- country of a callsign from its prefix (FT8, WSPR) -->
 <script src="/static/bandplan.js"></script>
 <script src="/static/com_defaults.js?v=20261120-1814"></script><!-- COMPOSITE map: default settings (first open, Restore default) -->
 <script src="/static/vectormaps.js"></script><!-- vector maps of the decoder maps (before app.js) -->
@@ -2942,6 +2967,7 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
 <script src="/static/navtex.js"></script><!-- DECODERS › NAVTEX (navtex.py) -->
 <script src="/static/iqplay.js"></script><!-- IQ PLAYER (iqplay.py) -->
 <script src="/static/atc.js"></script><!-- AUDIO › ATC: airband speech to text, subtitle in the AD (atc.py) -->
+<script src="/static/drm.js"></script><!-- DRM mode: the DRM tab, the AD (drm.py, Dream) -->
 <script src="/static/fr24.js"></script><!-- SETTINGS › FR24 RECEIVER, COMPOSITE source FR24, ADS-B FR24 (fr24.py) -->
 <script src="/static/acphoto.js"></script><!-- COMPOSITE map: a small photo of the selected aircraft (Planespotters.net) -->
 <script src="/static/aurora.js"></script><!-- PROPAGATION › AURORA: OVATION oval on a polar map (spacewx.py) -->

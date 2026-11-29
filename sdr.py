@@ -38,12 +38,14 @@ ZOOMS = (1, 2, 4, 8, 16, 32, 64)   # at 32× the section has exactly WF_BINS poi
 WF_FFT2 = 2 * WF_FFT  # 64×: a finer FFT (23 Hz/point at 1.536 MS/s, 3 segments with 50 % overlap), only when needed
 WF_DB_MIN = -130.0
 WF_DB_STEP = 0.5
-MODES = ("AM", "FM", "WFM", "LSB", "USB", "CW", "DSD")
+MODES = ("AM", "FM", "WFM", "LSB", "USB", "CW", "DSD", "DRM")
 DSD_MODE = "DSD"       # digital voice (dsd.py): FM discriminator to the decoder, its voice to the audio output
 DSD_BW = 12500.0       # channel width of the DSD mode; fixed, 12.5 kHz covers the protocols it decodes
 # FILTER of the DSD tab: the filter before the discriminator can be narrower than the channel (DMR occupies about
 # ±4.5 kHz: less noise into the decoder on a weak signal); the scale of the discriminator stays that of DSD_BW
 DSD_FILTERS = (12500.0, 11000.0, 10000.0, 9000.0, 8000.0)
+DRM_MODE = "DRM"       # digital broadcasting (drm.py): the channel baseband to Dream, its audio to the output
+DRM_BW = 10000.0       # channel width of the DRM mode; fixed (S-meter, the channel on the waterfall)
 UPCONV_MAX_HZ = 30e6   # in auto mode only HF (below 30 MHz) goes through the upconverter
 TUNER_MIN_HZ = 24e6    # R820T tuner range without a converter
 V4_MIN_HZ = 0.5e6      # RTL-SDR Blog V4: HF direct (its driver switches on the built-in upconverter below 28.8 MHz)
@@ -1713,11 +1715,13 @@ def wide_noise_db(power):
 class Receiver:
     """Thread that reads from the dongle and produces waterfall lines and audio."""
 
-    def __init__(self, cfg, on_row, on_audio, on_status, on_baseband=None, on_demod=None, on_meter=None, on_dsd=None):
+    def __init__(self, cfg, on_row, on_audio, on_status, on_baseband=None, on_demod=None, on_meter=None, on_dsd=None,
+                 on_drm=None):
         self.cfg = cfg
         cfg.setdefault("bandwidth", {}).setdefault("CW", 500)
         cfg["bandwidth"].setdefault("WFM", 200000)
         cfg["bandwidth"][DSD_MODE] = DSD_BW
+        cfg["bandwidth"][DRM_MODE] = DRM_BW
         sq = cfg.get("squelch")
         if not isinstance(sq, dict):               # older version: one level for FM and WFM
             cfg["squelch"] = {} if sq is None else {"FM": float(sq), "WFM": float(sq)}
@@ -1728,6 +1732,7 @@ class Receiver:
         self.on_baseband = on_baseband
         self.on_demod = on_demod
         self.on_dsd = on_dsd      # DSD mode: gets the discriminator, returns the voice
+        self.on_drm = on_drm      # DRM mode: gets the channel baseband, returns the decoded audio
         self.on_voice = None      # (audio float, squelch envelope or None = open, rate): app.py sets it (ATC)
         self.sq_env = None
         self.on_raw = None        # raw dongle samples (VDL2), set by app.py
@@ -2177,7 +2182,7 @@ class Receiver:
         if c["tune_hz"] != hz and isinstance(self.wfm, Wfm):
             self.wfm.rds.reset()
         c["tune_hz"], c["mode"] = float(hz), mode
-        if mode != DSD_MODE:
+        if mode not in (DSD_MODE, DRM_MODE):
             c.setdefault("bandwidth", {})[mode] = float(bw)
         old = c["center_hz"]
         self._recenter(c["tune_hz"], only_if_outside=True)
@@ -2460,7 +2465,8 @@ class Receiver:
                 self.atune.feed(base, self.fs / DECIM, c["tune_hz"], c["mode"])
             mode = c["mode"]
             dsd = mode == DSD_MODE
-            bw = DSD_BW if dsd else float(c.get("bandwidth", {}).get(mode, 3000))
+            drm = mode == DRM_MODE
+            bw = DSD_BW if dsd else DRM_BW if drm else float(c.get("bandwidth", {}).get(mode, 3000))
             if mode == "WFM" or (mode == "FM" and bw > FM_NARROW_MAX):
                 # Wide FM does not fit the narrow channel: it is demodulated from the input samples.
                 if self.wfm_key != (self.fs, mode, bw):
@@ -2471,7 +2477,7 @@ class Receiver:
                 audio, self.smeter = self.wfm.process(shifted)
                 sub_db = self.wfm.sub_db
             else:
-                channel_setup(self.chan, c, mode, bw, dsd)    # the keys of AUDIO (shared with RETRO)
+                channel_setup(self.chan, c, "AM" if drm else mode, bw, dsd)    # the keys of AUDIO (shared with RETRO)
                 audio, self.smeter = self.chan.process(base)
                 sub_db = self.chan.sub_db
             cal = getattr(self.sdr, "smeter_offset", 0.0)   # Lime: matched to RTL, RTL: 0
@@ -2482,12 +2488,14 @@ class Receiver:
                 self.on_meter(self.smeter)
             # tone squelch on the plain FM audio (before AFI, LPF and HPF would change the sub-audio band)
             self.tone_open = self._tone_squelch(audio, mode)
-            if c.get("afi") and mode not in ("WFM", DSD_MODE) and audio.ndim == 1:   # AFI: voice inversion (de)scrambler
+            if c.get("afi") and mode not in ("WFM", DSD_MODE, DRM_MODE) and audio.ndim == 1:   # AFI: voice inversion (de)scrambler
                 audio = self.afi.process(audio, self.fs / DECIM, float(c.get("afi_hz", AFI_DEFAULT_HZ)))
             if self.on_demod:                       # demodulated audio before the squelch (SSTV)
                 self.on_demod(audio if audio.ndim == 1 else audio.mean(axis=1), self.fs / DECIM)
             if dsd and self.on_dsd:                 # from here on the audio is the decoded voice
                 audio = self.on_dsd(audio, self.fs / DECIM, c["tune_hz"])
+            if drm and self.on_drm:                 # DRM: the audio is Dream's, decoded from the baseband
+                audio = self.on_drm(base, len(audio), self.fs / DECIM, c["tune_hz"])
             voice = audio                           # on_voice (ATC speech to text): before LPF / HPF
             audio = self._audio_pass(audio)         # after the SSTV feed: LPF / HPF are for listening, not for decoders
             if self.tone_open is not None or self.tsq_hpf.key is not None:   # also the block after, for the crossfade
@@ -2516,7 +2524,7 @@ class Receiver:
         """(fs, centre, tuned frequency, mode, bandwidth, A/D bits) for gainctl.analyse."""
         c = self.cfg
         mode = c["mode"]
-        bw = DSD_BW if mode == DSD_MODE else float(c.get("bandwidth", {}).get(mode, 3000))
+        bw = DSD_BW if mode == DSD_MODE else DRM_BW if mode == DRM_MODE else float(c.get("bandwidth", {}).get(mode, 3000))
         bits = 8 if c.get("driver", "rtl") in ("rtl", "rtltcp") else 12
         return (self.fs, c["center_hz"], c["tune_hz"], mode, bw, bits)
 
@@ -2524,7 +2532,7 @@ class Receiver:
         """What AGC+ aims at now: by the mode (or ADS-B / DAB), the band and the HEADROOM setting."""
         c = self.cfg
         mode = c["mode"]
-        bw = DSD_BW if mode == DSD_MODE else float(c.get("bandwidth", {}).get(mode, 3000))
+        bw = DSD_BW if mode == DSD_MODE else DRM_BW if mode == DRM_MODE else float(c.get("bandwidth", {}).get(mode, 3000))
         return Target(kind_for(mode, bool(c.get("adsb")), bool(c.get("dab"))), c["tune_hz"], self.fs > 50 * bw,
                       sagc_params(c)["headroom_adj"])
 

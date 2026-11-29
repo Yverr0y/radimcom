@@ -13,7 +13,8 @@ and 6 m, decoded by **wsprd** of WSJT-X 2.7.0 (`lib\wspr\wsprd.exe`, built for R
   green under 0.5 s, amber up to 1 s, red over it. WSPR (and FT8) need the clock within about ±1 s. **SYNC** sets the clock
   of Windows by it; without administrator rights Windows asks for consent. The same chip and SYNC are in the head of FT8.
 - **Recording progress bar:** the 114 s of each cycle being recorded (from every even UTC minute), then *decoding*.
-- **Table:** UTC, SNR (dB), DT (s), drift (Hz/min), MHz, call, locator, power (dBm) and the distance from the QTH;
+- **Table:** UTC, SNR (dB), DT (s), drift (Hz/min), MHz, call, country (flag and name, from the callsign prefix, not
+  the locator), locator, power (dBm) and the distance from the QTH;
   **LOG** writes a daily log (`data\logs\wspr\YYYY\MM\DD\wspr_YYYY-MM-DD.txt`; also switched in SETTINGS › DATA/LOG › LOGGING), **CLR** clears the table and the map.
 - **Map** beside the table, the same as the FT8 one: the stations heard in their locator squares (green, beacons;
   the selected one red, faded after 30 minutes without being heard), labels with our SNR from zoom 5, the QTH, a dashed
