@@ -592,6 +592,9 @@ The memory editor was written by **Brano ([brjanicek](https://github.com/brjanic
   by **Groups** the table has a section per group, a channel in two groups is listed under both, with the note of the
   group). The columns have fixed widths; a text that does not fit is cut and shown whole as the tooltip. **⧉ duplicates** shows only the channels on the same
   frequency (within 50 Hz) and mode as another one; ⧉ marks them in the list too.
+  More than 200 rows are shown in **pages** (◀ / ▶ with `1–200 / 3456` at the right of the top bar); a group cut by the
+  page gets its title again (`continued`), the page of the tuned channel is shown when it changes or the tab opens, and
+  the tick box in the header selects the channels of all pages.
   A click on a row selects it (Ctrl+click adds or removes more rows), a double click recalls the channel, and ✎ at the start of the row opens it in the form on the right (✎ is hidden while more rows are selected; while the form is open the tick boxes are hidden and a click on a row opens that channel in the form; with unsaved changes in the form it asks first). **★ only** shows only the starred channels;
   **＋ SAVE CURRENT** fills a new channel with the tuned frequency, mode and width (and DAB channel), **＋ NEW** an empty one. The form shows the basics: the **name**, the **mode** (AM, FM, WFM, LSB,
   USB, CW, DAB, DSD), the **frequency** – or for the mode **DAB** a dropdown of the **DAB channels** in its place (the

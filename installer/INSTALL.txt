@@ -105,6 +105,7 @@ Country from the callsign (by the prefix, not the locator)
 - FT8: FROM and TO columns (flag + country code), WSPR: Country column; also in the map popups.
 General
 - Tooltips stay open while the panel under the mouse is drawn again.
+- MEMORIES > CHANNELS in pages of 200 rows: thousands of memories under All groups no longer slow down the whole UI.
 
 Ver. 1.2beta4
 (test beta, GitHub branch 1.2beta4; continues 1.2beta3)

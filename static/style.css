@@ -3065,6 +3065,9 @@ html[data-ink="dark"] .r-top, html[data-ink="dark"] .r-keys { border-bottom-colo
 .med-bar input, .med-bar select { padding: 5px 8px; font-size: 12px; min-width: 0; }
 .med-bar input[type=search] { flex: 1; min-width: 180px; }
 .med-bar .grow { flex: 1; }
+.med-pager { display: inline-flex; gap: 4px; align-items: center; margin-left: auto; }
+.med-pager[hidden] { display: none; }
+#medPageInfo { min-width: 20ch; text-align: center; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .med-bar input[type=color] { width: 34px; height: 26px; padding: 1px; }
 .med-bulk { padding: 6px; border: 1px solid var(--line2); border-radius: 6px; background: #0b0e12; }
 .med-bulk .muted { font-size: 12px; min-width: 80px; }

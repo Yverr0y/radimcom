@@ -13034,25 +13034,39 @@ function memAt(hz, mode) {
 }
 
 let memActiveKey = null;   // ids of the highlighted memories, to scroll the table only when they change
+/** Ids of the channels the VFO is tuned to. */
+function memActiveIds() {
+  const ids = new Set();
+  if (!st) return ids;
+  for (const m of mems) {
+    if (m.dab_channel ? !!st.dab && st.dab_channel === m.dab_channel
+      : !st.dab && Math.abs(m.freq_hz - st.tune_hz) < 50 && m.mode === st.mode) ids.add(m.id);
+  }
+  return ids;
+}
 /** The channels the VFO is tuned to are highlighted in the CHANNELS table, and the first one is scrolled into the middle
- *  of it (the order stays) when it changes or the page opens, so scrolling by hand is not undone. */
+ *  of it (its page shown, the order stays) when it changes or the page opens, so scrolling by hand is not undone.
+ *  Called with every state from the server: the table is touched only when the tuned channels change. */
 function markActiveMem(scroll = false) {
   if (!st) return;
-  const on = (m) => !!m && (m.dab_channel ? !!st.dab && st.dab_channel === m.dab_channel
-    : !st.dab && Math.abs(m.freq_hz - st.tune_hz) < 50 && m.mode === st.mode);
-  const key = mems.filter(on).map((m) => m.id).join(" ");
+  const act = memActiveIds();
+  const key = [...act].join(" ");
+  const changed = key !== memActiveKey;
+  memActiveKey = key;
+  memRecFollow();
+  if (bodyTab !== "mem" || medTab !== "channels" || !(scroll || changed)) return;   // rows drawn later get the class from renderMedChannels
+  if (act.size) {
+    const i = medItems.findIndex((it) => act.has(it.m.id));
+    if (i >= 0 && Math.floor(i / MED_PAGE) !== medPage) { medPage = Math.floor(i / MED_PAGE); renderMedChannels(); }
+  }
   let first = null;
   for (const tr of $("medTable").querySelectorAll("tr[data-id]")) {
-    const a = key.includes(tr.dataset.id);
+    const a = act.has(tr.dataset.id);
     tr.classList.toggle("active", a);
     if (a) first = first || tr;
   }
   const wrap = $("medTable").closest(".med-table-wrap");
-  if (first && bodyTab === "mem" && medTab === "channels" && (scroll || key !== memActiveKey)) {
-    wrap.scrollTop = Math.max(0, first.offsetTop - wrap.clientHeight / 2 + first.offsetHeight / 2);
-  }
-  memActiveKey = key;
-  memRecFollow();
+  if (first) wrap.scrollTop = Math.max(0, first.offsetTop - wrap.clientHeight / 2 + first.offsetHeight / 2);
 }
 
 /** Recall a memory: frequency, mode and bandwidth (on a VFO that can receive the frequency). A DAB memory: DAB on with its channel. */
@@ -13276,6 +13290,8 @@ function memPaneOpened() {
 
 /** Scrolls the CHANNELS table so that the row of the channel id is in the middle (if the filters show it). */
 function medScrollTo(id) {
+  const i = medItems.findIndex((it) => it.m.id === id);
+  if (i >= 0 && Math.floor(i / MED_PAGE) !== medPage) { medPage = Math.floor(i / MED_PAGE); renderMedChannels(); }
   const tr = $("medTable").querySelector(`tr[data-id="${CSS.escape(id)}"]`);
   if (!tr) return;
   const wrap = $("medTable").closest(".med-table-wrap");
@@ -13382,6 +13398,10 @@ function medAzKm(m) {
 let medSortKey = recall("medSortKey") || "groups";
 let medSortDir = recall("medSortDir") === "-1" ? -1 : 1;
 if (!MED_COLS.some(([k]) => k === medSortKey)) medSortKey = "groups";
+// Pages of the CHANNELS table: thousands of rows in the DOM made the whole UI slow, so only MED_PAGE rows are drawn
+const MED_PAGE = 200;
+let medPage = 0;
+let medItems = [];   // all rows of the table in its order: [{m, sec, note, n, i}] (sec = group section or null, i = index in it)
 
 function renderMedChannels() {
   medFilterSelect($("medGroup"), true);
@@ -13398,30 +13418,43 @@ function renderMedChannels() {
   if (sort === "groups") {
     let names = group && group !== NO_GROUP ? [group] : memAllGroups();
     if (dir < 0) names = [...names].reverse();
-    sections = names.map((g) => [g, list.filter((m) => memGroupsOf(m).includes(g)), memGroupNote(g)]);
-    if (!group || group === NO_GROUP) sections.push(["(no group)", list.filter((m) => !memGroupsOf(m).length), ""]);
+    const by = new Map(names.map((g) => [g, []])), none = [];   // one pass over the list, not one per group
+    for (const m of list) {
+      const gs = memGroupsOf(m);
+      if (!gs.length) none.push(m);
+      for (const g of gs) by.get(g)?.push(m);
+    }
+    sections = names.map((g) => [g, by.get(g), memGroupNote(g)]);
+    if (!group || group === NO_GROUP) sections.push(["(no group)", none, ""]);
     if (group === NO_GROUP) sections = sections.slice(-1);
     sections = sections.filter(([, l]) => l.length);
   } else {
     sections = [[null, list, ""]];
   }
+  // one page of the rows (a channel in two groups counts twice); a section cut by the page gets its title again
+  medItems = sections.flatMap(([title, rows, note]) => rows.map((m, i) => ({ m, sec: title, note, n: rows.length, i })));
+  const pages = Math.max(1, Math.ceil(medItems.length / MED_PAGE));
+  medPage = Math.min(Math.max(0, medPage), pages - 1);
+  const items = medItems.slice(medPage * MED_PAGE, (medPage + 1) * MED_PAGE);
+  medRenderPager(pages);
+  const act = memActiveIds();
   const allSel = list.length && list.every((m) => medSel.has(m.id));
   const n = MED_COLS.length + 2;
   let html = `<colgroup><col class="c-chk"><col class="c-edit">${MED_COLS.map(([, , c]) => `<col class="${c.split(" ")[0]}">`).join("")}</colgroup>` +
-    `<thead><tr><th><input type="checkbox" data-selall ${allSel ? "checked" : ""} title="Select all in the list"></th><th class="c-edit"></th>` +
+    `<thead><tr><th><input type="checkbox" data-selall ${allSel ? "checked" : ""} title="Select all the channels the filter shows (on all pages)"></th><th class="c-edit"></th>` +
     MED_COLS.map(([k, label, c]) => `<th class="sortable ${c}${k === sort ? " sorted" : ""}" data-sort="${k}" title="Sort by ${k === "fav" ? "star" : label.toLowerCase()}">` +
       `${label}${k === sort ? `<i class="sort-dir">${dir > 0 ? "▲" : "▼"}</i>` : ""}</th>`).join("") + `</tr></thead><tbody>`;
-  for (const [title, rows, note] of sections) {
-    if (title !== null) {
-      html += `<tr class="med-sec"><td colspan="${n}">${escHtml(title)} <span class="muted">${rows.length}</span>` +
+  items.forEach(({ m, sec: title, note, n: secN, i }, k) => {
+    if (title !== null && (i === 0 || k === 0)) {
+      html += `<tr class="med-sec"><td colspan="${n}">${escHtml(title)} <span class="muted">${secN}${i ? " · continued" : ""}</span>` +
         (note ? ` <span class="med-secnote">${escHtml(note)}</span>` : "") + `</td></tr>`;
     }
-    for (const m of rows) {
+    {
       const dup = dups.get(m.id);
       const groups = memGroupsOf(m);
       const dec = m.decoder ? DECODER_NAMES[m.decoder] || m.decoder : "";
       const rec = RECORD_NAMES[m.record || "off"] || m.record;
-      html += `<tr class="med-ch${medSel.has(m.id) ? " sel" : ""}${m.id === medEditId ? " editing" : ""}" data-id="${m.id}">` +
+      html += `<tr class="med-ch${medSel.has(m.id) ? " sel" : ""}${m.id === medEditId ? " editing" : ""}${act.has(m.id) ? " active" : ""}" data-id="${m.id}">` +
         `<td><input type="checkbox" data-pick ${medSel.has(m.id) ? "checked" : ""}></td>` +
         `<td><button class="med-pen" data-edit title="Edit this channel">✎</button></td>` +
         `<td><button class="star${m.fav ? " on" : ""}" data-star>${m.fav ? "★" : "☆"}</button></td>` +
@@ -13436,13 +13469,31 @@ function renderMedChannels() {
         medLocCells(m) +
         `<td class="note-cell" title="${escHtml(m.note || "")}">${escHtml(m.note || "")}</td></tr>`;
     }
-  }
+  });
   if (!list.length) html += `<tr><td colspan="${n}" class="mem-empty">${mems.length ? "Nothing matches the filter." : "No channels yet."}</td></tr>`;
   $("medTable").innerHTML = html + "</tbody>";
   medRenderBulk();
   renderMedForm();
-  markActiveMem();
 }
+
+/** ◀ / ▶ and "1–200 / 3456" of the CHANNELS table; hidden when everything fits on one page. */
+function medRenderPager(pages) {
+  const total = medItems.length;
+  $("medPager").hidden = pages <= 1;
+  if (pages <= 1) return;
+  const a = medPage * MED_PAGE + 1, b = Math.min(total, (medPage + 1) * MED_PAGE);
+  $("medPageInfo").textContent = `${a}–${b} / ${total}`;
+  $("medPageInfo").title = `Rows ${a}–${b} of ${total}, page ${medPage + 1} of ${pages}`;
+  $("medPager").querySelector("[data-page='-1']").disabled = medPage <= 0;
+  $("medPager").querySelector("[data-page='1']").disabled = medPage >= pages - 1;
+}
+$("medPager").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-page]");
+  if (!b || b.disabled) return;
+  medPage += Number(b.dataset.page);
+  renderMedChannels();
+  $("medTable").closest(".med-table-wrap").scrollTop = 0;
+});
 
 /** LAT, LON, AZ and Dist cells of a channel row. */
 function medLocCells(m) {
@@ -13473,8 +13524,8 @@ function medRenderBulk() {
   for (const b of $("medBulk").querySelectorAll("[data-bulk=add], [data-bulk=remove]")) b.disabled = none || form;
 }
 
-for (const id of ["medSearch", "medDups", "medFav"]) $(id).addEventListener("input", renderMedChannels);
-$("medGroup").addEventListener("change", renderMedChannels);
+for (const id of ["medSearch", "medDups", "medFav"]) $(id).addEventListener("input", () => { medPage = 0; renderMedChannels(); });
+$("medGroup").addEventListener("change", () => { medPage = 0; renderMedChannels(); });
 
 $("medTable").addEventListener("click", (e) => {
   const th = e.target.closest("th[data-sort]");
@@ -13483,6 +13534,7 @@ $("medTable").addEventListener("click", (e) => {
     medSortKey = th.dataset.sort;
     store("medSortKey", medSortKey);
     store("medSortDir", String(medSortDir));
+    medPage = 0;
     renderMedChannels();
     return;
   }

@@ -75,6 +75,9 @@ Test beta (GitHub branch `1.2beta5`; continues 1.2beta4).
 #### General
 
 - Tooltips stay open when the element under the mouse is drawn again (panels refreshed every few seconds).
+- **MEMORIES › CHANNELS** in pages of 200 rows (◀ / ▶ in the top bar; the page of the tuned channel is shown): with
+  thousands of memories under All groups the whole UI was slow, because every state from the server went through all
+  the rows of the table, also with the tab closed. Now the table is touched only when the tuned channel changes.
 
 ### Fixes
 
