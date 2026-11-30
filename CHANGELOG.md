@@ -1,5 +1,11 @@
 # Changelog
 
+## Ver. 1.2beta6
+
+Test beta (GitHub branch `1.2beta6`; continues 1.2beta5).
+
+### Changes
+
 ## Ver. 1.2beta5
 
 Test beta (GitHub branch `1.2beta5`; continues 1.2beta4).

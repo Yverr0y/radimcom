@@ -80,6 +80,9 @@ Change log
 ----------
 (also in CHANGELOG.md)
 
+Ver. 1.2beta6
+(test beta, GitHub branch 1.2beta6; continues 1.2beta5)
+
 Ver. 1.2beta5
 (test beta, GitHub branch 1.2beta5; continues 1.2beta4)
 PROPAGATION
