@@ -230,6 +230,7 @@
     <div class="kgroup" data-g="STEP"><span class="klabel">STEP</span><div class="keys" id="steps"></div></div>
     <div class="kgroup" data-g="TUNE"><span class="klabel">TUNE</span><div class="keys">
       <button id="atuKey" class="key" title="ATU: autotune in USB / LSB / AM / CW. A click on a signal in the spectrum or waterfall listens for a moment and moves the tuning: SSB puts the signal edge on the red line (USB lower, LSB upper edge, ~2 s), AM onto the carrier (&lt;1 s), CW zero beat onto the keyed carrier (~1 s)">ATU</button>
+      <button id="mwKey" class="key" title="MW – MULTIWATCH in FM (narrow), AM, LSB, USB, CW: Ctrl+click in the spectrum or waterfall adds another demodulator on that frequency (up to 16), Ctrl+click near one removes it, Alt+click on it in the spectrum mutes it, drag it in the spectrum to move it. They take the mode and bandwidth of this VFO, each its own squelch, the audio spread from left to right by frequency; decoders stay on the first one. Click = all on/off; the list with MUTE / SOLO in SETTINGS › VFO › AUDIO">MW</button>
     </div></div>
     <div class="kgroup" data-g="AUDIO"><span class="klabel">AUDIO</span><div class="keys">
       <button id="stereoKey" class="key" title="S/M: WFM stereo / mono (mono = less noise on weak stations)">S/M</button>
@@ -353,7 +354,9 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
           <input id="wfRange" data-def="35" type="range" min="20" max="80" step="1" value="35">
           <div class="wf-cfg-row"><span>Colour offset</span><span id="wfShiftText" class="value"></span></div>
           <input id="wfShift" data-def="0" type="range" min="-20" max="20" step="1" value="0">
-          <div class="def-row"><button class="key small def-btn" data-def-for="wfRange wfShift" title="Colour range 35 dB, offset 0 (default)">DEFAULT</button></div>
+          <div class="wf-cfg-row" title="Contrast: above 0 the weak part of the range (the noise) gets darker and the signals stand out, below 0 the weak signals get brighter (a gamma curve over the colours)"><span>Contrast</span><span id="wfContrastText" class="value"></span></div>
+          <input id="wfContrast" data-def="0" type="range" min="-10" max="10" step="1" value="0">
+          <div class="def-row"><button class="key small def-btn" data-def-for="wfRange wfShift wfContrast" title="Colour range 35 dB, offset 0, contrast 0 (default)">DEFAULT</button></div>
           <label class="wf-cfg-row wf-comp" title="WF GAIN COMP: the RF gain of the tuner taken off the waterfall and the spectrum, so their colours do not change when AGC+ or you change the gain; also in the history (each row keeps the correction of its time). At the highest gain of the tuner nothing is taken off; under it the band is shown as it would be there. The real step is measured on the noise floor of the band (the tuner table is off by 1–2 dB). Not with the tuner AGC (auto). The S-meter and squelch stay in dBFS"><span><input type="checkbox" id="wfComp" checked> GAIN COMP</span><span id="wfCompText" class="value"></span></label>
         </div>
       </div>
@@ -2005,6 +2008,7 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
           <button class="key small" data-set-tab="src" role="tab" aria-selected="false" title="Which source each VFO receives from: a local dongle, an rtl_tcp server, a SpyServer or the dongle of another VFO (the former SDR setup)">SDR SOURCES</button>
           <button class="key small" data-set-tab="vfo" role="tab" aria-selected="false">VFO</button>
           <button class="key small" data-set-tab="rtl" role="tab" aria-selected="false">RTL_TCP SERVER</button>
+          <button class="key small" data-set-tab="spy" role="tab" aria-selected="false" title="Share the dongle of a VFO (or of all VFOs) with SDR#, SDR++ or SDR Console as a SpyServer">SPYSERVER</button>
           <button class="key small" data-set-tab="fr24" role="tab" aria-selected="false" title="The local Flightradar24 receiver of the station: its aircraft on the COMPOSITE map and in the ADS-B decoder (FR24)">FR24 RECEIVER</button>
           <button class="key small" data-set-tab="logs" role="tab" aria-selected="false" title="Logs and data files: browse, read, delete, export, import; which logs run; the histories of the maps">DATA/LOG</button>
           <button class="key small" data-set-tab="dbg" role="tab" aria-selected="false" title="Where RADIMCOM spends its time (the page and the servers), to find the slow places">DEBUG</button>
@@ -2563,6 +2567,19 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
                   apart in phase, so the signal seems to sit inside the head and the noise around it, which the ear separates
                   better. Nothing to set; mono loudspeakers hear it unchanged.</p>
               </div>
+              <!-- MULTIWATCH: more demodulators in the band of this VFO (multiwatch.py, static/multiwatch.js) -->
+              <div class="setting set-mw" data-keys="mwKey">
+                <div class="row"><span>MULTIWATCH – more demodulators (MW key)</span></div>
+                <div class="mw-list" id="mwList"></div>
+                <div class="dyn-now"><span>Now</span><span id="mwInfo" class="value"></span></div>
+                <div class="def-row"><button class="key small" id="mwClear" title="Remove all added demodulators of this VFO">CLEAR ALL</button></div>
+                <p class="note">Ctrl+click in the spectrum or waterfall adds a demodulator on that frequency, Ctrl+click near
+                  one removes it, Alt+click on it in the spectrum mutes it, dragging it in the spectrum moves it (heard on the
+                  way); up to 16 per VFO, kept after a restart. FM (narrow),
+                  AM, LSB, USB and CW, with the mode and bandwidth of the first demodulator. Each has its own channel filter,
+                  ALC and squelch (the level of the first one); decoders, DNR, NF, HUM and NTH EXP stay on the first one. The
+                  audio of all is spread from left to right by frequency. One FFT of the band is shared by all of them.</p>
+              </div>
               <div class="setting set-dnr" data-keys="dnrKey">
                 <div class="row"><span>DNR – Digital Noise Reduction (DNR key)</span></div>
                 <div class="set-cols">
@@ -2772,6 +2789,55 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
               Servers are installed with rpi/install_rtltcp.sh.</p>
           </div>
         </div>
+        <!-- ===== SPYSERVER: each VFO shares its dongle with SpyServer clients (spyshare.py, static/spyshare.js) ===== -->
+        <div class="set-panel spy-panel" data-set-panel="spy" role="tabpanel" hidden>
+          <div class="setting">
+            <div class="row"><span>SpyServer of the VFOs</span>
+              <span><button class="key small" id="spyAllOn" title="SpyServer on for every VFO that owns a dongle">ALL ON</button>
+                <button class="key small" id="spyAllOff" title="SpyServer off for every VFO">ALL OFF</button></span></div>
+            <div class="spy-top">
+              <div class="sdg-b spy-net">
+                <b><span>INTERNET</span><span class="spy-st" id="spyNetInfo">…</span></b>
+                <table class="spy-fw"><colgroup><col style="width:22%"><col style="width:18%"><col style="width:30%"><col></colgroup>
+                  <tbody id="spyFw"></tbody></table>
+                <div class="spy-ctl">
+                  <label title="Which router the commands below are for">Router <select id="spyRouter">
+                    <option value="mikrotik">MikroTik</option><option value="other">Other router</option></select></label>
+                  <button class="key small" id="spyCopy" title="Copy the commands to the clipboard">COPY</button>
+                  <span class="note" id="spyCopyMsg"></span>
+                </div>
+                <pre class="spy-cmd" id="spyCmd"></pre>
+                <span class="spy-band" id="spyCmdNote"></span>
+                <div class="spy-ctl">
+                  <span title="Allow the ports in the Windows firewall of this PC (Command Prompt as administrator)">Windows firewall (Command Prompt as administrator)</span>
+                  <button class="key small" id="spyWinCopy" title="Copy the command to the clipboard">COPY</button>
+                  <span class="note" id="spyWinMsg"></span>
+                </div>
+                <pre class="spy-cmd one" id="spyWin"></pre>
+              </div>
+              <div class="sdg-b spy-dir">
+                <b><span>DIRECTORY · WHOLE STATION</span><a class="spy-st" href="https://airspy.com/directory/" target="_blank" rel="noopener" title="The Airspy SpyServer directory (also in SDR#: SpyServer › Directory)">airspy.com/directory</a></b>
+                <label>Owner <input id="spyOwner" maxlength="80" spellcheck="false" title="Shown in the directory (empty = the callsign of SETTINGS › GENERAL › SPOTS, else anonymous)"></label>
+                <label>E-mail <input id="spyEmail" maxlength="80" spellcheck="false" placeholder="not published if empty" title="Sent to Airspy with the status (the official server sends it too); empty = none"></label>
+                <label>Location <input id="spyLoc" maxlength="40" spellcheck="false" title="Latitude, longitude of the antenna on the directory map (empty = the station QTH rounded to ~1 km)"></label>
+                <div class="spy-ctl"><button class="key small accent" id="spyStSave">SAVE</button><span class="note" id="spyStMsg"></span></div>
+                <span class="spy-band" id="spyDirInfo"></span>
+              </div>
+            </div>
+            <div class="spy-grid" id="spyGrid"></div>
+            <p class="note">SDR#, SDR++ or SDR Console connect to a VFO as to a SpyServer (sdr://address:port) and get the band of
+              its dongle: each client picks its own frequency inside it and its own sample rate. One port per VFO; a chained VFO
+              uses the dongle of another VFO, share that one. The server listens on all network interfaces; for the internet
+              forward its port on the router (INTERNET above). With Directory ticked a VFO announces itself in the Airspy
+              directory every 20 s while it is on; the directory marks it ONLINE once it can reach the port. Cost per client:
+              full rate on the centre in 8 bit ~1 % CPU, another frequency or rate ~4–10 % CPU (the CPU column);
+              2.4 MS/s in 8 bit ≈ 38 Mbit/s of upload. The spectrum display of the clients (FFT stream, 15 frames/s,
+              32768 bins of the whole band, as the original SpyServer): ~2.5 % CPU per VFO while a client wants it, ~0.2 %
+              per client. Max kHz limits the I/Q bandwidth of the clients (not the spectrum display). Every connection,
+              rejection, disconnection, tuned frequency (held 3 s) and change made by a controlling client is written to
+              <code>data\logs\spyserver</code> (daily files, UTC, all VFOs; SETTINGS › DATA/LOG).</p>
+          </div>
+        </div>
         <!-- ===== FR24 RECEIVER: the local Flightradar24 receiver, its BaseStation stream (fr24.py, static/fr24.js) ===== -->
         <div class="set-panel fr24-panel" data-set-panel="fr24" role="tabpanel" hidden>
           <div class="setting">
@@ -2969,6 +3035,8 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
 <script src="/static/iqplay.js"></script><!-- IQ PLAYER (iqplay.py) -->
 <script src="/static/atc.js"></script><!-- AUDIO › ATC: airband speech to text, subtitle in the AD (atc.py) -->
 <script src="/static/drm.js"></script><!-- DRM mode: the DRM tab, the AD (drm.py, Dream) -->
+<script src="/static/spyshare.js"></script><!-- SETTINGS › SPYSERVER (spyshare.py) -->
+<script src="/static/multiwatch.js"></script><!-- MULTIWATCH (multiwatch.py) -->
 <script src="/static/fr24.js"></script><!-- SETTINGS › FR24 RECEIVER, COMPOSITE source FR24, ADS-B FR24 (fr24.py) -->
 <script src="/static/acphoto.js"></script><!-- COMPOSITE map: a small photo of the selected aircraft (Planespotters.net) -->
 <script src="/static/aurora.js"></script><!-- PROPAGATION › AURORA: OVATION oval on a polar map (spacewx.py) -->

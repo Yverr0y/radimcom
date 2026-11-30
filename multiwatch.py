@@ -1,0 +1,329 @@
+"""MULTIWATCH: more demodulators inside the band of one VFO.
+
+Ctrl+click in the spectrum or waterfall adds a demodulator on that frequency (Ctrl+click near one removes it), up to
+MAX per VFO. They all use the mode and bandwidth of the VFO's own (first) demodulator and follow it when it changes.
+Decoders, recordings for decoders, scanner, ATU, DNR, NF, HUM and NTH EXP stay on the first demodulator only; the
+others get their own channel filter, AGC (ALC, LIM) and a squelch with the level of the first one.
+
+Cost: one FFT of the whole dongle block (overlap-save, the same method as the MULTI mode of sonde.py) is shared by all
+added demodulators; each of them takes only the bins around its frequency with a small inverse FFT (4096 points at
+1.536 MS/s) and runs the usual Channel at fs / DECIM. Nothing runs while MULTIWATCH is off or has no demodulator.
+
+The audio of all demodulators, the first one included, is spread over the stereo field by frequency (the lowest
+on the left, the highest on the right) and mixed into the one stereo stream the VFO sends anyway.
+
+Settings in cfg["mw"]: {"on": bool, "ch": [{"hz": float, "mute": bool}], "solo": None | "main" | hz}.
+"""
+
+import math
+import time
+
+import numpy as np
+import scipy.fft as sfft
+
+import sdr
+
+MAX = 16                     # demodulators added to one VFO (besides the first one)
+MODES = ("FM", "AM", "LSB", "USB", "CW")   # narrow modes only: WFM and wide FM are demodulated from the full rate
+DELAY = 4096                 # input samples: delay that makes the channel filter causal (a multiple of DECIM)
+PAN = 0.9                    # the outermost demodulators sit at ±PAN (1 = fully in one ear)
+NEAR_MIN_HZ = 500.0          # a click this close (or within half the bandwidth) hits an existing demodulator
+NORM_SMOOTH = 0.3            # how fast the mix level follows the number of open squelches (per block)
+
+
+def _pan_gains(p):
+    """(left, right) for a position p in −1 … +1: 1 / 1 in the middle, 1 / 0 at the edge (no level dip in the middle)."""
+    a = (p + 1) * math.pi / 4
+    return min(1.0, math.sqrt(2) * math.cos(a)), min(1.0, math.sqrt(2) * math.sin(a))
+
+
+class _Channelizer:
+    """One FFT of the previous + the current block (2·S samples, overlap-save); a channel takes the bins of
+    ±rate/2 around it (rate = fs / DECIM), flat up to `pass_hz`, tapered to rate/2, delayed by a linear phase so the
+    filter is causal, and an inverse FFT of 2·S / DECIM points gives its S / DECIM samples of the current block.
+    Channel centres are on even bins, so the frames join without a phase step."""
+
+    def __init__(self, fs, block, pass_hz):
+        self.key = (fs, block, pass_hz)
+        self.fs, self.S = fs, block
+        self.N = 2 * block
+        self.M = self.N // sdr.DECIM
+        rate = fs / sdr.DECIM
+        f = (np.arange(self.M) - self.M // 2) * fs / self.N
+        a = np.clip((np.abs(f) - pass_hz) / max(rate / 2 - pass_hz, 1.0), 0, 1)
+        self.h = (0.5 * (1 + np.cos(np.pi * a)) * np.exp(-2j * np.pi * (np.arange(self.M) - self.M // 2) * DELAY / self.N)
+                  * (self.M / self.N)).astype(np.complex64)
+        self.prev = np.zeros(block, np.complex64)
+        self.X = None
+
+    def frame(self, cur):
+        self.X = sfft.fft(np.concatenate((self.prev, cur)))
+        self.prev = cur
+
+    def bin_of(self, offset_hz):
+        return 2 * int(round(offset_hz / self.fs * self.N / 2))
+
+    def channel(self, k):
+        idx = (k + np.arange(-(self.M // 2), self.M - self.M // 2)) % self.N
+        y = sfft.ifft(sfft.ifftshift(self.X[idx] * self.h))
+        return y[self.M // 2:].astype(np.complex64)
+
+
+class _Demod:
+    """One added demodulator: its frequency, Channel, squelch state and the fine shift from its even bin."""
+
+    def __init__(self, ident, hz, fs):
+        self.id = ident
+        self.hz = float(hz)
+        self.chan = sdr.Channel(fs / sdr.DECIM)
+        self.open, self.hang, self.gain = False, 0, 0.0
+        self.db = -150.0
+        self.inband = False
+        self.phase = 0.0
+        self.rot = None              # (step, rotation over one block) of the fine shift
+
+
+class MultiWatch:
+    def __init__(self, rx):
+        self.rx = rx
+        self.chz = None
+        self.demods = []
+        self.fs = None
+        self.norm = 1.0
+        self.ms = 0.0                # measured time per block (EMA), ms
+        self.blk_ms = 0.0
+        self.running = False
+        self.pans = {}
+
+    # --- settings (applied in the receiver thread, from Receiver._apply_pending) ---
+
+    def cfg(self):
+        m = self.rx.cfg.setdefault("mw", {})
+        m.setdefault("on", False)
+        m.setdefault("ch", [])
+        m.setdefault("solo", None)
+        for d in m["ch"]:
+            if "id" not in d:                # a stable id: a drag (mw_move) finds its demodulator while the Hz change
+                d["id"] = self._next_id(m)
+        return m
+
+    @staticmethod
+    def _next_id(m):
+        return max([d.get("id", 0) for d in m["ch"]] + [0]) + 1
+
+    def _near(self, hz):
+        c = self.rx.cfg
+        tol = max(float(c.get("bandwidth", {}).get(c["mode"], 3000)) / 2, NEAR_MIN_HZ)
+        best = None
+        for d in self.cfg()["ch"]:
+            dist = abs(d["hz"] - hz)
+            if dist <= tol and (best is None or dist < abs(best["hz"] - hz)):
+                best = d
+        return best, tol
+
+    def apply(self, changes):
+        if not any(k.startswith("mw_") for k in changes):
+            return
+        m = self.cfg()
+        if "mw_on" in changes:
+            m["on"] = bool(changes["mw_on"])
+        if "mw_click" in changes:
+            hz = float(changes["mw_click"])
+            near, tol = self._near(hz)
+            if near is not None:
+                m["ch"].remove(near)
+                if m["solo"] == near["hz"]:
+                    m["solo"] = None
+            elif len(m["ch"]) < MAX and abs(hz - self.rx.cfg["tune_hz"]) > tol:
+                m["ch"].append({"hz": hz, "mute": False, "id": self._next_id(m)})
+                m["ch"].sort(key=lambda d: d["hz"])
+                m["on"] = True
+        if "mw_move" in changes:                     # dragged in the spectrum: the same demodulator, another frequency
+            mv = changes["mw_move"]
+            d = next((x for x in m["ch"] if x["id"] == mv["id"]), None)
+            if d is not None:
+                if m["solo"] == d["hz"]:
+                    m["solo"] = mv["hz"]
+                d["hz"] = mv["hz"]
+                m["ch"].sort(key=lambda x: x["hz"])
+        if "mw_mute" in changes:
+            near, _ = self._near(float(changes["mw_mute"]))
+            if near is not None:
+                near["mute"] = not near["mute"]
+        if "mw_solo" in changes:
+            v = changes["mw_solo"]
+            if v is None or v == "main":
+                m["solo"] = v
+            else:
+                near, _ = self._near(float(v))
+                m["solo"] = near["hz"] if near is not None else None
+        if changes.get("mw_clear"):
+            m["ch"], m["solo"] = [], None
+
+    def _sync(self, fs):
+        """The demodulators to the list in the settings (kept where the frequency stays, new ones created)."""
+        want = [(d["id"], d["hz"]) for d in self.cfg()["ch"]]
+        if fs != self.fs:
+            self.fs, self.demods = fs, []
+        if [(d.id, d.hz) for d in self.demods] != want:
+            old = {d.id: d for d in self.demods}     # a moved one keeps its Channel (AGC, squelch): no gap while dragging
+            self.demods = []
+            for i, hz in want:
+                d = old.get(i) or _Demod(i, hz, fs)
+                d.hz = float(hz)
+                self.demods.append(d)
+
+    # --- the audio path (Receiver._loop, once a block) ---
+
+    def active(self, mode, bw):
+        m = self.cfg()
+        return bool(m["on"] and m["ch"]) and mode in MODES and not (mode == "FM" and bw > sdr.FM_NARROW_MAX)
+
+    def _idle(self):
+        if self.running or self.chz is not None:
+            self.running, self.chz, self.demods, self.fs = False, None, [], None
+            self.ms, self.norm = 0.0, 1.0
+
+    def _gate(self, d, sub_db, level, n):
+        """The squelch of an added demodulator: as the first one's (per part of a block, 2 dB hysteresis, hang),
+        returns the smooth gain envelope over the block."""
+        parts = len(sub_db)
+        g = np.ones(parts, np.float32)
+        if level <= sdr.SQUELCH_OFF:
+            d.open, d.hang = True, 0
+        else:
+            part_s = n / parts / (self.fs / sdr.DECIM)
+            hang = max(1, int(round(sdr.SQUELCH_HANG_S / part_s)))
+            for i, p in enumerate(sub_db):
+                if p > level + (-2 if d.open else 2):
+                    d.open, d.hang = True, hang
+                elif d.hang > 0:
+                    d.hang -= 1
+                else:
+                    d.open = False
+                g[i] = 1.0 if d.open else 0.0
+        start = np.concatenate(([d.gain], g[:-1])).astype(np.float32)
+        d.gain = float(g[-1])
+        if start.min() == 1.0 and g.min() == 1.0:
+            return None
+        t = np.arange(n // parts, dtype=np.float32) / (n // parts)
+        return (start[:, None] + (g - start)[:, None] * t).ravel()
+
+    def process(self, iq, audio, mode, bw, cal, main_open):
+        """iq: the dongle block (after NB); audio: the first demodulator's final audio (mono or stereo).
+        Returns the audio to send: unchanged while MULTIWATCH is off, else the stereo mix of all demodulators."""
+        rx = self.rx
+        if not self.active(mode, bw) or rx.scan.on or rx.out_of_band:
+            self._idle()
+            return audio
+        t0 = time.perf_counter()
+        fs, S = rx.fs, len(iq)
+        self.running = True
+        self._sync(fs)
+        if S % sdr.DECIM:
+            return audio
+        key = (fs, S, rx.dec_cutoff)
+        if self.chz is None or self.chz.key != key:
+            self.chz = _Channelizer(fs, S, rx.dec_cutoff)
+        self.chz.frame(iq)
+        c, m = rx.cfg, self.cfg()
+        center = c["center_hz"]
+        n = len(audio)
+        main = audio if audio.ndim == 1 else audio.mean(axis=1)
+        level = rx.squelch_level(mode)
+        solo = m["solo"]
+        mutes = {d["hz"]: d["mute"] for d in m["ch"]}
+        # stereo positions by frequency: the first demodulator and all added ones, evenly from left to right
+        order = sorted([("main", c["tune_hz"])] + [(d.hz, d.hz) for d in self.demods], key=lambda x: x[1])
+        k = len(order)
+        self.pans = {key: (0.0 if k == 1 else -PAN + 2 * PAN * i / (k - 1)) for i, (key, _) in enumerate(order)}
+        out = np.zeros((n, 2), np.float32)
+        opened = 0
+        if solo in (None, "main"):
+            gl, gr = _pan_gains(self.pans["main"])
+            out[:, 0] += main * gl
+            out[:, 1] += main * gr
+            opened += 1 if main_open else 0
+        half = fs / 2 * sdr.BAND_EDGE
+        rate = fs / sdr.DECIM
+        for d in self.demods:
+            off = d.hz - center
+            d.inband = abs(off) <= half
+            if not d.inband:
+                d.db, d.open, d.gain = -150.0, False, 0.0
+                continue
+            kb = self.chz.bin_of(off)
+            y = self.chz.channel(kb)
+            if len(y) != n:
+                continue
+            err = off - kb * fs / self.chz.N         # the rest after the even bin (≤ ~6 Hz at 1.536 MS/s)
+            if abs(err) > 0.01:
+                step = -2 * np.pi * err / rate
+                if d.rot is None or d.rot[0] != step or len(d.rot[1]) != n:
+                    d.rot = (step, np.exp(1j * step * np.arange(n)).astype(np.complex64))
+                y = y * d.rot[1] * np.complex64(np.exp(1j * d.phase))
+                d.phase = (d.phase + step * n) % (2 * np.pi)
+            ch = d.chan
+            sdr.channel_setup(ch, c, mode, bw)
+            ch.nr_on = ch.notch_on = ch.hum_on = ch.exp_on = False   # the costly / tuned ones: first demodulator only
+            ch.tnf_offsets = [f - d.hz for f in c.get("tnf_hz", [])] if c.get("tnf") else []
+            a, db = ch.process(y)
+            d.db = db + cal
+            env = self._gate(d, ch.sub_db + cal, level, n)
+            if mutes.get(d.hz) or (solo is not None and solo != d.hz):
+                continue
+            if env is not None:
+                a = a * env
+            if d.open:
+                opened += 1
+            gl, gr = _pan_gains(self.pans[d.hz])
+            out[:, 0] += a * gl
+            out[:, 1] += a * gr
+        target = 1.0 / math.sqrt(max(1, opened))
+        self.norm += NORM_SMOOTH * (target - self.norm)
+        out *= np.float32(self.norm)
+        np.clip(out, -1, 1, out=out)
+        dt = (time.perf_counter() - t0) * 1000
+        self.ms = dt if self.ms == 0 else self.ms + 0.1 * (dt - self.ms)
+        self.blk_ms = S / fs * 1000
+        return out
+
+    # --- the state for the browser ---
+
+    def info(self):
+        c = self.rx.cfg
+        m = self.cfg()
+        mode = c["mode"]
+        bw = float(c.get("bandwidth", {}).get(mode, 3000))
+        live = {d.hz: d for d in list(self.demods)} if self.running else {}
+        pans = dict(self.pans) if self.running else {}
+        ch = []
+        for x in m["ch"]:
+            d = live.get(x["hz"])
+            ch.append({"id": x["id"], "hz": x["hz"], "mute": bool(x["mute"]), "open": bool(d and d.open and d.inband),
+                       "db": round(d.db, 1) if d else None, "in": bool(d.inband) if d else None,
+                       "pan": round(pans.get(x["hz"], 0.0), 2)})
+        return {"on": bool(m["on"]), "max": MAX, "ch": ch, "solo": m["solo"],
+                "ok": mode in MODES and not (mode == "FM" and bw > sdr.FM_NARROW_MAX),
+                "running": self.running, "main_pan": round(pans.get("main", 0.0), 2),
+                "ms": round(self.ms, 2), "cpu": round(self.ms / self.blk_ms * 100, 1) if self.blk_ms else 0.0}
+
+
+def parse(body):
+    """The MULTIWATCH keys of an /api/set request, checked (ValueError on a bad value)."""
+    ch = {}
+    for k in ("mw_on", "mw_clear"):
+        if k in body:
+            ch[k] = bool(body[k])
+    for k in ("mw_click", "mw_mute"):
+        if k in body:
+            ch[k] = float(body[k])
+    if "mw_solo" in body:
+        v = body["mw_solo"]
+        ch["mw_solo"] = v if v in (None, "main") else float(v)
+    if "mw_move" in body:                            # {"id": demodulator id, "hz": new frequency}
+        v = body["mw_move"]
+        if not isinstance(v, dict):
+            raise ValueError("mw_move must be {id, hz}")
+        ch["mw_move"] = {"id": int(v.get("id")), "hz": float(v.get("hz"))}
+    return ch

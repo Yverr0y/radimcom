@@ -72,6 +72,47 @@ Test beta (GitHub branch `1.2beta5`; continues 1.2beta4).
   Wales…), not from the locator: EA8/OM3ABC = Canary Islands, /P and /M ignored, /MM and /AM none. A table built once in
   the browser (~1500 prefixes, about 100 kB); no measurable CPU.
 
+#### MULTIWATCH
+
+- **More demodulators in the band of one VFO** (`multiwatch.py`, `static/multiwatch.js`): **Ctrl+click** in the
+  spectrum or waterfall adds one on that frequency (up to 16 per VFO), Ctrl+click near one removes it, **Alt+click** on
+  it in the spectrum mutes it, **dragging** it in the spectrum moves it (heard on the way, its ALC and squelch go on).
+  FM (narrow), AM, LSB, USB and CW, with the mode and bandwidth of the first demodulator (they follow it).
+- Each added demodulator has its own channel filter, ALC / LIM and squelch with the level of the first one (ASQ
+  included); the decoders, scanner, ATU, DNR, NF, HUM and NTH EXP stay on the first one.
+- **Stereo:** the audio of all demodulators, the first one included, is spread from left to right by frequency and
+  mixed into the one stereo stream of the VFO (no more network traffic). The first one is mixed mono while MULTIWATCH
+  runs (BIN has no effect then); the added ones have no LPF / HPF. Off while the scanner runs.
+- **MW key** (group TUNE): all on / off. The marks: the first demodulator stays amber, the added ones alternate light
+  green / light blue with their number (2, 3 …), the tag filled while its squelch is open, dimmed when muted or not soloed.
+- **SETTINGS › VFO › AUDIO › MULTIWATCH:** the list (number, frequency, level, place in the stereo field, MUTE, SOLO,
+  remove), CLEAR ALL and *Now* with the measured time and CPU. Kept in the VFO settings over a restart.
+- **Cost:** one FFT of the whole dongle block shared by all of them (overlap-save, as SONDE MULTI) and a 4096-point
+  inverse FFT per demodulator. Measured (synthetic test, 1.536 MS/s): 1 demodulator 6.2 % of a CPU core, 16 in FM
+  15.2 %, 16 in USB 17.1 %; about 10 MB. Nothing runs while it is off or has no demodulator.
+
+#### SpyServer server
+
+- **SETTINGS › SPYSERVER** (`spyshare.py`, `static/spyshare.js`): every VFO with its own dongle can share it with
+  SpyServer clients (SDR#, SDR++, SDR Console, another RADIMCOM) on its own port (`sdr://address:5555` for VFO A, 5556
+  for B …; a chained VFO shares through its owner). Each client picks its own frequency inside the band of the dongle
+  and its own sample rate; ALL ON / ALL OFF, max. clients (default 2) and **Max kHz** (the I/Q bandwidth a client may
+  take) per VFO.
+- **Client controls** (per VFO): off = the clients only tune inside the band; on = the first client may also move the
+  centre (only when its channel leaves the band) and set the gain. **Follow** (default on): the VFO tunes with one client.
+- **Spectrum display of the clients** (FFT stream as the original SpyServer, 15 frames/s, 32768 bins of the whole band).
+- **INTERNET** block: public and LAN address, the port forwards to set, ready commands for a MikroTik router or another
+  router and for the Windows firewall (COPY).
+- **DIRECTORY:** with Directory ticked a VFO announces itself in the Airspy directory (airspy.com/directory) every 20 s
+  while it is on (owner, e-mail and location for the whole station); its state there (ONLINE / Available) is shown.
+- **VFO window:** a mast icon with the number of clients (amber when a client controls the VFO); a click opens
+  SETTINGS › SPYSERVER.
+- **Log** of connections, rejections, disconnections, tuned frequencies and changes by a controlling client in
+  `data\logs\spyserver` (daily, UTC; SETTINGS › DATA/LOG).
+- **Cost** (loopback test): full rate on the centre in 8 bit ~1.4 % of a CPU core per client, another frequency ~4 %,
+  600 kS/s in 16 bit ~10 %; the spectrum display ~2.5 % per VFO while a client wants it, ~0.2 % per client. 2.4 MS/s
+  in 8 bit is about 38 Mbit/s of upload. Nothing listens while it is off. Not yet tested with SDR# / SDR++ in practice.
+
 #### General
 
 - Tooltips stay open when the element under the mouse is drawn again (panels refreshed every few seconds).

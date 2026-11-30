@@ -39,6 +39,7 @@ if __name__ == "__main__" and "--vfo" not in sys.argv:
     sys.exit(0)
 
 import audiofx
+import multiwatch
 import nrx
 import location
 import antennas
@@ -507,6 +508,7 @@ def state():
                 sstv=sstv.enabled, acars=acars.enabled, vdl2=vdl2.enabled, vdl2_error=vdl2.error, vdl2_region=vdl2.region, cpdlc=acars.cpdlc_on,
                 dsd=dsd.info(), dab=dab.enabled, dab_error=dab.error, dab_channel=dab.channel, dab_sids=cfg.get("dab_sids") or {}, ism=ism.enabled, ism_error=ism.error, ism_raw=ism.raw, hfdl=hfdl.enabled, hfdl_error=hfdl.error, ais=ais.enabled, ais_error=ais.error, adsb=adsb.enabled, adsb_error=adsb.error, ism_hz=cfg.get("ism_hz", ISM_DEFAULT), audio_muted=audio_muted(), recording=recorder.state(), iq_rec=iq_recorder.state(), retro=retro.state(), **q65_dec.status(), **bpsk_dec.status(), **navtex_dec.status(), **atc_stt.status(), **drm_dec.status(),logs={k: log_on(k) for k in LOG_KEYS},
                 **doppler_trsp(), antenna=cfg.get("antenna", ""),
+                spy=receiver.spy_server.brief() if receiver.spy_server else None,   # SpyServer clients: VFO display icon (spyshare.py)
                 tx_capable=capable, tx_enabled=bool(cfg.get("tx_enabled", False)),
                 can_tx=capable and bool(cfg.get("tx_enabled", False)) and hasattr(receiver.sdr, "tx_start"))
 
@@ -614,8 +616,8 @@ def on_audio(pcm):
 
 receiver = Receiver(
     cfg,
-    on_row=lambda row, center, span, full, full_c, full_span: hub.event("wf", {
-        "c": center, "span": span, "row": base64.b64encode(row).decode(),
+    on_row=lambda row, center, span, full, full_c, full_span, n=1: hub.event("wf", {
+        "c": center, "span": span, "n": n, "row": base64.b64encode(row).decode(),   # n rows (one per FFT), oldest first
         **({"fc": full_c, "fspan": full_span, "full": base64.b64encode(full).decode()} if full else {})}),
     on_audio=on_audio,
     on_status=lambda: hub.event("status", state()),
@@ -1172,6 +1174,11 @@ if cfg.get("atc"):
 fr24_mod.register(app, fr24)        # /api/fr24: the local FR24 receiver (SETTINGS › FR24 RECEIVER, COMPOSITE, ADS-B)
 iqplay.register(app, receiver, recorder, lambda: (save_config_later(), hub.event("status", state())))   # /api/iqplay: IQ PLAYER
 spotting.register(app, same_host, _tag)   # /api/spotting: SETTINGS › GENERAL › SPOTS (PSK Reporter from FT8, WSPRnet from WSPR)
+import spyshare  # noqa: E402
+receiver.spy_server = spyshare.SpyShare(   # SETTINGS › SPYSERVER: this VFO's dongle for SDR# / SDR++ (one port per VFO)
+    receiver, cfg, spyshare.default_port(next((i for i, v in enumerate(ALL_VFOS) if VFO and v["name"] == VFO["name"]), 0)),
+    lambda: (save_config_later(), hub.event("status", state())), owner=OWNER["name"] if OWNER else None)
+spyshare.register(app, receiver.spy_server, save_config_later)   # /api/spyshare
 import dbgstats  # noqa: E402
 dbgstats.register(app)      # /api/debug/threads: SETTINGS › DEBUG (CPU of each thread, where they work)
 
@@ -3076,6 +3083,7 @@ def api_set():
             changes["dnr_algo"] = body["dnr_algo"]
         if "tnf_click" in body:                    # TNF: Shift+click in the spectrum (Hz)
             changes["tnf_click"] = float(body["tnf_click"])
+        changes.update(multiwatch.parse(body))     # MULTIWATCH: Ctrl+click, MW key, mute / solo (multiwatch.py)
         if "tnf_width" in body:
             changes["tnf_width"] = min(max(float(body["tnf_width"]), audiofx.TNF_WIDTH_MIN_HZ), audiofx.TNF_WIDTH_MAX_HZ)
         if "apf_width" in body:

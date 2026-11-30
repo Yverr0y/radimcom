@@ -16,6 +16,7 @@ import scipy.fft as scipy_fft
 from collections import deque
 
 import audiofx
+import multiwatch
 import nrx
 import wfcomp
 from autotune import AutoTune
@@ -31,10 +32,10 @@ DECIM = 64            # input rate / DECIM = channel and audio rate
 READ_SAMPLES = 131072  # samples per read (~85 ms at 1.536 MS/s)
 WIDE_EDGE = 0.1        # wide noise: this part of the band at each edge is left out (the roll-off of the SDR's filter)
 WIDE_DC = 0.005        # ... and this part around the centre (what is left of the DC spike)
-WF_BINS = 1024        # points in the waterfall line sent to the browser
+WF_BINS = 2048        # points in the waterfall line sent to the browser (about the width of the window, as SDR#)
 WF_FFT = 32768        # fine FFT (47 Hz/point at 1.536 MS/s); the zoom takes a section of it
-WF_SEGMENTS = READ_SAMPLES // WF_FFT
-ZOOMS = (1, 2, 4, 8, 16, 32, 64)   # at 32× the section has exactly WF_BINS points of the fine FFT
+WF_SEGMENTS = READ_SAMPLES // WF_FFT   # = waterfall rows per block: one row per FFT, not their average (as SDR#)
+ZOOMS = (1, 2, 4, 8, 16, 32, 64)   # at 16× the section has exactly WF_BINS points of the fine FFT (32×: doubled)
 WF_FFT2 = 2 * WF_FFT  # 64×: a finer FFT (23 Hz/point at 1.536 MS/s, 3 segments with 50 % overlap), only when needed
 WF_DB_MIN = -130.0
 WF_DB_STEP = 0.5
@@ -1773,6 +1774,7 @@ class Receiver:
         # VFO chaining (iqshare.py): the owner of the dongle sends its blocks to iq_server (set by app.py);
         # a chained VFO (cfg["chain"]) follows the owner's centre, LO and sample rate.
         self.iq_server = None
+        self.spy_server = None      # SpyServer of this VFO for SDR# / SDR++ (spyshare.py, set by app.py)
         self.shared_lo = None
         self.out_of_band = False
         # IQ PLAYER (iqplay.py): a file played instead of the dongle; set by app.py, the VFO's own settings kept aside
@@ -1781,6 +1783,7 @@ class Receiver:
         self.iq_snapshot = None     # the whole setting before the file: BACK TO VFO puts it back (iqplay.py)
         self.atune = AutoTune(self._autotune_done)   # ATU: click -> exact carrier (autotune.py)
         self.scan = Scanner()                        # SCAN tab: memory scanner (scanner.py), runs in _loop
+        self.mw = multiwatch.MultiWatch(self)        # MULTIWATCH: more demodulators in the band (multiwatch.py)
 
     def _autotune_done(self, old_hz, new_hz):
         """Autotune result (from its thread): retune only if nobody has tuned elsewhere meanwhile."""
@@ -2114,6 +2117,7 @@ class Receiver:
                 c["tnf"] = True
         if changes.get("tnf_clear"):
             c["tnf_hz"] = []
+        self.mw.apply(changes)                      # MULTIWATCH: Ctrl+click, mute, solo (multiwatch.py)
         if "afi" in changes:
             c["afi"] = changes["afi"]
         if "autotune" in changes:
@@ -2299,9 +2303,11 @@ class Receiver:
         """
         segs = iq[:WF_SEGMENTS * WF_FFT].reshape(WF_SEGMENTS, WF_FFT) * self.win
         spec = scipy_fft.fft(segs, axis=1, overwrite_x=True)     # complex64: ~3.5× faster than np.fft and np.abs
-        power = np.fft.fftshift(np.mean(spec.real ** 2 + spec.imag ** 2, axis=0)) * self.wf_norm
-        if self.cfg.get("dc_remove", True):
-            mid = WF_FFT // 2
+        p_segs = spec.real ** 2 + spec.imag ** 2                  # one spectrum per segment: the waterfall rows
+        power = np.fft.fftshift(np.mean(p_segs, axis=0)) * self.wf_norm
+        dc = self.cfg.get("dc_remove", True)
+        mid = WF_FFT // 2
+        if dc:
             power[mid] = (power[mid - 1] + power[mid + 1]) / 2  # what is left of the DC spike after _loop removed the mean
         self.wf_power = power                       # for the auto squelch (before the spur mask)
         if self.on_wide:
@@ -2331,7 +2337,8 @@ class Receiver:
         if self.spur_learning:
             self._learn_spurs(power, lo_edge, bin_hz)   # from the spectrum before the filter
         lines = c.get("spur_lines")
-        if c.get("spur_on") and lines:
+        spurs = bool(c.get("spur_on") and lines)
+        if spurs:
             self._track_spurs(power, lo_edge, bin_hz, lines)
             power = power * self.spur_mask
         else:
@@ -2343,36 +2350,46 @@ class Receiver:
         comp = self.wf_comp.update(c, power, self.gain_glitch, getattr(self.sdr, "gain_db_per_unit", 1.0),
                                    max(self.gains) if self.gains else None)
 
-        def to_row(p):
-            db = 10 * np.log10(p.reshape(WF_BINS, -1).mean(axis=1) + 1e-20) - comp     # WF GAIN COMP (wfcomp.py)
+        def to_rows(p):
+            """(rows, points) power -> WF_BINS bytes per row; fewer points (64×) are repeated."""
+            n = p.shape[1]
+            if n < WF_BINS:
+                p = np.repeat(p, WF_BINS // n, axis=1)
+            db = 10 * np.log10(p.reshape(len(p), WF_BINS, -1).mean(axis=2) + 1e-20) - comp     # WF GAIN COMP (wfcomp.py)
             return np.clip((db - WF_DB_MIN) / WF_DB_STEP, 0, 255).astype(np.uint8).tobytes()
 
-        if span_bins < WF_BINS:
-            section = self._fine_section(iq, start, span_bins, lines if c.get("spur_on") and lines else None)
+        # One row per FFT segment (SDR# draws each FFT): WF_SEGMENTS rows a block, sent together.
+        rows = np.fft.fftshift(p_segs, axes=1)
+        rows *= self.wf_norm
+        if dc:
+            rows[:, mid] = (rows[:, mid - 1] + rows[:, mid + 1]) / 2
+        if spurs:
+            rows *= self.spur_mask
+        if 2 * span_bins < WF_BINS:      # 64×: finer FFTs (at 32× the coarse points are doubled, as sharp as before)
+            section = self._fine_section(iq, start, span_bins, spurs)
         else:
-            section = power[start:start + span_bins]
+            section = rows[:, start:start + span_bins]
 
         view_center = lo_edge + (start + span_bins / 2) * bin_hz
-        # Zoomed in: also a coarse line of the whole band, so the browser can show the history of the parts hidden
+        # Zoomed in: also coarse lines of the whole band, so the browser can show the history of the parts hidden
         # by the zoom when zooming out. At 1× the line itself is the whole band.
-        full = to_row(power) if zoom > 1 else None
-        self.on_row(to_row(section), view_center, span_bins * bin_hz, full, c["center_hz"], self.fs)
+        full = to_rows(rows[:len(section)]) if zoom > 1 else None     # as many as the section (64×: 3)
+        self.on_row(to_rows(section), view_center, span_bins * bin_hz, full, c["center_hz"], self.fs, len(section))
 
     def _fine_section(self, iq, start, span_bins, spurs):
-        """64×: the section has fewer points of the WF_FFT spectrum than the waterfall line, so it is taken from
-        a WF_FFT2 spectrum (Hann, 50 % overlap) instead of stretching the coarse points. Sine-normalised like
-        the coarse one: a carrier keeps its level, the noise per point is 3 dB lower (half the bandwidth)."""
+        """64×: the section has fewer points of the WF_FFT spectrum than half the waterfall line, so it is taken
+        from WF_FFT2 spectra (Hann, 50 % overlap, one row each: 3 a block) instead of stretching the coarse points.
+        Sine-normalised like the coarse one: a carrier keeps its level, the noise per point is 3 dB lower."""
         k = WF_FFT2 // WF_FFT
         segs = np.stack([iq[i:i + WF_FFT2] for i in range(0, len(iq) - WF_FFT2 + 1, WF_FFT2 // 2)]) * self.win2
-        spec = scipy_fft.fft(segs, axis=1, overwrite_x=True)     # complex64: ~2.5× faster than np.fft
-        fine = np.fft.fftshift(np.mean(spec.real ** 2 + spec.imag ** 2, axis=0)) * self.wf_norm2
-        if self.cfg.get("dc_remove", True):
-            mid = WF_FFT2 // 2
-            fine[mid] = (fine[mid - 1] + fine[mid + 1]) / 2
         a, b = start * k, (start + span_bins) * k
-        out = fine[a:b]
+        spec = np.fft.fftshift(scipy_fft.fft(segs, axis=1, overwrite_x=True), axes=1)[:, a:b]   # complex64
+        out = (spec.real ** 2 + spec.imag ** 2) * self.wf_norm2
+        mid = WF_FFT2 // 2
+        if self.cfg.get("dc_remove", True) and a < mid < b - 1 and mid - 1 >= a:
+            out[:, mid - a] = (out[:, mid - a - 1] + out[:, mid - a + 1]) / 2
         if spurs and self.spur_mask is not None:
-            out = out * np.repeat(self.spur_mask[start:start + span_bins], k)
+            out *= np.repeat(self.spur_mask[start:start + span_bins], k)
         return out
 
     def _loop(self, sdr, blocks, reader):
@@ -2395,6 +2412,8 @@ class Receiver:
                     self.iq_server.publish(raw, self._share_meta())   # the chained VFOs hear the file too
             elif self.iq_server:
                 self.iq_server.publish(raw, self._share_meta())
+            if self.spy_server is not None and not self.chained:
+                self.spy_server.publish(raw, self.fs, self.cfg["center_hz"])   # SETTINGS › SPYSERVER (spyshare.py)
             blk_s = len(raw) / (2 if raw.dtype == np.uint8 else 1) / self.fs
             self.sagc.measure(raw, blk_s)           # the A/D of every block: AGC+, the meters, the RF bar
             if self.cfg.get("gain", "auto") != "auto" and not self.cfg.get("smart_agc"):
@@ -2511,6 +2530,7 @@ class Receiver:
                 self.on_voice(voice, self.sq_env, self.fs / DECIM)
             if audio.ndim == 1 and c.get("bin") and mode in audiofx.BIN_MODES:
                 audio = self.binaural.process(audio)    # BIN key: pseudo-stereo
+            audio = self.mw.process(iq, audio, mode, bw, cal, self.sq_open and self.tone_open is not False)   # MULTIWATCH
             if audio.ndim == 1:                     # the browser always gets stereo (L, R interleaved)
                 audio = np.repeat(audio[:, None], 2, axis=1)
             self.on_audio((audio * 32767).astype("<i2").tobytes())
@@ -2872,6 +2892,7 @@ class Receiver:
             "auto_sql_level": self.auto_sql_level() if self.auto_sql_on(c["mode"]) else None,
             "squelch_open": self.sq_open and self.tone_open is not False,   # carrier and tone squelch together
             "scan": self.scan.info(),                              # SCAN tab (scanner.py)
+            "mw": self.mw.info(),                                  # MULTIWATCH (multiwatch.py)
             "ctcss": bool(c.get("ctcss", False)),                  # TSQ-C key
             "ctcss_hz": float(c.get("ctcss_hz", CTCSS_DEFAULT_HZ)),
             "dcs": bool(c.get("dcs", False)),                      # TSQ-D key

@@ -781,10 +781,11 @@ canvas.axis { height: 39px; background: #1c1e22; border-bottom: 1px solid #44474
 .wf-cfg-lbl { color: #8b95a1; font-size: 11px; margin-bottom: 3px; }
 .wf-cfg-row { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; color: #cfd6df; }
 .wf-cfg-row .value { font: 700 11px ui-monospace, Consolas, monospace; color: var(--yellow); }.wf-cfg-panel input[type=range] { height: 18px; }
-.wf-schemes { display: flex; flex-direction: column; gap: 3px; }
-.wf-schemes button { display: flex; align-items: center; gap: 8px; padding: 2px 4px; border-radius: 3px; cursor: pointer;
+.wf-schemes { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 4px; }   /* two columns: the panel stays low */
+.wf-schemes button { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 3px; border-radius: 3px; cursor: pointer;
   background: transparent; border: 1px solid transparent; color: #cfd6df; font: 11px system-ui, sans-serif; text-align: left; }
-.wf-schemes button i { flex: none; width: 110px; height: 10px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15); }
+.wf-schemes button i { flex: none; width: 38px; height: 10px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15); }
+.wf-schemes button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wf-schemes button:hover { border-color: #5a5e66; }
 .wf-schemes button.on { border-color: var(--yellow); color: var(--yellow); background: rgba(255, 216, 74, .08); }
 /* spectrum: the same gear and bar in its top right corner; denser cells so the bar fits a low spectrum */
@@ -795,6 +796,7 @@ canvas.axis { height: 39px; background: #1c1e22; border-bottom: 1px solid #44474
 .spec-zoom-bar .zb-cells i { height: 5px; }
 .spec-zoom-bar .zb-btn { height: 12px; line-height: 10px; }
 .spec-zoom-bar .zb-val, .spec-zoom-bar .zb-lbl { line-height: 11px; }
+.spec-schemes { grid-template-columns: 1fr; }   /* the spectrum previews are wide: one column */
 .spec-schemes button i { height: 22px; width: 90px; }
 .spec-schemes button i svg { display: block; width: 100%; height: 100%; }
 .waterfall-wrap.dragging, .spectrum-wrap.dragging { cursor: grabbing; }
@@ -5478,3 +5480,60 @@ details[data-sec=vmaps] > .map-opts-body:empty { display: none; }
 /* in a table cell inline (not flex), so a long name is cut with … (the whole name is in the tooltip of the cell) */
 .ft8-tbl td.cty .callcty { display: inline; margin-left: 0; }
 .ft8-tbl td.cty .callcty img { margin-right: 5px; vertical-align: -2px; }
+
+/* ===== SETTINGS › SPYSERVER (spyshare.js): one block per VFO, its SpyServer and clients ===== */
+.set-panel.spy-panel { display: block; }
+.spy-panel .row > span:last-child { display: flex; gap: 6px; }
+.spy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 10px; margin: 8px 0; }
+.spy-b > b { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
+.spy-b > b > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spy-b .spy-st { font-weight: 600; letter-spacing: 0; text-transform: none; }
+.spy-b.bad .spy-st { color: var(--red); }
+.spy-ctl { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; white-space: nowrap; font-size: 12px; }
+.spy-ctl input[type="number"] { width: 5.5em; }
+.spy-ctl button { margin-left: auto; }
+.spy-b .spy-addr { font: 700 12px ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--text); min-height: 1.3em; }
+.spy-b .spy-band { font-size: 11px; color: var(--muted); min-height: 1.3em; }
+.spy-b .spy-band[id^="spyDir_"] { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* whole text in the tooltip */
+.spy-cl { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11.5px; margin-top: 2px; }
+.spy-cl col.c-n { width: 40%; }
+.spy-cl th { text-align: left; font-weight: 600; color: var(--muted); padding: 1px 4px 1px 0; }
+.spy-cl td { padding: 1px 4px 1px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 1.45em; }
+.spy-cl tr.empty td { color: var(--muted); }
+.spy-top { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 10px; margin: 8px 0; }
+.spy-fw { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11.5px; }
+.spy-fw td { padding: 1px 4px 1px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 1.45em; }
+.spy-fw td.ok { color: var(--accent); font-weight: 700; }
+.spy-fw td.err, .spy-b .spy-band.err { color: var(--red); }
+.spy-fw tr.empty td { color: var(--muted); }
+.spy-cmd { margin: 0; padding: 6px; height: 7.4em; overflow: auto; white-space: pre; font: 11px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  background: color-mix(in srgb, var(--text) 5%, transparent); border-radius: 4px; user-select: all; }
+.spy-dir > label { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.spy-dir > label input { flex: 1; min-width: 0; }
+.spy-dir a.spy-st { color: var(--accent); }
+.spy-ctl .spy-txt { width: 8em; min-width: 0; }
+.spy-ctl .spy-cov { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; }
+.spy-ctl .spy-cov input[type="number"] { width: 4.2em; }
+.spy-ctl .spy-txt.wide { flex: 1; width: auto; }
+@media (max-width: 900px) { .spy-top { grid-template-columns: 1fr; } }
+.spy-cmd.one { height: auto; min-height: 1.4em; white-space: pre-wrap; word-break: break-all; }
+/* VFO display: a SpyServer client listens on this VFO (spyshare.js); cyan, amber when it controls the dongle */
+.spy-tag { display: inline-flex; align-items: center; gap: 1px; color: #5ee6e6; cursor: pointer; flex: none;
+  filter: drop-shadow(0 0 3px rgba(94, 230, 230, .7)); }
+.spy-tag[hidden] { display: none; }
+.spy-tag svg { display: block; height: 1.15em; width: auto; }
+.spy-tag b { font: 800 .75em/1 system-ui, sans-serif; }
+.spy-tag.ctl { color: var(--amber); filter: drop-shadow(0 0 3px rgba(255, 181, 71, .8)); }
+.spy-tag:hover { filter: brightness(1.35); }
+
+/* ---------- MULTIWATCH: SETTINGS › VFO › AUDIO (multiwatch.js) ---------- */
+.set-audio .set-chain > .set-mw { flex-basis: 300px; }
+.mw-list { height: 176px; overflow-y: auto; margin: 4px 0 6px; }   /* 8 rows, more scroll: the block does not grow */
+.mw-tab { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.mw-tab td { padding: 1px 3px; height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mw-tab td:nth-child(1) { width: 20px; font-weight: 700; }
+.mw-tab td:nth-child(3) { width: 54px; text-align: right; color: var(--muted); }
+.mw-tab td:nth-child(4) { width: 34px; text-align: right; color: var(--dim); }
+.mw-tab td:nth-child(n+5) { width: 28px; text-align: center; padding: 1px; }
+.mw-tab .key.small { min-width: 0; width: 24px; height: 18px; padding: 0; line-height: 16px; font-size: 11px; }
+.mw-tab tr.mw-open .mw-db { color: var(--ok); }

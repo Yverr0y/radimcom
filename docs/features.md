@@ -41,6 +41,14 @@
 - **ATU (autotune), experimental,** in USB, LSB, AM and CW (zero beat onto the 700 Hz pitch): a click on a signal moves the tuning onto its carrier (AM within a few Hz in under 1 s);
   in SSB the suppressed carrier goes onto the red line, snapped to a whole kHz or rounded to 100 Hz (from the carrier-side edge of the voice band, ~2 s). See [Function keys → TUNE](controls.md#function-keys).
 - **Audio processing:** automatic notch filter (NF), audio low-pass and high-pass filters (LPF / HPF; the LPF as steep as the channel filter), automatic audio level (ALC) with smooth gain and SLOW / FAST times (FAST by default), **DNR** – digital noise reduction (spectral, Wiener gain from minimum-statistics noise: the noise lowered also under speech, level 1–10), **HUM** – mains hum filter (narrow notches at 50 / 60 Hz and its multiples, only where the hum is, following the mains of the transmitter; no echo), **NB** – noise blanker (pulses blanked in the wideband samples before the channel filter, stations never), and **NTH** – noise threshold: an expander with a voice detector turns the noise between words down while the speech stays at full level (AUTO and FAST by default: it sets itself, opens sooner and does not drop in a word on weak signals), plus a soft limiter. DNR has two algorithms: **WIENER** and **NR4** (spectral bleaching, less music noise). **TNF** – tracking notch filters set by Shift+click on carriers in the spectrum, staying on them when the VFO is retuned; **APF** – CW audio peak filter (50 / 100 / 200 Hz at the 700 Hz pitch); **BIN** – binaural audio for headphones (CW, SSB, AM).
+- **MULTIWATCH (MW key):** up to 16 more demodulators in the band of one VFO, for FM, airband AM or SSB: Ctrl+click in
+  the spectrum or waterfall adds one, Ctrl+click removes it, Alt+click mutes it, dragging moves it. They take the mode and
+  bandwidth of the VFO, each has its own squelch, and the audio of all is spread from left to right by frequency; the
+  decoders stay on the first one. One shared FFT: ~6 % of a CPU core for one, ~15–17 % for 16.
+  See [Function keys → TUNE](controls.md#function-keys).
+- **SpyServer server (SETTINGS › SPYSERVER):** each VFO shares its dongle with SDR#, SDR++ or SDR Console on its own
+  port, each client with its own frequency and rate, optionally listed in the Airspy directory.
+  See [SpyServer server](configuration.md#spyserver-server-sharing-a-vfo).
 - **AFI (audio frequency inversion):** voice inversion scrambler / descrambler, inversion frequency 500–4000 Hz; REC and the decoders get the descrambled audio.
   See [Function keys → AUDIO](controls.md#function-keys).
 - **Remove DC peak** and **remove spurs** from local sources, in the waterfall and in the received signal.

@@ -1308,10 +1308,12 @@ meterKick();
 
 // ---------- spectrum and waterfall ----------
 
-// Waterfall rows = height of the waterfall window in CSS pixels (recalculated when the window changes).
+// Waterfall rows = height of the waterfall window in screen pixels (CSS pixels × the Windows scaling, so one row is
+// one sharp line as in SDR#; recalculated when the window changes).
 let WF_ROWS = wfRowsWanted();
 function wfRowsWanted() {
-  return Math.max(120, Math.min(1400, Math.round(document.querySelector(".waterfall-wrap").clientHeight || 320)));
+  const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+  return Math.max(120, Math.min(2400, Math.round((document.querySelector(".waterfall-wrap").clientHeight || 320) * dpr)));
 }
 const wfCanvas = $("waterfall");
 const wfCtx = wfCanvas.getContext("2d");
@@ -1338,6 +1340,9 @@ const WF_SCHEMES = {
     stops: [[0, 18, 8, 30], [0.1, 60, 60, 160], [0.2, 70, 117, 237], [0.3, 57, 162, 252], [0.4, 27, 207, 212],
       [0.5, 36, 236, 166], [0.6, 97, 252, 108], [0.7, 164, 252, 59], [0.8, 229, 209, 57], [0.88, 254, 155, 45],
       [0.95, 234, 79, 13], [1, 180, 25, 1]] },
+  navy: { name: "Navy", bg: "#000024",         // navy – blue – white – yellow – red – dark red (as the SDR# default)
+    stops: [[0, 0, 0, 36], [0.135, 0, 0, 74], [0.235, 0, 0, 153], [0.31, 16, 135, 249], [0.405, 245, 250, 255],
+      [0.49, 255, 246, 0], [0.57, 254, 110, 15], [0.65, 255, 6, 0], [1, 66, 0, 0]] },
   ice: { name: "Ice", bg: "#000000",           // black – deep blue – cyan – white (calm, signals stand out as light)
     stops: [[0, 0, 0, 0], [0.25, 0, 20, 45], [0.45, 0, 80, 130], [0.62, 0, 170, 210], [0.8, 120, 230, 255],
       [1, 255, 255, 255]] },
@@ -1361,6 +1366,14 @@ function buildLut(stops) {
   return lut;
 }
 let LUT = buildLut(WF_SCHEMES[wfScheme].stops);
+// Contrast (waterfall settings): level 0–255 -> index into LUT (× 3), a gamma curve 2^(contrast / 5); 0 = linear.
+const wfCon = new Uint16Array(256);
+function wfConBuild() {
+  const el = document.getElementById("wfContrast");
+  const g = Math.pow(2, (el ? Number(el.value) : 0) / 5);
+  for (let i = 0; i < 256; i++) wfCon[i] = Math.round(255 * Math.pow(i / 255, g)) * 3;
+}
+wfConBuild();
 
 function clearWaterfall(bins) {
   wfCanvas.width = bins;
@@ -1375,7 +1388,7 @@ function clearWaterfall(bins) {
 // Waterfall speed / vertical zoom (bar in the top right corner of the waterfall, same style as the frequency zoom):
 // below 1× several rows from the receiver are averaged into one line (slower, longer history), above 1× every row
 // is drawn as several lines (faster, more detail in time). Kept in the browser.
-const WF_SPEEDS = [0.125, 0.25, 0.5, 1, 2, 4];
+const WF_SPEEDS = [0.5, 1, 2, 4];
 const wfSpeedText = (v) => (v < 1 ? `1/${Math.round(1 / v)}` : `${v}×`);
 let wfSpeed = WF_SPEEDS.includes(Number(recall("wfSpeed"))) ? Number(recall("wfSpeed")) : 1;
 let wfAcc = null;   // rows waiting to be averaged (speed below 1×): sums per point and their count
@@ -1673,7 +1686,7 @@ function wfFullAdd(vals, c, span, flush, h, lo, rng) {
   const d = F.row.data;
   for (let j = 0; j < n; j++) {
     let k = 0;
-    if (F.acc.cnt[j]) k = Math.max(0, Math.min(255, Math.round(((F.acc.sum[j] / F.acc.cnt[j] - lo) / rng) * 255))) * 3;
+    if (F.acc.cnt[j]) k = wfCon[Math.max(0, Math.min(255, Math.round(((F.acc.sum[j] / F.acc.cnt[j] - lo) / rng) * 255)))];
     d[j * 4] = LUT[k]; d[j * 4 + 1] = LUT[k + 1]; d[j * 4 + 2] = LUT[k + 2]; d[j * 4 + 3] = 255;
   }
   F.acc = null;
@@ -1712,9 +1725,61 @@ function wfShowAgain() {
 }
 document.addEventListener("visibilitychange", wfShowAgain);
 
-function onRow(center, span, b64, replay = false, full = null) {
+/** The colour floor: the 20 % point of a row (bytes: a histogram instead of sorting a copy), smoothed. */
+function wfFloorAdd(vals) {
+  const n = vals.length, hist = wfHist.fill(0);
+  for (let j = 0; j < n; j++) hist[vals[j]]++;
+  let p20 = 0;
+  for (let k = Math.floor(n * 0.2); p20 < 255 && k >= hist[p20]; p20++) k -= hist[p20];
+  floor = floor === null ? p20 : floor * 0.95 + p20 * 0.05;
+}
+
+/** A "wf" event: n rows (one per FFT, oldest first, as SDR# draws every FFT), each drawn as its own line.
+ * Live rows are spread over the time to the next event (drawn in animation frames), so the waterfall moves
+ * evenly instead of jumping n lines at once. The colour floor comes from the average of the n rows, as it did
+ * from the one averaged row before (a single FFT is noisier: its 20 % point is lower and the colours shift). */
+let wfK = 1;               // rows per event: the smoothing of the spectrum keeps its time constant
+const wfQ = [];            // rows waiting to be drawn: { args, due }
+let wfQRun = false, wfEvAt = 0, wfEvDt = 0;
+function wfQDrain(all) {
+  const now = performance.now();
+  while (wfQ.length && (all || wfQ[0].due <= now)) onRow(...wfQ.shift().args);
+}
+function wfQTick() {
+  wfQDrain(false);
+  if (wfQ.length) requestAnimationFrame(wfQTick);
+  else wfQRun = false;
+}
+function onRows(ev, replay = false) {
+  const n = ev.n || 1;
+  if (replay) wfQ.length = 0;      // another VFO's history: the rows still waiting belong to the old one
+  else wfQDrain(true);             // the rest of the last event first (a hidden tab draws no frames)
+  if (n === 1) { wfK = 1; return onRow(ev.c, ev.span, ev.row, replay, wfFullOf(ev)); }
+  wfK = n;
+  const all = b64Bytes(ev.row), w = all.length / n;
+  const fall = ev.full ? b64Bytes(ev.full) : null, fw = fall ? fall.length / n : 0;
+  const avg = new Uint8Array(w);
+  for (let j = 0; j < w; j++) {
+    let s = 0;
+    for (let i = 0; i < n; i++) s += all[i * w + j];
+    avg[j] = s / n;
+  }
+  wfFloorAdd(avg);
+  const now = performance.now();
+  if (wfEvAt && !replay) wfEvDt = wfEvDt ? wfEvDt * 0.8 + Math.min(400, now - wfEvAt) * 0.2 : Math.min(400, now - wfEvAt);
+  wfEvAt = now;
+  for (let i = 0; i < n; i++) {
+    const args = [ev.c, ev.span, all.subarray(i * w, (i + 1) * w), replay,
+      fall ? { c: ev.fc, span: ev.fspan, row: fall.subarray(i * fw, (i + 1) * fw) } : null, i < n - 1];
+    if (replay || !wfEvDt || i === 0) onRow(...args);
+    else wfQ.push({ args, due: now + (i * wfEvDt) / n });
+  }
+  if (wfQ.length && !wfQRun) { wfQRun = true; requestAnimationFrame(wfQTick); }
+}
+
+function onRow(center, span, b64, replay = false, full = null, more = false) {
   if (!st) return;
-  const vals = b64Bytes(b64);
+  const vals = typeof b64 === "string" ? b64Bytes(b64) : b64;
   const n = vals.length;
 
   if (!wfRow || wfRow.width !== n || !view || Math.abs(view.span - span) > 1) {
@@ -1742,29 +1807,26 @@ function onRow(center, span, b64, replay = false, full = null) {
     setView(center);
   }
 
-  // the 20 % point of the row (the values are bytes): a histogram instead of sorting a copy of the row
-  const hist = wfHist.fill(0);
-  for (let j = 0; j < n; j++) hist[vals[j]]++;
-  let p20 = 0;
-  for (let k = Math.floor(n * 0.2); p20 < 255 && k >= hist[p20]; p20++) k -= hist[p20];
-  floor = floor === null ? p20 : floor * 0.95 + p20 * 0.05;
+  if (wfK === 1) wfFloorAdd(vals);   // events of several rows: from their average, in onRows
   const [lo, rng] = colorRange();
   // Draw the row where it belongs in the shown section; while dragging the server may still lag behind.
   const off = Math.round(((center - imgC) / span) * n);
   // speed below 1×: sum the rows (in screen points, so a moved section stays in place) and draw their average
-  const every = wfSpeed < 1 ? Math.round(1 / wfSpeed) : 1;
+  // the speed key is half the row rate (one row per FFT is fast): 1× = the average of 2 rows, 4× = each row 2 lines
+  const rate = wfSpeed / 2;
+  const every = rate < 1 ? Math.round(1 / rate) : 1;
   if (!wfAcc || wfAcc.sum.length !== n) wfAcc = { sum: new Float32Array(n), cnt: new Uint16Array(n), rows: 0 };
   for (let j = 0; j < n; j++) {
     const i = j - off;
     if (i >= 0 && i < n) { wfAcc.sum[j] += vals[i]; wfAcc.cnt[j]++; }
   }
   const flush = ++wfAcc.rows >= every;
-  const h = Math.min(wfSpeed > 1 ? wfSpeed : 1, WF_ROWS);   // speed above 1×: the row is drawn as several lines
+  const h = Math.min(rate > 1 ? rate : 1, WF_ROWS);   // above one row a line: the row is drawn as several lines
   if (flush) {
     const d = wfRow.data;
     for (let j = 0; j < n; j++) {
       let c = 0;
-      if (wfAcc.cnt[j]) c = Math.max(0, Math.min(255, Math.round(((wfAcc.sum[j] / wfAcc.cnt[j] - lo) / rng) * 255))) * 3;
+      if (wfAcc.cnt[j]) c = wfCon[Math.max(0, Math.min(255, Math.round(((wfAcc.sum[j] / wfAcc.cnt[j] - lo) / rng) * 255)))];
       d[j * 4] = LUT[c]; d[j * 4 + 1] = LUT[c + 1]; d[j * 4 + 2] = LUT[c + 2]; d[j * 4 + 3] = 255;
     }
     wfAcc = null;
@@ -1778,15 +1840,16 @@ function onRow(center, span, b64, replay = false, full = null) {
     }
   }
   // whole band: from the server when zoomed in, at 1× the row itself
-  if (full) wfFullAdd(b64Bytes(full.row), full.c, full.span, flush, h, lo, rng);
+  if (full) wfFullAdd(typeof full.row === "string" ? b64Bytes(full.row) : full.row, full.c, full.span, flush, h, lo, rng);
   else wfFullAdd(vals, center, span, flush, h, lo, rng);
 
   if (!spec || spec.length !== n) spec = Float32Array.from(vals);
+  const sa = wfK > 1 ? 1 - Math.pow(0.6, 1 / wfK) : 0.4;   // the same smoothing per second as with one row an event
   for (let j = 0; j < n; j++) {
     const i = j - off;
-    if (i >= 0 && i < n) spec[j] = spec[j] * 0.6 + vals[i] * 0.4;
+    if (i >= 0 && i < n) spec[j] = spec[j] * (1 - sa) + vals[i] * sa;
   }
-  if (!replay && !wfInvisible()) drawSpectrum();
+  if (!replay && !more && !wfInvisible()) drawSpectrum();   // once an event, not once a row
 }
 
 /** Moves the shown section to centre c: the waterfall and spectrum images move by whole points. */
@@ -1933,6 +1996,7 @@ function drawOverlays() {
     if (spectrum) drawCwMarks(ctx, w, h);
     if (spectrum) drawDxMarks(ctx, w, h);
     drawTnfMarks(ctx, w, h, spectrum);
+    if (typeof drawMwMarks === "function") drawMwMarks(ctx, w, h, spectrum);   // MULTIWATCH (multiwatch.js)
     if (spectrum) {
       // Label above the passband: tuned frequency, then demodulator and bandwidth.
       const { txt: fTxt, unit } = freqDigits(st.tune_hz);
@@ -2351,6 +2415,8 @@ for (const id of ["specOverlay", "wfOverlay"]) {
     }
     const v = viewNow();
     const band = spectrum && inPassband(e.clientX - r.left, e.clientY - r.top, r.width);
+    const mwd = spectrum && !band && typeof mwGrab === "function" ? mwGrab(e, r) : null;   // MULTIWATCH: drag a demodulator
+    if (mwd) { drag = mwd; return; }
     drag = { x0: e.clientX, tune0: st.tune_hz, c0: v.c, moved: false, band };
   });
   cv.addEventListener("pointermove", (e) => {
@@ -2359,7 +2425,8 @@ for (const id of ["specOverlay", "wfOverlay"]) {
       const m = memTagAt((e.clientX - r.left) / uiScale, (e.clientY - r.top) / uiScale);
       const dx = m ? null : dxMarkAt((e.clientX - r.left) / uiScale, (e.clientY - r.top) / uiScale);
       const onBand = inPassband(e.clientX - r.left, e.clientY - r.top, r.width);
-      cv.style.cursor = bwEdgeAt(e.clientX - r.left, r.width) ? "ew-resize" : m || dx ? "pointer" : onBand ? "grab" : "";
+      const onMw = !onBand && !m && !dx && typeof mwAt === "function" && mwAt(e.clientX - r.left, r.width);   // MULTIWATCH
+      cv.style.cursor = bwEdgeAt(e.clientX - r.left, r.width) ? "ew-resize" : m || dx ? "pointer" : onBand || onMw ? "grab" : "";
       const tip = m ? `${m.name} · ${m.freq_hz >= 30e6 ? `${fmtMHz(m.freq_hz, 4)} MHz` : `${fmtKHz(m.freq_hz, 2)} kHz`} · ${m.mode} · ${memGroupsOf(m).join(", ")}${m.note ? ` · ${m.note}` : ""}`
         : dx ? dxTip(dx) : "";
       if (cv.title !== tip) cv.title = tip;
@@ -2374,6 +2441,7 @@ for (const id of ["specOverlay", "wfOverlay"]) {
       send({ bandwidth: bw });
       return;
     }
+    if (drag.mw) { mwDragMove(drag, e, r); return; }   // MULTIWATCH (multiwatch.js)
     const dx = e.clientX - drag.x0;
     if (!drag.moved && Math.abs(dx) < 4) return;
     if (!drag.moved) {
@@ -2419,6 +2487,7 @@ for (const id of ["specOverlay", "wfOverlay"]) {
       const m = spectrum ? memTagAt((e.clientX - r.left) / uiScale, (e.clientY - r.top) / uiScale) : null;
       const dx = spectrum && !m ? dxMarkAt((e.clientX - r.left) / uiScale, (e.clientY - r.top) / uiScale) : null;
       if (e.altKey && !spectrum) retroPlay(xToFreq(e.clientX - r.left, r.width), retroTimeAt((e.clientY - r.top) / r.height));
+      else if (typeof mwPointer === "function" && mwPointer(e, xToFreq(e.clientX - r.left, r.width), spectrum)) { /* MULTIWATCH */ }
       else if (e.shiftKey) send({ tnf_click: Math.round(xToFreq(e.clientX - r.left, r.width)) });   // TNF: a notch there / removed
       else if (m) recallMem(m);   // a click on a memory tag recalls it (frequency, mode, width)
       else if (dx) dxTune(dx);   // a click on a DX spot mark tunes to it with its mode
@@ -2675,6 +2744,7 @@ function renderRds() {
   $("humInfo").textContent = !st.hum ? "HUM off" : !humMode ? "not in " + st.mode
     : `mains ${(st.hum_hz || st.hum_base || 50).toFixed(2)} Hz · −${(st.hum_removed_db || 0).toFixed(1)} dB`;
   renderAudioFx();
+  if (typeof renderMw === "function") renderMw();   // MULTIWATCH (multiwatch.js)
   renderRetro();
   $("dnrKey").disabled = !alcMode;       // DNR: the same modes (AM/LSB/USB/CW)
   $("dnrKey").classList.toggle("on", alcMode && !!st.dnr);
@@ -2891,6 +2961,8 @@ function renderWfLabels() {
   $("wfRangeText").textContent = `${$("wfRange").value} dB`;
   const s = Number($("wfShift").value);
   $("wfShiftText").textContent = `${s > 0 ? "+" : ""}${s} dB`;
+  const cn = Number($("wfContrast").value);
+  $("wfContrastText").textContent = cn ? `${cn > 0 ? "+" : ""}${cn}` : "0";
   if (st) {      // WF GAIN COMP (wfcomp.py): on / off and the correction now
     $("wfComp").checked = st.wf_comp !== false;
     $("wfCompText").textContent = st.wf_comp === false ? "off" : st.gain === "auto" ? "not in auto"
@@ -3517,11 +3589,12 @@ $("txEnabled").addEventListener("change", () => {
   send(st.tx_enabled ? { tx_enabled: true, tx_ack: true } : { tx_enabled: false });
 });
 $("resetBtn").addEventListener("click", () => { floor = null; send({ reset: true }); });
-for (const id of ["wfRange", "wfShift"]) {
-  $(id).addEventListener("input", () => { renderWfLabels(); drawSpectrum(); store(id, $(id).value); });
+for (const id of ["wfRange", "wfShift", "wfContrast"]) {
+  $(id).addEventListener("input", () => { wfConBuild(); renderWfLabels(); drawSpectrum(); store(id, $(id).value); });
   const saved = recall(id);
   if (saved !== null) $(id).value = saved;
 }
+wfConBuild();
 // a step saved by an older version (one set for all modes, or the old seven WFM steps) snaps to the nearest of the four
 for (const set of ["narrow", "wfm"]) {
   const old = Number(recall("step")), saved = Number(recall(STEP_KEYS[set]) ?? (set === "wfm" ? old : NaN));
@@ -12095,6 +12168,7 @@ function setSubOpened(name) {
   if (name === "" && !document.querySelector('[data-set-panel="sta"]').hidden) setTimeout(sdgStart);   // STATION: no sub-pages
   if (name === "" && !document.querySelector('[data-set-panel="rtl"]').hidden) setTimeout(rtlStart);   // RTL_TCP: no sub-pages
   if (name === "" && !document.querySelector('[data-set-panel="fr24"]').hidden) setTimeout(fr24SetStart);   // FR24 RECEIVER (fr24.js)
+  if (name === "" && !document.querySelector('[data-set-panel="spy"]').hidden) setTimeout(spyStart);   // SPYSERVER (spyshare.js)
   if (name === "" && !document.querySelector('[data-set-panel="src"]').hidden) setTimeout(srcsStart);  // SDR SOURCES
 }
 /** The rotor settings (RCTRL › SETTINGS; SETTINGS › GENERAL › ROTOR until 1.0beta2) are on the screen. */
@@ -14496,8 +14570,9 @@ function connectEvents(v) {
   es.addEventListener("wf", (e) => {
     const ev = JSON.parse(e.data);
     v.rows.push(ev);
-    if (v.rows.length > VFO_ROWS_MAX) v.rows.splice(0, v.rows.length - VFO_ROWS_MAX);
-    if (v === active && !MAP_ONLY) onRow(ev.c, ev.span, ev.row, false, wfFullOf(ev));
+    const keep = Math.ceil(VFO_ROWS_MAX / (ev.n || 1));   // events of n rows: the same height of history
+    if (v.rows.length > keep) v.rows.splice(0, v.rows.length - keep);
+    if (v === active && !MAP_ONLY) onRows(ev);
   });
   on("meter", (d) => setMeterTarget(d.db));
   on("wide", (d) => { if (snCollect) snCollect(d.db); });     // SUN NOISE measures the noise of the whole band (sdr.wide_noise_db)
@@ -14879,6 +14954,7 @@ function renderVfoDisplaysNow(only) {
       row.innerHTML = `<div class="vfo-top">` + (v.name ? `<button class="vfo-key">VFO-${v.name}</button>` : "<span></span>") +
         `<div class="vfo-memname"></div><div class="vfo-ind">` +
         `<span class="mute-tag" title="Audio muted while the ACARS, VDL2, HFDL or ISM decoder runs" hidden></span>` +
+        `<span class="spy-tag" hidden></span>` +   // SpyServer clients of this VFO (spyshare.js)
         (v.name ? `<span class="vfo-stat"></span>` : "") + `</div></div>` +
         `<div class="vfo-disp"><div class="freq"></div></div>` +
         (v.name ? vfoToneHtml() + vfoInfoHtml() + vfoAnnsHtml() + `<div class="vfo-foot"><label class="vfo-rf"><span>RF GAIN</span>` +
@@ -14913,6 +14989,7 @@ function renderVfoDisplaysNow(only) {
       mt.hidden = !s.audio_muted && !v.mute;
       mt.title = v.mute ? "MUTE: this VFO is silenced in this browser (MUTE key under the VFO window)"
         : "Audio muted while the ACARS, VDL2, HFDL or ISM decoder runs";
+      if (typeof spyVfoTag === "function") spyVfoTag(row, s, !v.name || v.online);   // SpyServer icon (spyshare.js)
       if (v.name) { renderVfoAnns(row, s); renderVfoTone(row, s); renderVfoInfo(row, s); }
       // REC above CUE beside the frequency: red, blinks while a file is being written, steady while waiting for the squelch
       const recs = [s.recording?.cont, s.recording?.squelch];
@@ -15138,7 +15215,7 @@ async function selectVfo(v, keepTab) {
   if (v.st) {
     onStatus(v.st);
     wfBatchStart();      // the history of the VFO: put on the waterfall at once
-    try { for (const r of v.rows) onRow(r.c, r.span, r.row, true, wfFullOf(r)); } finally { wfBatchEnd(); }
+    try { for (const r of v.rows) onRows(r, true); } finally { wfBatchEnd(); }
     drawSpectrum();
   } else {
     clearWaterfall(wfCanvas.width || 1024);
@@ -16232,6 +16309,7 @@ const LG_ALWAYS = [["SCAN activities", "logs\\scan", "every activity of the scan
   ["COMPOSITE map history", "composite_<VFO>.json", "positions of the last 6 hours per VFO, written every 2 min (HISTORY)"],
   ["ADS-B range", "adsb_range.json", "the farthest position per 2° sector (HISTORY)"],
   ["Server log", "server_logs", "the output of the server, one file per start of RADIMCOM"],
+  ["SpyServer clients", "logs\\spyserver", "who connected to the SpyServer of a VFO, the frequencies they tuned (held 3 s), what a controlling client changed (SETTINGS › SPYSERVER)"],
   ["SPOTS not sent", "logs\\spots", "FT8 / WSPR spots that did not reach PSK Reporter / WSPRnet, and why (SETTINGS › GENERAL › SPOTS)"]];
 function lgDecoderOn(s, k) {
   const v = k === "acars" ? (s.acars || s.vdl2) : s[k];

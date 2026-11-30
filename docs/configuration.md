@@ -66,6 +66,35 @@
   disconnects from the server (no data, the client slot is free for others), the icon turns amber with ⏸; another click
   connects again with the same settings. The pause is kept over a restart. The tooltip shows the data rate.
 
+## SpyServer server: sharing a VFO
+
+SETTINGS › SPYSERVER (`spyshare.py`): a VFO with its own dongle serves it to SpyServer clients – SDR#, SDR++, SDR
+Console or another RADIMCOM – as an Airspy SpyServer (protocol 2.0.1700). A chained VFO has no dongle of its own;
+share its owner.
+
+- **Port:** one per VFO, `sdr://address:5555` for VFO A, 5556 for B …; the server listens on all network interfaces.
+  Nothing listens while it is off. **ALL ON / ALL OFF** for every VFO.
+- **What a client gets:** the band of the dongle (centre and sample rate of the VFO). Each client picks its own
+  frequency inside it and its own rate (the dongle rate / 2ⁿ); the shift and decimation run in the client's own thread.
+  **Max kHz** limits the I/Q bandwidth a client may take (not its spectrum display), **max. clients** default 2.
+- **Client controls:** off = the clients tune only inside the band, RADIMCOM keeps the centre and the gain. On = the
+  first client may also move the centre (only when its channel leaves the band) and set the gain. **Follow** (default
+  on): the VFO tunes with one client (the controlling one, else the oldest).
+- **Spectrum display** of the clients (FFT stream as the original, 15 frames/s, 32768 bins of the whole band): one FFT
+  per VFO while a client wants it.
+- **INTERNET:** the public and LAN address and the port forwards to set on the router, with ready commands for a
+  MikroTik or another router and for the Windows firewall (Command Prompt as administrator), each with COPY.
+- **DIRECTORY:** with Directory ticked a VFO announces itself in the Airspy directory (<https://airspy.com/directory/>)
+  every 20 s while it is on; owner, e-mail and location are the same for the whole station (`data\spyshare.json`, the
+  location is the station QTH rounded to ~1 km unless typed). The directory shows the server once it can reach the port.
+- **VFO window:** a mast icon with the number of clients, amber while a client controls the VFO; a click opens SETTINGS ›
+  SPYSERVER. A change of the sample rate of the VFO disconnects the clients.
+- **Log:** every connection, rejection, disconnection, tuned frequency (held 3 s) and change by a controlling client in
+  `data\logs\spyserver` (daily files, UTC, all VFOs).
+- **Cost** (loopback test): full rate on the centre in 8 bit ~1.4 % of a CPU core per client (the bytes go out as they
+  are), another frequency ~4 %, 600 kS/s in 16 bit ~10 % and 19 Mbit/s; the spectrum display ~2.5 % per VFO, ~0.2 % per
+  client. 2.4 MS/s in 8 bit is about 38 Mbit/s of upload.
+
 ## VFO chaining: one dongle for several VFOs
 
 A VFO with `"chain": "A"` instead of `serial` has no dongle of its own: it uses the samples of VFO A's dongle.
