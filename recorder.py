@@ -191,8 +191,10 @@ def safe_name(text):
 class Track:
     """One recording. Only the recorder's thread touches the open file; `on` is the switch from outside."""
 
-    def __init__(self, gated, folder):
+    def __init__(self, gated, folder, split_hz=False):
         self.gated = gated
+        self.split_hz = split_hz      # MULTIWATCH: another frequency (a dragged demodulator) starts a new file
+        self.hz = None
         self.folder = folder          # callable: the root folder of the recordings (the file goes to its YYYY/MM/DD)
         self.on = False
         self.error = ""
@@ -228,6 +230,7 @@ class Track:
         enc.set_quality(QUALITY)
         self.out = open(path, "xb")
         self.enc, self.path, self.rate, self.frames, self.file = enc, path, rate, 0, os.path.basename(path)
+        self.hz = hz
 
     def _open_mp3(self, hz, mode, label):
         """A file for MP3 bytes as they come (DAB): no encoder, self.enc = RAW."""
@@ -278,8 +281,8 @@ class Track:
         self.last_block = time.monotonic()
         if self.enc is RAW:
             self.close()                         # DAB is over: back to the audio of the receiver
-        if self.enc is not None and rate != self.rate:
-            self.close()                         # one file has one sample rate
+        if self.enc is not None and (rate != self.rate or (self.split_hz and hz != self.hz)):
+            self.close()                         # one file has one sample rate (and one frequency of a MULTIWATCH one)
         if self.gated:
             self._write_gated(pcm, rate, hz, mode)
             return
@@ -330,6 +333,7 @@ class Recorder:
     def __init__(self, folder=None):
         self.fixed_folder = folder    # None = the folder of the settings (tests give their own)
         self.tracks = {"cont": Track(False, lambda: self.folder), "squelch": Track(True, lambda: self.folder)}
+        self.mw_tracks = {}           # MULTIWATCH with REC SQ: demodulator id -> its own gated Track (recorder thread only)
         self.q = queue.Queue(maxsize=QUEUE_BLOCKS)
         self.dropped = 0
         threading.Thread(target=self._run, daemon=True, name="recorder").start()
@@ -352,12 +356,14 @@ class Recorder:
         except queue.Full:
             self.dropped += 1
 
-    def feed(self, pcm, rate, hz, mode):
-        """16-bit stereo block from the receiver thread; never blocks it."""
+    def feed(self, pcm, rate, hz, mode, mw=None):
+        """16-bit stereo block from the receiver thread; never blocks it.
+        mw (MULTIWATCH running): (the first demodulator's own block, [(id, Hz, block) of each added one]); REC SQ then
+        records the first one alone and each added one into its own file, REC still the mix (pcm) that is heard."""
         if not any(t.on for t in self.tracks.values()):
             return
         try:
-            self.q.put_nowait((pcm, rate, hz, mode))
+            self.q.put_nowait((pcm, rate, hz, mode, mw))
         except queue.Full:
             self.dropped += 1                    # the disk does not keep up
 
@@ -367,37 +373,85 @@ class Recorder:
                 block = self.q.get(timeout=0.25)
             except queue.Empty:
                 block = None
-            for t in self.tracks.values():
+            mw = block[4] if block and block[0] != "mp3" else None
+            for kind, t in self.tracks.items():
                 try:
                     if not t.on:
                         t.close()
                     elif block and block[0] == "mp3":
                         t.write_mp3(block[1], block[2], "DAB", block[3])
                     elif block:
-                        t.write(*block)
+                        pcm = mw[0] if mw and kind == "squelch" else block[0]
+                        t.write(pcm, *block[1:4])
                     else:
                         t.idle()
                 except (OSError, RuntimeError) as e:
                     t.fail(e)
+            self._run_mw(block, mw)
+
+    def _run_mw(self, block, mw):
+        """MULTIWATCH with REC SQ: each added demodulator its own gated file (named by its frequency); a demodulator
+        that is gone, or REC SQ off, ends its file."""
+        sq = self.tracks["squelch"]
+        seen = set()
+        if sq.on and mw:
+            rate, mode = block[1], block[3]
+            for ident, hz, pcm in mw[1]:
+                seen.add(ident)
+                t = self.mw_tracks.get(ident)
+                if t is None:
+                    t = self.mw_tracks[ident] = Track(True, lambda: self.folder, split_hz=True)
+                    t.on = True
+                try:
+                    t.write(pcm, rate, hz, mode)
+                except (OSError, RuntimeError) as e:
+                    sq.fail(e)
+                    break
+        for ident in list(self.mw_tracks):
+            t = self.mw_tracks[ident]
+            if ident in seen:
+                continue
+            try:
+                if not sq.on or block:
+                    t.close()                  # REC SQ off, or blocks come without this demodulator (removed / MW off)
+                else:
+                    t.idle()
+            except (OSError, RuntimeError):
+                pass
+            if t.enc is None:
+                if t.saved:
+                    sq.saved += t.saved
+                del self.mw_tracks[ident]
 
     def stop_all(self, wait_s=2.0):
         """Closes the files properly when the program ends."""
         for t in self.tracks.values():
             t.on = False
         end = time.monotonic() + wait_s
-        while any(t.enc is not None for t in self.tracks.values()) and time.monotonic() < end:
+        while any(t.enc is not None for t in self._all()) and time.monotonic() < end:
             time.sleep(0.02)
+
+    def _all(self):
+        """REC, REC SQ and the MULTIWATCH files of REC SQ (a copy: the recorder thread changes the dict)."""
+        return list(self.tracks.values()) + list(self.mw_tracks.values())
 
     @property
     def folder(self):
         return self.fixed_folder or current_folder()
 
     def state(self):
-        return dict({kind: t.state() for kind, t in self.tracks.items()}, dropped=self.dropped)
+        st = dict({kind: t.state() for kind, t in self.tracks.items()}, dropped=self.dropped)
+        mw = list(self.mw_tracks.values())
+        if mw:                                   # MULTIWATCH: their files count as REC SQ's
+            sq = st["squelch"]
+            sq["saved"] += sum(t.saved for t in mw)
+            sq["mw_open"] = sum(1 for t in mw if t.enc is not None)
+            sq["active"] = sq["active"] or any(t.enc is not None and not t.held_frames for t in mw)
+        return st
 
     def writing(self):
-        """Full paths (normcase) of the files being written now by REC / REC SQ of this VFO."""
-        return {os.path.normcase(os.path.abspath(t.path)) for t in self.tracks.values() if t.enc is not None and t.path}
+        """Full paths (normcase) of the files being written now by REC / REC SQ of this VFO (MULTIWATCH ones too)."""
+        return {os.path.normcase(os.path.abspath(t.path)) for t in self._all() if t.enc is not None and t.path}
 
     # ---------- RECORDINGS tab: the folder tree <root>/YYYY/MM/DD[/iq] ----------
     def resolve(self, rel):

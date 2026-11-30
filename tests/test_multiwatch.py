@@ -102,6 +102,44 @@ class MultiWatchTest(unittest.TestCase):
         self.assertIs(mw.process(np.zeros(S, np.complex64), a, "WFM", 200000, 0.0, True), a)
         self.assertFalse(mw.info()["ok"])
 
+    def test_rec_sq_one_file_per_demodulator(self):
+        import tempfile
+        import time
+        import recorder
+        if recorder.lameenc is None:
+            self.skipTest("lameenc not installed")
+        n = 12800                                            # 0.4 s at 32 kHz: longer than SESSION_MIN_S
+        loud = (np.sin(np.arange(n) * 0.3) * 8000).astype("<i2").repeat(2).tobytes()
+        quiet = bytes(len(loud))
+        with tempfile.TemporaryDirectory() as d:
+            rec = recorder.Recorder(d)
+            rec.set("squelch", True)
+            for i in range(4):                               # MW 2 talks (and is dragged half way), MW 3 and the first one silent
+                hz2 = 144_800_000 if i < 2 else 144_900_000
+                rec.feed(loud, 32000, 145_000_000, "FM", (quiet, [(1, hz2, loud), (2, 145_300_000, quiet)]))
+            rec.feed(quiet, 32000, 145_000_000, "FM", (quiet, [(1, 144_900_000, quiet), (2, 145_300_000, quiet)]))
+            end = time.monotonic() + 5
+            while not rec.q.empty() and time.monotonic() < end:
+                time.sleep(0.02)
+            time.sleep(0.3)
+            rec.stop_all()
+            names = sorted(f for _, _, fs in os.walk(d) for f in fs if f.endswith(".mp3"))
+            self.assertEqual(len(names), 2, names)           # not the mix, not the silent ones
+            # (a memory on that frequency puts its name before the frequency)
+            for hz in ("144.800000MHz_FM_", "144.900000MHz_FM_"):
+                self.assertTrue(any(hz in f and f.endswith("_SQ.mp3") for f in names), names)
+
+    def test_rec_parts_taken_once(self):
+        rx = FakeRx("FM", 12500)
+        mw = multiwatch.MultiWatch(rx)
+        mw.apply({"mw_click": CENTER - 200_000})
+        silent = np.zeros(S // sdr.DECIM, np.float32)
+        mw.process(fm_block(0, [], np.random.default_rng(3)), silent, "FM", 12500, 0.0, False)
+        main, parts = mw.rec_parts()
+        self.assertEqual(len(main), len(silent) * 4)         # 16-bit stereo
+        self.assertEqual([p[:2] for p in parts], [(rx.cfg["mw"]["ch"][0]["id"], CENTER - 200_000)])
+        self.assertIsNone(mw.rec_parts())                    # an out-of-band block after it gets nothing old
+
     def test_parse(self):
         self.assertEqual(multiwatch.parse({"mw_click": "145000000", "mw_on": 1, "mw_solo": None}),
                          {"mw_click": 145e6, "mw_on": True, "mw_solo": None})

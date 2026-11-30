@@ -104,7 +104,8 @@ CW skimmer
 MULTIWATCH (MW key)
 - Up to 16 more demodulators in the band of a VFO: Ctrl+click adds / removes, Alt+click mutes, drag moves; FM narrow,
   AM, LSB, USB, CW with the mode of the VFO, each its own squelch, the audio spread from left to right; MUTE / SOLO list
-  in SETTINGS > VFO > AUDIO. One shared FFT: 1 demodulator ~6 %, 16 ~15-17 % of a CPU core.
+  in SETTINGS > VFO > AUDIO. One shared FFT: 1 demodulator ~6 %, 16 ~15-17 % of a CPU core. REC SQ: each
+  demodulator its own file named by its frequency.
 SpyServer server
 - SETTINGS > SPYSERVER: each VFO shares its dongle with SDR#, SDR++ or SDR Console (port 5555 + VFO), each client its
   own frequency and rate; client control, spectrum display, Airspy directory, router / firewall commands, log

@@ -94,6 +94,7 @@ class MultiWatch:
         self.blk_ms = 0.0
         self.running = False
         self.pans = {}
+        self.last = None
 
     # --- settings (applied in the receiver thread, from Receiver._apply_pending) ---
 
@@ -213,6 +214,7 @@ class MultiWatch:
         """iq: the dongle block (after NB); audio: the first demodulator's final audio (mono or stereo).
         Returns the audio to send: unchanged while MULTIWATCH is off, else the stereo mix of all demodulators."""
         rx = self.rx
+        self.last = None                         # (first audio, [(id, Hz, audio)]) of this block for REC SQ (rec_parts)
         if not self.active(mode, bw) or rx.scan.on or rx.out_of_band:
             self._idle()
             return audio
@@ -246,6 +248,7 @@ class MultiWatch:
             opened += 1 if main_open else 0
         half = fs / 2 * sdr.BAND_EDGE
         rate = fs / sdr.DECIM
+        parts = []
         for d in self.demods:
             off = d.hz - center
             d.inband = abs(off) <= half
@@ -270,10 +273,11 @@ class MultiWatch:
             a, db = ch.process(y)
             d.db = db + cal
             env = self._gate(d, ch.sub_db + cal, level, n)
-            if mutes.get(d.hz) or (solo is not None and solo != d.hz):
-                continue
             if env is not None:
                 a = a * env
+            parts.append((d.id, d.hz, a))            # REC SQ records it also when muted (mute is for listening)
+            if mutes.get(d.hz) or (solo is not None and solo != d.hz):
+                continue
             if d.open:
                 opened += 1
             gl, gr = _pan_gains(self.pans[d.hz])
@@ -283,10 +287,28 @@ class MultiWatch:
         self.norm += NORM_SMOOTH * (target - self.norm)
         out *= np.float32(self.norm)
         np.clip(out, -1, 1, out=out)
+        self.last = (audio, parts)
         dt = (time.perf_counter() - t0) * 1000
         self.ms = dt if self.ms == 0 else self.ms + 0.1 * (dt - self.ms)
         self.blk_ms = S / fs * 1000
         return out
+
+    def rec_parts(self, want=True):
+        """REC SQ while MULTIWATCH runs (app.py, right after the block's audio, in the receiver thread): the first
+        demodulator's own audio and each added one's, as 16-bit stereo blocks; None while it does not run.
+        Taken once: a block sent without process() (out of band) never gets the parts of an older one."""
+        last, self.last = self.last, None
+        if not last or not want:
+            return None
+
+        def pcm(a):
+            a = np.clip(a, -1, 1)
+            if a.ndim == 1:
+                a = np.repeat(a[:, None], 2, axis=1)
+            return (a * 32767).astype("<i2").tobytes()
+
+        main, parts = last
+        return pcm(main), [(i, hz, pcm(a)) for i, hz, a in parts]
 
     # --- the state for the browser ---
 

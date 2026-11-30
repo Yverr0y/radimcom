@@ -83,6 +83,9 @@ Test beta (GitHub branch `1.2beta5`; continues 1.2beta4).
 - **Stereo:** the audio of all demodulators, the first one included, is spread from left to right by frequency and
   mixed into the one stereo stream of the VFO (no more network traffic). The first one is mixed mono while MULTIWATCH
   runs (BIN has no effect then); the added ones have no LPF / HPF. Off while the scanner runs.
+- **REC SQ** records each demodulator into its own file while its squelch is open, named by its frequency (a new
+  file when it is dragged elsewhere; a muted one too), the first one alone in its file; **REC** records the mix you
+  hear. Each open session encodes its own MP3 (about 2 % of a CPU core while it lasts).
 - **MW key** (group TUNE): all on / off. The marks: the first demodulator stays amber, the added ones alternate light
   green / light blue with their number (2, 3 …), the tag filled while its squelch is open, dimmed when muted or not soloed.
 - **SETTINGS › VFO › AUDIO › MULTIWATCH:** the list (number, frequency, level, place in the stereo field, MUTE, SOLO,

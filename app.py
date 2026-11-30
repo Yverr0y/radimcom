@@ -611,7 +611,8 @@ def on_audio(pcm):
     if dab.enabled or audio_muted():      # DAB: the audio is welle-cli's MP3
         return
     hub.audio_chunk(pcm)
-    recorder.feed(pcm, receiver.fs / DECIM, cfg["tune_hz"], cfg["mode"])
+    mw = receiver.mw.rec_parts(recorder.tracks["squelch"].on)   # MULTIWATCH: REC SQ per demodulator
+    recorder.feed(pcm, receiver.fs / DECIM, cfg["tune_hz"], cfg["mode"], mw)
 
 
 receiver = Receiver(
