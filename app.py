@@ -39,6 +39,7 @@ if __name__ == "__main__" and "--vfo" not in sys.argv:
     sys.exit(0)
 
 import audiofx
+import multiwatch
 import nrx
 import location
 import antennas
@@ -59,7 +60,11 @@ from wspr import WSPR_FREQS, WsprDecoder
 from msk144 import MSK144_FREQS, Msk144Decoder
 import q65 as q65_mod
 import bpsk as bpsk_mod
+import navtex as navtex_mod
+import atc as atc_mod
+import iqplay
 import meteor
+import meteor_rec as meteor_rec_mod
 import spotting
 from cw import CwDecoder
 from rtty import RttyDecoder, station_list as rtty_station_list
@@ -77,6 +82,8 @@ from sstv import SstvDecoder
 from acars import ACARS_FREQS, AcarsDecoder
 from vdl2 import VDL2_CENTER, VDL2_RATE, VDL2_REGIONS, Vdl2Decoder, region_freqs
 from dsd import PROTOCOLS as DSD_PROTOCOLS, SLOTS as DSD_SLOTS, DsdDecoder
+import drm as drm_mod
+from sdr import DRM_MODE
 from dab import CHANNEL_HZ, DAB_CHANNELS, DAB_DEFAULT, DAB_RATE, DabDecoder
 import ism as ism_mod
 from ism import ISM_DEFAULT, ISM_FREQS, ISM_RATE, IsmDecoder
@@ -86,6 +93,7 @@ import ais as ais_mod
 from ais import AisDecoder
 import adsb as adsb_mod
 from adsb import RATE as ADSB_RATE, AdsbDecoder
+import fr24 as fr24_mod
 from tonesq import norm_ctcss, norm_dcs
 from sdr import (WF_FFT, DSD_BW, DSD_FILTERS, SAM_SIDEBANDS, HUM_BASES, HUM_WIDTH_MIN_HZ, HUM_WIDTH_MAX_HZ, AFI_MAX_HZ, AFI_MIN_HZ, DNR_LEVEL_MAX, DNR_LEVEL_MIN, NB_LEVEL_MAX, NB_LEVEL_MIN, NB_WIDTH_MAX_US, NB_WIDTH_MIN_US, EXP_DEPTH_MAX_DB, EXP_DEPTH_MIN_DB, EXP_SENS_MAX, EXP_SENS_MIN, EXP_HOLD_MAX_MS, EXP_HOLD_MIN_MS, ALC_HANG_MIN_MS, ALC_HANG_MAX_MS, ALC_DECAY_MIN_MS, ALC_DECAY_MAX_MS, ASQ_MAX_DB, ASQ_MIN_DB, DECIM, DSD_MODE, HPF_MAX_HZ, HPF_MIN_HZ, LPF_MAX_HZ, LPF_MIN_HZ, MODES, SQUELCH_OFF,
                  SAGC_PARAMS, UPCONV_MAX_HZ, ZOOMS, Receiver, list_devices, lowpass, sagc_params)
@@ -221,7 +229,7 @@ def save_config_later():
         with save_lock:
             tmp = CONFIG_PATH + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(cfg, f, indent=2, ensure_ascii=False)
+                json.dump(iqplay.saved_cfg(cfg, receiver), f, indent=2, ensure_ascii=False)   # IQ PLAYER: own values
                 f.flush()
                 os.fsync(f.fileno())     # without it a power cut can leave a file full of zero bytes
             try:                         # previous good version → .bak (launcher restores it if the file breaks)
@@ -245,7 +253,7 @@ def save_config_later():
 
 # ---------- daily decoder logs (turned on with LOG in the decoder card) ----------
 
-LOG_KEYS = ("ft8", "wefax", "cw", "rtty", "sstv", "acars", "dsd", "ism", "packet", "pocsag", "hfdl", "ais", "adsb", "wspr", "msk144", "meteor", "q65", "bpsk")
+LOG_KEYS = ("ft8", "wefax", "cw", "rtty", "sstv", "acars", "dsd", "ism", "packet", "pocsag", "hfdl", "ais", "adsb", "wspr", "msk144", "meteor", "q65", "bpsk", "navtex", "atc", "drm")
 _tag = cfg.get("vfo") or ""
 logs = {"ft8": DayLog("ft8", _tag), "wefax": DayLog("wefax", _tag), "sstv": DayLog("sstv", _tag), "dsd": DayLog("dsd", _tag), "ism": DayLog("ism", _tag), "packet": DayLog("packet", _tag), "pocsag": DayLog("pocsag", _tag), "hfdl": DayLog("hfdl", _tag), "ais": DayLog("ais", _tag), "adsb": DayLog("adsb", _tag),
         "cw": TextLog("cw", _tag), "rtty": TextLog("rtty", _tag)}
@@ -253,6 +261,9 @@ logs["wspr"] = DayLog("wspr", _tag)
 logs["msk144"] = DayLog("msk144", _tag)
 logs["q65"] = DayLog("q65", _tag)
 logs["bpsk"] = DayLog("bpsk", _tag)
+logs["navtex"] = DayLog("navtex", _tag)
+logs["atc"] = DayLog("atc", _tag)
+logs["drm"] = DayLog("drm", _tag)
 logs["meteor"] = DayLog("meteor", _tag)
 _saved_logged = {"wefax": None, "sstv": None}
 
@@ -314,6 +325,12 @@ def decoder_event(kind, data):
         elif kind == "bpsk" and log_on("bpsk"):
             logs["bpsk"].write(f"{_mhz(data['freq_hz'])} {data['baud']} Bd {data['framing']} {data['snr']:.1f} dB | "
                                f"{data['sat'] + ' ' if data['sat'] else ''}{data['text']} | {data['hex']}")
+        elif kind == "atc" and log_on("atc"):
+            logs["atc"].write(atc_mod.log_line(data), data.get("t"))
+        elif kind == "navtex" and log_on("navtex"):
+            logs["navtex"].write(navtex_mod.log_line(data))
+        elif kind == "drm" and log_on("drm"):
+            logs["drm"].write(drm_mod.log_line(data))
         elif kind == "msk144" and log_on("msk144"):
             logs["msk144"].write(f"{_mhz(data['freq_hz'])} {data['snr']:+d} dB DF {data['df']} Hz frames {data['nav']} | {data['msg']}")
         elif kind == "meteor" and log_on("meteor"):
@@ -377,6 +394,8 @@ wspr_dec = WsprDecoder(on_decode=lambda d: decoder_event("wspr", d), on_cycle=la
 msk_dec = Msk144Decoder(on_decode=lambda d: decoder_event("msk144", d))
 q65_dec = q65_mod.Q65Decoder(on_decode=lambda d: decoder_event("q65", d), on_cycle=lambda i: hub.event("q65cycle", i))
 bpsk_dec = bpsk_mod.BpskDecoder(on_decode=lambda d: decoder_event("bpsk", d), on_stat=lambda d: hub.event("bpskstat", d))
+navtex_dec = navtex_mod.NavtexDecoder(on_event=decoder_event)
+atc_stt = atc_mod.AtcStt(on_event=decoder_event, on_state=lambda: hub.event("status", state()))   # ATC key: airband speech to text
 meteors = meteor.MeteorCounter(_tag, on_echo=lambda e: decoder_event("meteor", e))
 
 
@@ -421,6 +440,7 @@ sstv = SstvDecoder(on_event=decoder_event)
 acars = AcarsDecoder(on_event=hub.event, tag=_tag)
 acars.log_on = log_on("acars")
 dsd = DsdDecoder(on_event=decoder_event)
+drm_dec = drm_mod.DrmDecoder(on_event=decoder_event)     # DRM mode: Dream (lib\drm\dream.exe)
 if cfg.get("dsd_protocol") in DSD_PROTOCOLS:
     dsd.protocol = cfg["dsd_protocol"]
 if cfg.get("dsd_slot") in DSD_SLOTS:
@@ -460,6 +480,9 @@ hfdl = HfdlDecoder(on_event=decoder_event, on_state=lambda i: hub.event("hfdlsta
 ais = AisDecoder(on_event=decoder_event, on_state=lambda i: hub.event("aisstate", i))
 adsb = AdsbDecoder(on_event=decoder_event, on_state=lambda i: hub.event("adsbstate", i), station=own_station,
                    range_path=data("adsb_range.json"))     # the range map is one for the station (all VFOs)
+adsb.ext_on = bool(cfg.get("adsb_fr24"))   # FR24 ticked in the ADS-B card: the local FR24 receiver joins its aircraft in
+fr24 = fr24_mod.Fr24Feed(station=own_station, keep=lambda: adsb.enabled and adsb.ext_on)   # SETTINGS › FR24 RECEIVER
+fr24.on_update = adsb.ext_update
 _saved_logged.update(wefax=getattr(wefax, "saved", None), sstv=getattr(sstv, "saved", None))
 
 
@@ -483,8 +506,9 @@ def state():
     capable = tx_capable()
     return dict(receiver.state(), ft8=ft8.enabled, ft8_error=ft8.error, wspr=wspr_dec.enabled, wspr_error=wspr_dec.error, wspr_info=wspr_dec.info, wspr_prog=wspr_dec.progress(), msk144=msk_dec.enabled, msk144_error=msk_dec.error, msk144_info=msk_dec.info, meteor=meteors.enabled, meteor_error=meteors.error, meteor_info=meteors.info, wefax=wefax.enabled, cw=cw.enabled, rtty=rtty.enabled, packet=packet.enabled, pocsag=pocsag.enabled, sonde=sonde.enabled, sonde_multi=sonde.multi,
                 sstv=sstv.enabled, acars=acars.enabled, vdl2=vdl2.enabled, vdl2_error=vdl2.error, vdl2_region=vdl2.region, cpdlc=acars.cpdlc_on,
-                dsd=dsd.info(), dab=dab.enabled, dab_error=dab.error, dab_channel=dab.channel, dab_sids=cfg.get("dab_sids") or {}, ism=ism.enabled, ism_error=ism.error, ism_raw=ism.raw, hfdl=hfdl.enabled, hfdl_error=hfdl.error, ais=ais.enabled, ais_error=ais.error, adsb=adsb.enabled, adsb_error=adsb.error, ism_hz=cfg.get("ism_hz", ISM_DEFAULT), audio_muted=audio_muted(), recording=recorder.state(), iq_rec=iq_recorder.state(), retro=retro.state(), **q65_dec.status(), **bpsk_dec.status(),logs={k: log_on(k) for k in LOG_KEYS},
+                dsd=dsd.info(), dab=dab.enabled, dab_error=dab.error, dab_channel=dab.channel, dab_sids=cfg.get("dab_sids") or {}, ism=ism.enabled, ism_error=ism.error, ism_raw=ism.raw, hfdl=hfdl.enabled, hfdl_error=hfdl.error, ais=ais.enabled, ais_error=ais.error, adsb=adsb.enabled, adsb_error=adsb.error, ism_hz=cfg.get("ism_hz", ISM_DEFAULT), audio_muted=audio_muted(), recording=recorder.state(), iq_rec=iq_recorder.state(), retro=retro.state(), **q65_dec.status(), **bpsk_dec.status(), **navtex_dec.status(), **atc_stt.status(), **drm_dec.status(),logs={k: log_on(k) for k in LOG_KEYS},
                 **doppler_trsp(), antenna=cfg.get("antenna", ""),
+                spy=receiver.spy_server.brief() if receiver.spy_server else None,   # SpyServer clients: VFO display icon (spyshare.py)
                 tx_capable=capable, tx_enabled=bool(cfg.get("tx_enabled", False)),
                 can_tx=capable and bool(cfg.get("tx_enabled", False)) and hasattr(receiver.sdr, "tx_start"))
 
@@ -515,6 +539,7 @@ def on_baseband(base, fs, dial_hz):
     msk_dec.feed(base, fs, dial_hz)
     q65_dec.feed(base, fs, dial_hz)
     bpsk_dec.feed(base, fs, dial_hz)
+    navtex_dec.feed(base, fs, dial_hz)
     meteors.feed(base, fs, dial_hz)
     wefax.feed(base, fs, dial_hz)
     if cw.enabled:
@@ -541,6 +566,10 @@ iq_recorder = IqRecorder(lambda: os.path.join(recorder_mod.day_folder(recorder.f
 # PRE-REC (retro.py): the last minute of raw IQ in RAM, replayed by Alt+click on the waterfall (retro.py)
 retro = RetroBuffer((VFO or {}).get("name", ""))
 retro.set(on=bool(cfg.get("retro", False)), seconds=cfg.get("retro_s", 60))
+# GRAVES REC (meteor_rec.py): the echoes as MP3 (and their IQ) into the recordings folder, beside the page event
+meteor_rec = meteor_rec_mod.MeteorRec(meteors, lambda: recorder.folder, retro, (VFO or {}).get("name", ""), _tag)
+_meteor_echo = meteors.on_echo
+meteors.on_echo = lambda e: (_meteor_echo(e), meteor_rec.echo(e))
 
 
 def _dab_recording():
@@ -582,13 +611,14 @@ def on_audio(pcm):
     if dab.enabled or audio_muted():      # DAB: the audio is welle-cli's MP3
         return
     hub.audio_chunk(pcm)
-    recorder.feed(pcm, receiver.fs / DECIM, cfg["tune_hz"], cfg["mode"])
+    mw = receiver.mw.rec_parts(recorder.tracks["squelch"].on)   # MULTIWATCH: REC SQ per demodulator
+    recorder.feed(pcm, receiver.fs / DECIM, cfg["tune_hz"], cfg["mode"], mw)
 
 
 receiver = Receiver(
     cfg,
-    on_row=lambda row, center, span, full, full_c, full_span: hub.event("wf", {
-        "c": center, "span": span, "row": base64.b64encode(row).decode(),
+    on_row=lambda row, center, span, full, full_c, full_span, n=1: hub.event("wf", {
+        "c": center, "span": span, "n": n, "row": base64.b64encode(row).decode(),   # n rows (one per FFT), oldest first
         **({"fc": full_c, "fspan": full_span, "full": base64.b64encode(full).decode()} if full else {})}),
     on_audio=on_audio,
     on_status=lambda: hub.event("status", state()),
@@ -596,8 +626,10 @@ receiver = Receiver(
     on_demod=lambda audio, fs: None if receiver.scan.on else sstv.feed(audio, fs),
     on_meter=lambda db: hub.event("meter", {"db": round(db, 1)}),
     on_dsd=dsd.process,
+    on_drm=drm_dec.process,
 )
 receiver.on_wide = lambda db: hub.event("wide", {"db": round(db, 2)})   # SUN NOISE › Meter WIDE: the noise of the whole band
+receiver.on_voice = lambda audio, env, fs: atc_stt.feed(audio, env, fs, cfg["tune_hz"], cfg["mode"])   # ATC: before LPF / HPF
 receiver.want_rows = lambda: hub.wants("wf")   # no spectrum / waterfall rows built while no browser takes them
 dsd.set_enabled(cfg["mode"] == DSD_MODE)
 # one decoder on the IQ (IQ_ONE): a config from an older version may have several on (e.g. DAB with SONDE); the first of
@@ -610,6 +642,7 @@ wspr_dec.set_enabled(cfg.get("wspr", False))
 msk_dec.set_enabled(cfg.get("msk144", False))
 q65_dec.configure(cfg)
 bpsk_dec.configure(cfg)
+navtex_dec.configure(cfg)
 meteors.set_enabled(cfg.get("meteor", False))
 wefax.slant_ppm = float(cfg.get("wefax_slant_ppm", 0.0))
 wefax.afc_vfo = bool(cfg.get("wefax_afc_vfo", True))
@@ -643,6 +676,8 @@ def on_raw(raw, fs, center_hz):
     adsb.feed_raw(raw, fs, center_hz)
     if sonde.enabled and sonde.multi:
         sonde.feed_wide(raw, fs, center_hz, visible_view(fs, center_hz))
+    if cw.enabled and cw.span == "visible":
+        cw.feed_raw(raw, fs, center_hz, visible_view(fs, center_hz))
 
 
 def visible_view(fs, center_hz):
@@ -671,6 +706,7 @@ def sync_dsd(mode=None):
     """dsd-fme runs only in the DSD mode and not under DAB (DAB keeps the mode of the VFO, but its sound comes from
     welle-cli: dsd-fme would only decode noise there)."""
     dsd.set_enabled((mode or cfg["mode"]) == DSD_MODE and not dab.enabled)
+    drm_dec.set_enabled((mode or cfg["mode"]) == DRM_MODE and not dab.enabled)    # Dream likewise (DRM mode)
 
 
 sync_dsd()
@@ -1115,14 +1151,53 @@ def api_spacewx():
     return jsonify(spacewx.summary(q.get("lat"), q.get("lon")))
 
 
+@app.route("/api/spacewx/aurora.jpg")
+def api_spacewx_aurora():
+    """The NOAA aurora map of the northern hemisphere for PROP › AURORA (spacewx.py, cached in data/spacewx)."""
+    import spacewx
+    b = spacewx.aurora_image()
+    return (b, 200, {"Content-Type": "image/jpeg", "Cache-Control": "no-cache"}) if b else ("not available", 503)
+
+
+@app.route("/api/spacewx/sun.gif")
+def api_spacewx_sun():
+    """The Sun of the day (spaceweather.com, SDO HMI) beside the aurora map on PROP (spacewx.py, cached in data/spacewx)."""
+    import spacewx
+    b = spacewx.sun_image()
+    return (b, 200, {"Content-Type": "image/gif", "Cache-Control": "no-cache"}) if b else ("not available", 503)
+
+
 import dxcluster  # noqa: E402
 dxcluster.register(app)     # /api/dxcluster for a receiver without the launcher (the launcher has its own)
 import sunnoise  # noqa: E402
 sunnoise.register(app)      # /api/sunnoise: SATELLITES › SUN NOISE (Sun / Moon position, flux, G/T)
 meteor.register(app, meteors, own_station)    # /api/meteors: DECODERS › GRAVES (meteor echoes, hourly / daily counts)
+meteor_rec_mod.register(app, meteor_rec)      # /api/meteors/rec: GRAVES REC (the echoes into RECORDINGS)
 q65_mod.register(app, q65_dec)      # /api/q65: DECODERS › Q65 / JT65 (jt9 of WSJT-X)
 bpsk_mod.register(app, bpsk_dec)    # /api/bpsk: DECODERS › BPSK (satellite telemetry: FUNcube AO-40 FEC, AX.25)
+navtex_mod.register(app, navtex_dec)    # /api/navtex: DECODERS › NAVTEX (SITOR-B maritime safety information)
+drm_mod.register(app, drm_dec)      # /api/drm: the DRM tab (DRM mode: Dream's state, the stations heard)
+atc_mod.register(app, atc_stt, lambda on: (cfg.__setitem__("atc", on), save_config_later()))   # /api/atc: ATC key
+if cfg.get("atc"):
+    atc_stt.set_enabled(True)       # the model loads in the background
+fr24_mod.register(app, fr24)        # /api/fr24: the local FR24 receiver (SETTINGS › FR24 RECEIVER, COMPOSITE, ADS-B)
+def _atc_aircraft(own=False):
+    """ATC ADS-B prompt: the aircraft of this VFO; own = for its own prompt: keeps the FR24 receiver connected (it
+    closes after 60 s without a request), the other VFOs asking do not."""
+    if own:
+        fr24.want()
+    return (adsb.aircraft_list(trails=False) if adsb.enabled else []) + fr24.aircraft_list(time.time())
+
+
+atc_stt.set_sources(_atc_aircraft, [v["port"] for v in ALL_VFOS if VFO and v["name"] != VFO["name"]],
+                    lambda: _atc_adsbfi())       # adsb.fi only when no VFO has aircraft of its own
+iqplay.register(app, receiver, recorder, lambda: (save_config_later(), hub.event("status", state())))   # /api/iqplay: IQ PLAYER
 spotting.register(app, same_host, _tag)   # /api/spotting: SETTINGS › GENERAL › SPOTS (PSK Reporter from FT8, WSPRnet from WSPR)
+import spyshare  # noqa: E402
+receiver.spy_server = spyshare.SpyShare(   # SETTINGS › SPYSERVER: this VFO's dongle for SDR# / SDR++ (one port per VFO)
+    receiver, cfg, spyshare.default_port(next((i for i, v in enumerate(ALL_VFOS) if VFO and v["name"] == VFO["name"]), 0)),
+    lambda: (save_config_later(), hub.event("status", state())), owner=OWNER["name"] if OWNER else None)
+spyshare.register(app, receiver.spy_server, save_config_later)   # /api/spyshare
 import dbgstats  # noqa: E402
 dbgstats.register(app)      # /api/debug/threads: SETTINGS › DEBUG (CPU of each thread, where they work)
 
@@ -1399,7 +1474,12 @@ def api_adsb_cmd():
         adsb.clear()
     elif action == "clear_range":
         adsb.range.clear()
-    return jsonify(adsb.info())
+    elif action == "fr24":                # the local FR24 receiver as another source of aircraft (fr24.py)
+        cfg["adsb_fr24"] = bool(request.get_json(force=True).get("on"))
+        adsb.set_ext(cfg["adsb_fr24"])
+        fr24.want()
+        save_config_later()
+    return jsonify(dict(adsb.info(), fr24_rx=fr24.info()))
 
 
 def _emerg_sq(sq):
@@ -1460,13 +1540,15 @@ def _positions_live():
     if adsb.enabled:
         srcs.append("adsb")
         for a in adsb.aircraft_list():
+            if not a.get("n"):
+                continue          # only from the FR24 receiver: the COMPOSITE has it as its own source (FR24)
             alt = a.get("alt")
             net = a.get("net") if isinstance(a.get("net"), dict) else None
             item("adsb", a["icao"], (a.get("flight") or "").strip() or a["icao"], a.get("lat"), a.get("lon"),
                  a.get("pos_time") or a.get("last"), None if alt is None else round(alt * 0.3048),
                  [[p[0], p[1], p[2]] + _emerg_sq(p[4] if len(p) > 4 else "") for p in a.get("trail", [])], track=a.get("track"),
                  air=air(None, a["icao"], "", a.get("flight"), net, alt_ft=alt, gs_kt=a.get("gs"), squawk=a.get("squawk"),
-                         ground=bool(a.get("ground")), n=a.get("n", 0)))
+                         ground=bool(a.get("ground")), vs_fpm=a.get("vrate"), n=a.get("n", 0)))
     if ais.enabled:
         srcs.append("ais")
         for s in ais.ship_list():
@@ -1660,25 +1742,50 @@ def api_share_adsbfi():
         dist = max(10, min(250, int(request.args.get("dist", 100))))
     except ValueError:
         dist = 100
+    try:
+        return jsonify(_adsbfi_get(dist))
+    except LookupError as e:
+        return jsonify(error=str(e)), 400
+    except Exception as e:          # no internet, adsb.fi down or rate limited
+        return jsonify(error=f"adsb.fi: {e}"), 502
+
+
+def _adsbfi_get(dist):
+    """The aircraft of adsb.fi within dist NM of the station (asked at most every 4 s, shared by the COMPOSITE and the
+    ATC prompt); LookupError without the station location, other exceptions when adsb.fi does not answer."""
+    import urllib.request
     loc = location.load()
     lat, lon = loc.get("lat"), loc.get("lon")
     if lat is None or lon is None or (not lat and not lon):
-        return jsonify(error="the station location is not set (MENU › SETUP › LOCATION)"), 400
+        raise LookupError("the station location is not set (MENU › SETUP › LOCATION)")
     key = (round(lat, 3), round(lon, 3), dist)
     with _share_lock:
         if _share_afi["key"] == key and time.time() - _share_afi["t"] < 4:
-            return jsonify(_share_afi["data"])
+            return _share_afi["data"]
         url = f"https://opendata.adsb.fi/api/v2/lat/{lat:.4f}/lon/{lon:.4f}/dist/{dist}"
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "RADIMCOM"})
-            with urllib.request.urlopen(req, timeout=8) as r:
-                d = json.load(r)
-        except Exception as e:      # no internet, adsb.fi down or rate limited
-            return jsonify(error=f"adsb.fi: {e}"), 502
+        req = urllib.request.Request(url, headers={"User-Agent": "RADIMCOM"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            d = json.load(r)
         ac = d.get("aircraft") or d.get("ac") or []
         out = {"t": round(time.time(), 1), "aircraft": [{k: a[k] for k in SHARE_AFI_KEEP if k in a} for a in ac if a.get("lat") is not None]}
         _share_afi.update(t=time.time(), key=key, data=out)
-    return jsonify(out)
+    return out
+
+
+def _atc_adsbfi():
+    """ATC prompt without our own ADS-B / FR24: the aircraft of adsb.fi within ATC_AFI_NM, in the shape of
+    adsb.aircraft_list (flight, dist_km, ground, last)."""
+    from adsb import distance_km
+    loc = location.load()
+    now = time.time()
+    out = []
+    for a in _adsbfi_get(ATC_AFI_NM)["aircraft"]:
+        out.append({"flight": (a.get("flight") or "").strip(), "ground": a.get("alt_baro") == "ground", "last": now,
+                    "dist_km": round(distance_km(loc["lat"], loc["lon"], a["lat"], a["lon"]), 1)})
+    return out
+
+
+ATC_AFI_NM = 160                    # ~300 km = atc.ADSB_MAX_KM
 
 
 # ----- COMPOSITE sharing: radiosondes around the station from SondeHub (open API, no key) -----
@@ -2945,7 +3052,7 @@ def forward_to_owner(changes):
 
 # the decoders of the DECODERS tab: at most one runs on a VFO (switching one on switches the others off)
 ONE_DECODER = ("cw", "ft8", "packet", "pocsag", "rtty", "sstv", "wefax", "wspr", "msk144", "meteor", "q65", "bpsk", "acars", "adsb", "hfdl", "vdl2", "ais",
-               "sonde", "ism")
+               "sonde", "ism", "navtex")
 
 
 @app.route("/api/set", methods=["POST"])
@@ -2972,8 +3079,8 @@ def api_set():
             if body["upconv"] not in UPCONV_MODES:
                 raise ValueError("unknown upconverter mode")
             changes["upconv"] = body["upconv"]
-        if OWNER and "tune_hz" in changes:
-            # chained VFO: any frequency is accepted; outside the owner's band it is silent and shows OOR
+        if (OWNER or receiver.player is not None) and "tune_hz" in changes:
+            # chained VFO / IQ PLAYER: any frequency is accepted; outside the owner's band (the file's) it is silent and shows OOR
             if changes["tune_hz"] < 0:
                 raise ValueError("frequency out of range")
         elif "tune_hz" in changes or "upconv" in changes:
@@ -3020,6 +3127,7 @@ def api_set():
             changes["dnr_algo"] = body["dnr_algo"]
         if "tnf_click" in body:                    # TNF: Shift+click in the spectrum (Hz)
             changes["tnf_click"] = float(body["tnf_click"])
+        changes.update(multiwatch.parse(body))     # MULTIWATCH: Ctrl+click, MW key, mute / solo (multiwatch.py)
         if "tnf_width" in body:
             changes["tnf_width"] = min(max(float(body["tnf_width"]), audiofx.TNF_WIDTH_MIN_HZ), audiofx.TNF_WIDTH_MAX_HZ)
         if "apf_width" in body:
@@ -3058,6 +3166,8 @@ def api_set():
             changes["autotune"] = bool(body["autotune"])
         if body.get("autotune_go"):
             changes["autotune_go"] = True
+            if body.get("autotune_from") is not None:     # wheel / drag: the frequency the gesture started from (autotune.py)
+                changes["autotune_from"] = float(body["autotune_from"])
         if "auto_sql" in body:
             changes["auto_sql"] = bool(body["auto_sql"])
         if "auto_sql_db" in body:
@@ -3138,6 +3248,10 @@ def api_set():
                 changes[key] = True
         if "ppm" in body:
             changes["ppm"] = int(body["ppm"])
+        if "spy_full_iq" in body:             # SpyServer FULL IQ (off = narrow I/Q + the FFT of the server)
+            changes["spy_full_iq"] = bool(body["spy_full_iq"])
+        if "spy_bits" in body:                # SpyServer sample bit depth: 8 or 16
+            changes["spy_bits"] = 8 if int(body["spy_bits"]) == 8 else 16
         if "zoom" in body:
             z = int(body["zoom"])
             if z not in ZOOMS:
@@ -3181,6 +3295,9 @@ def api_set():
         save_config_later()
         hub.event("status", state())
     if bpsk_dec.apply(body, cfg):
+        save_config_later()
+        hub.event("status", state())
+    if navtex_dec.apply(body, cfg):
         save_config_later()
         hub.event("status", state())
     if "msk144" in body:

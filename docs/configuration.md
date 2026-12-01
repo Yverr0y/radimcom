@@ -40,7 +40,8 @@
 - **DIRECTORY:** the public SpyServers of the Airspy directory (<https://airspy.com/directory/>), sorted by the distance from
   the QTH, with device, range, IQ rate, clients, full control and antenna; filters for text, device, band, a free slot and full
   control. A click on a row adds it to the servers and FINDs it.
-- **VFO A–D:** drag a source onto a VFO (or click it, then the VFO); onto a VFO that has one, the two swap; ✕ takes it off.
+- **VFO A–H:** (eight VFOs; more than four are shown on the page in two banks, see
+  [VFO window](controls.md#vfo-window)) drag a source onto a VFO (or click it, then the VFO); onto a VFO that has one, the two swap; ✕ takes it off.
   An empty VFO can *share* the dongle of an earlier VFO (chaining) or IDENTIFY a USB dongle by unplugging it. Per VFO:
   ppm, HF upconverter with its LO (not for a network source) and the name on the VFO key. Each VFO shows RUNNING, STOPPED or
   CHANGED.
@@ -59,12 +60,53 @@
 - **SpyServer** (`driver: "spyserver"`, spyserver.py, own client of the SpyServer protocol): an Airspy SpyServer (Airspy
   R2 / Mini / HF+ or an RTL-SDR behind it). The VFO uses the rates the server offers; a server with a narrow band (e.g. an
   HF+ with 228 kHz) is upsampled to at least 0.5 MS/s, and the VFO keeps its tuning inside the real band. On a shared server
-  (no full control) the gain is set by the server and the frequency only inside the band of its owner.
+  (no full control) the gain is set by the server and the frequency only inside the band of its owner; when the VFO's
+  frequency is outside that band, the VFO is tuned into it (the log says where) instead of failing.
+- **Narrow I/Q + the server's FFT (as SDR# with Full IQ off):** a SpyServer VFO asks the server only for the I/Q of the
+  channel (about twice the bandwidth of the mode filter, at least 12 kHz, the next decimation step of the server) and for
+  the server's own FFT lines (2048 pixels, the whole band of the device) for the spectrum and waterfall; the I/Q follows the
+  tuning, re-tuned at the server only when the channel leaves 30 % of its band. The FFT is calibrated against the own FFT of
+  the narrow I/Q, so both are on one dB scale. Measured on an Airspy HF+ server: ~83 kB/s for USB with the FFT (full I/Q at
+  768 kS/s: ~3 MB/s, which most public servers cannot send without gaps); the first FFT line and I/Q come 0.0–1.0 s after
+  connecting. The browser plays the audio through an adaptive buffer (0.15 s, growing up to 2 s while the network stutters,
+  shrinking back after 30 s without a gap).
 - In SETTINGS › VFO › RX CHAIN the **Source** card (after the bias-tee) shows the kind, address and device; with a network
   source the antenna, upconverter LO and bias-tee are greyed (they are at the server), with a shared SpyServer the gain too.
+  For a SpyServer: **Full IQ** (the whole band as I/Q, as SDR#'s Full IQ: the own spectrum, but MB/s) with the live state
+  *I/Q 24 kHz · 100 % · FFT 15/s* (the share of the I/Q samples that arrive, amber under 95 % = the link does not keep up,
+  the audio has gaps), and **Sample bit depth** 16 / 8 bit (8 bit halves the data; greyed when the server forces one).
 - **VFO window:** a network icon instead of the USB one. On a SpyServer VFO a **click on the icon pauses** it: RADIMCOM
   disconnects from the server (no data, the client slot is free for others), the icon turns amber with ⏸; another click
   connects again with the same settings. The pause is kept over a restart. The tooltip shows the data rate.
+
+## SpyServer server: sharing a VFO
+
+SETTINGS › SPYSERVER (`spyshare.py`): a VFO with its own dongle serves it to SpyServer clients – SDR#, SDR++, SDR
+Console or another RADIMCOM – as an Airspy SpyServer (protocol 2.0.1700). A chained VFO has no dongle of its own;
+share its owner.
+
+- **Port:** one per VFO, `sdr://address:5555` for VFO A, 5556 for B …; the server listens on all network interfaces.
+  Nothing listens while it is off. **ALL ON / ALL OFF** for every VFO.
+- **What a client gets:** the band of the dongle (centre and sample rate of the VFO). Each client picks its own
+  frequency inside it and its own rate (the dongle rate / 2ⁿ); the shift and decimation run in the client's own thread.
+  **Max kHz** limits the I/Q bandwidth a client may take (not its spectrum display), **max. clients** default 2.
+- **Client controls:** off = the clients tune only inside the band, RADIMCOM keeps the centre and the gain. On = the
+  first client may also move the centre (only when its channel leaves the band) and set the gain. **Follow** (default
+  on): the VFO tunes with one client (the controlling one, else the oldest).
+- **Spectrum display** of the clients (FFT stream as the original, 15 frames/s, 32768 bins of the whole band): one FFT
+  per VFO while a client wants it.
+- **INTERNET:** the public and LAN address and the port forwards to set on the router, with ready commands for a
+  MikroTik or another router and for the Windows firewall (Command Prompt as administrator), each with COPY.
+- **DIRECTORY:** with Directory ticked a VFO announces itself in the Airspy directory (<https://airspy.com/directory/>)
+  every 20 s while it is on; owner, e-mail and location are the same for the whole station (`data\spyshare.json`, the
+  location is the station QTH rounded to ~1 km unless typed). The directory shows the server once it can reach the port.
+- **VFO window:** a mast icon with the number of clients, amber while a client controls the VFO; a click opens SETTINGS ›
+  SPYSERVER. A change of the sample rate of the VFO disconnects the clients.
+- **Log:** every connection, rejection, disconnection, tuned frequency (held 3 s) and change by a controlling client in
+  `data\logs\spyserver` (daily files, UTC, all VFOs).
+- **Cost** (loopback test): full rate on the centre in 8 bit ~1.4 % of a CPU core per client (the bytes go out as they
+  are), another frequency ~4 %, 600 kS/s in 16 bit ~10 % and 19 Mbit/s; the spectrum display ~2.5 % per VFO, ~0.2 % per
+  client. 2.4 MS/s in 8 bit is about 38 Mbit/s of upload.
 
 ## VFO chaining: one dongle for several VFOs
 

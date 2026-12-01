@@ -10,14 +10,22 @@ Turn it on with **DEC → CW**, or with the **ON** key on the CW page of the DEC
 
 ## The page
 
-The CW decoder is always a **skimmer**: it decodes up to **16 stations at once** and lists them in a table that fills
-the CW page. **SPAN**: *Filter* = search in the filter passband, *Wide* = ±3.4 kHz around the tuned frequency whatever
-the filter (a CW filter of 500 Hz still lets you listen to one station while the skimmer reads the whole segment).
+The CW decoder is always a **skimmer**: it decodes up to **16 stations at once** (64 with SPAN *Visible*) and lists
+them in a table that fills the CW page. **SPAN**:
+
+- *Filter*: search in the filter passband.
+- *Wide*: ±3.4 kHz around the tuned frequency whatever the filter (a CW filter of 500 Hz still lets you listen to one
+  station while the skimmer reads the whole segment).
+- *Visible*: the **whole spectrum shown on the waterfall** (zoom in or move it to choose the part), up to **64
+  stations**, the strongest first. Here the decoder works from the dongle samples, not from the VFO channel, so the VFO
+  can be tuned anywhere in the band. Moving or zooming the waterfall starts the search again; the stations found stay
+  where they are on the band. The edges of the dongle band (outside ±45 % of the sample rate) are not searched.
 
 | Column | |
 |---|---|
 | **kHz** | frequency of the station |
 | **CALL** | call sign found in its text (the word after DE first; by the call sign pattern, no database) |
+| **CTY** | flag and code of the country of the call (SK, DE, SCT…) from its prefix; the name in the tooltip |
 | **WPM** | speed learnt from its keying (… while still learning) |
 | **SNR** | its peak in the spectrum above the noise, dB |
 | **TEXT** | the decoded text on one line, as much as the width of the tab takes; the newest characters at the right edge |
@@ -72,7 +80,28 @@ The diagram also shows which receiver settings reach the decoder (RF gain, RTL A
    character and the word gap closes the word at once, so the last word is not kept waiting.
 
 No language model and no call database are used yet: the decoder reads exactly what was keyed. Calls in the station
-list are found by the call sign pattern (the word after DE first).
+list are found by the call sign pattern (the word after DE first). Their country comes from the prefix
+(`static/callcty.js`: the ITU callsign series and the common DXCC entities inside them, such as Hawaii, Canary Islands,
+Sardinia or Scotland; EA8/OM3ABC = Canary Islands, /P and /M ignored); the same table gives the countries of FT8 and
+WSPR.
+
+### SPAN Visible
+
+One FFT of the dongle samples per block (overlap-save, bins of about 8 Hz) serves everything:
+
+- **Search**: the power of the visible bins (a Hann window as a 3-point convolution of the bins), averaged over half
+  a second and then over about 4 s; the noise is the median of each 4 kHz part. With hundreds of thousands of bins a
+  new station must be above what the noise reaches in any of them (about 0.01 false station per look); a new station
+  that never shows a keying level is dropped after 3 s.
+- **Stations**: each takes the bins around its frequency, an inverse FFT gives its samples at about 8 kHz, and from
+  there on the chain is the same as above (CIC, matched filter, Viterbi, beam search). A new station first decodes
+  the last 3 s from the history of the bins (while the visible part is at most 32768 bins).
+- It runs in a worker thread of its own, only while *Visible* is chosen; dongle blocks waiting for it beyond 8 are
+  skipped.
+
+**CPU** (synthetic test, 2.048 MS/s, one core of the development PC): 7 % with no station at a 256 kHz zoom, 12 % for
+the whole band, and about **1–2 % more for each station** decoded (64 stations ≈ 110 %). Choose a narrower zoom
+on a busy band, or *Filter* / *Wide* when one segment is enough.
 
 ## Measured
 
@@ -99,7 +128,7 @@ Run it yourself (about 3 minutes):
 ```
 python tests/cw_bench.py                    # the current decoder
 python tests/cw_bench.py --old old_cw.py    # side by side with another version
-python -m unittest tests.test_cw            # quick tests
+python -m unittest tests.test_cw            # quick tests (also SPAN Visible: two stations 60 kHz apart)
 ```
 
 Deep QSB stays hard: in the troughs the marks break up and no timing model can put them together again; the

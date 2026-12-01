@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/github/license/om2amr/RADIMCOM)](LICENSE)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6)
 
-A Windows receiver for RTL-SDR, LimeSDR Mini and Airspy R2, controlled from a web browser: up to four SDRs as four VFOs,
+A Windows receiver for RTL-SDR, LimeSDR Mini and Airspy R2, controlled from a web browser: up to eight SDRs as eight VFOs,
 with a transceiver-style screen (S-meter, 7-segment displays, spectrum, waterfall, function keys) and built-in decoders.
 
 ![RADIMCOM main screen: four VFOs, function keys, band buttons, spectrum and waterfall](docs/images/main.png)
@@ -42,7 +42,7 @@ install first, nothing is downloaded, and no administrator rights are needed.
    Windows SmartScreen may warn about an unsigned program: *More info* → *Run anyway*.
 2. **Tick what you need:** the USB driver for your SDR (Zadig for RTL-SDR and Airspy, FTDI D3XX for LimeSDR),
    DSD-FME for digital voice ([DSD](docs/decoders/dsd.md)), a desktop shortcut, start with Windows.
-3. **SDR setup:** at the end the connected dongles appear as cards; drag each onto VFO A–D, set ppm and the HF
+3. **SDR setup:** at the end the connected dongles appear as cards; drag each onto VFO A–H, set ppm and the HF
    upconverter if you use one, SAVE. Later it is SETTINGS › SDR SOURCES in RADIMCOM (only the changed VFOs restart).
 4. **RADIMCOM opens in its own window** with its icon on the taskbar (pin it there). Closing the window keeps the
    receiver running in the tray (decoders and recordings go on); *Exit RADIMCOM* in the tray menu, or the green LED
@@ -99,26 +99,31 @@ Up to four SDRs at once, each assigned to a VFO by its serial number; one dongle
 
 ### Receiver
 
-- **Up to four SDRs as four VFOs (A–D)**, or one dongle shared by several VFOs (chaining). → [Configuration](docs/configuration.md)
+- **Up to eight SDRs as eight VFOs (A–H, two banks of four windows)**, or one dongle shared by several VFOs (chaining). → [Configuration](docs/configuration.md)
 - **Modes** AM (and SAM, synchronous AM), FM, WFM (stereo + RDS), LSB, USB, CW, DAB and DSD, with notch, ALC, NB (noise blanker), HUM (mains hum filter), DNR (spectral noise reduction: WIENER or NR4, also under speech), NTH (quiet between words), TNF (tracking notches), APF (CW audio peak filter), BIN (binaural), audio LPF / HPF and AFI (voice inversion); automatic LSB / USB on ham bands, AM on shortwave broadcast bands. → [Function keys](docs/controls.md#function-keys)
 - **Squelch with ASQ (auto squelch)**: the level follows the measured noise floor plus a margin; **CTCSS / DCS tone squelch** (TSQ-C / TSQ-D) in FM. → [AUDIO keys](docs/controls.md#function-keys)
 - **AGC+**: tuner gain from the A/D and the band's noise floor (inspired by the auto gain of OnAir): **smart clipping** drives the A/D to its top by the mean clipping of 1 s, probes the next tuner step and returns at once when it clips too much, stops when more gain buys nothing, shows *why this gain*; tuned on real short-wave signals, better also on FM, DAB and airband AM. → [GAIN keys](docs/controls.md#function-keys)
+- **MULTIWATCH**: up to 32 more demodulators in the band of one VFO (Ctrl+click adds, drag moves), each with its own squelch, the audio spread from left to right; one shared FFT for all. → [TUNE keys](docs/controls.md#function-keys)
 - **ATU (autotune, experimental)**: a click on an AM signal moves the tuning onto its carrier, on an SSB signal the suppressed carrier goes onto the red line, snapped to a whole kHz (e.g. 14.265 MHz) or rounded to 100 Hz. → [TUNE keys](docs/controls.md#function-keys)
 - **Shortwave (HF)** through an upconverter, always showing the real frequency. → [HF upconverter](docs/hf-upconverter.md)
 - **Digital-mode decoders:** FT8 and WSPR (with maps of the stations heard, PC clock sync), WEFAX, CW, RTTY (terminal with tuning indicators: crossed ellipses, mini waterfall, eye), SSTV, PACKET (AX.25 1200 / 9600 Bd, APRS with map) and POCSAG (pagers, 512 / 1200 / 2400 Bd, error correction). → [DECODE](docs/controls.md#function-keys) · [POCSAG](docs/decoders/pocsag.md)
-- **CW skimmer:** up to 16 Morse stations decoded at once with soft decisions (Viterbi, beam search), the operator's timing learnt (bug, straight key, Farnsworth), calls in the spectrum. → [CW](docs/decoders/cw.md)
+- **CW skimmer:** up to 16 Morse stations decoded at once (up to 64 in the whole spectrum shown on the waterfall) with soft decisions (Viterbi, beam search), the operator's timing learnt (bug, straight key, Farnsworth), calls in the spectrum. → [CW](docs/decoders/cw.md)
 - **Aircraft data link:** ACARS and VDL2 with CPDLC and ADS-C decoded to plain text and a map of the aircraft, and **HFDL** on HF (2.9–22 MHz, all channels of a band at once). → [Aircraft](docs/decoders/aircraft.md) · [HFDL](docs/decoders/hfdl.md)
 - **AIS** ships on 161.975 / 162.025 MHz (own decoder, both channels at once) with a map of ships, base stations and aids to navigation. → [AIS](docs/decoders/ais.md)
 - **Radiosondes** (weather balloons, 400–406 MHz): Vaisala RS41, Graw DFM, Meteomodem M10 / M20, LMS6-403, iMet-54, MRZ-N1 / MP3-H1, iMS-100 / RS-11G, MTS01 and CF-06 / HT03, decoded by the decoders of [rs1729](https://github.com/rs1729/RS), several sondes in the visible spectrum at once (MULTI); position, altitude, climb, temperature and humidity, burst and the flight path on a map with a prediction (+1/2/3 h, landing; GFS wind from Open-Meteo where the sonde has not flown), temperature / humidity / wind profile against altitude, the rotor can follow a sonde. → [SONDE](docs/decoders/sonde.md)
 - **ADS-B** aircraft on 1090 MHz (own Mode S / ADS-B decoder) with a list, a map with tracks and the raw messages. → [ADS-B](docs/decoders/adsb.md)
-- **Meteor scatter:** an own **MSK144** decoder (6 m / 2 m, no PC clock needed) and **GRAVES** (143.050 MHz): meteor echoes per hour and day with a yearly chart of the showers, a fine waterfall of 1 Hz × 16 ms, head echoes, satellites identified from their orbital elements and aircraft looked up on adsb.fi, the detail and sound of each echo, POINT turns the rotor to GRAVES. → [MSK144](docs/decoders/msk144.md) · [GRAVES](docs/decoders/meteors.md)
+- **Meteor scatter:** an own **MSK144** decoder (6 m / 2 m, no PC clock needed) and **GRAVES** (143.050 MHz): meteor echoes per hour and day with a yearly chart of the showers, a fine waterfall of 1 Hz × 16 ms, head echoes (also faint ones), meteors, satellites and aircraft told apart by their physics and statistics (scientific work plus our own remarks from live echoes), satellites identified from their orbital elements and aircraft looked up on adsb.fi, the detail and sound of each echo, echoes recorded as MP3 / IQ, POINT turns the rotor to GRAVES. → [MSK144](docs/decoders/msk144.md) · [GRAVES](docs/decoders/meteors.md)
 - **Q65 / JT65** (jt9 of WSJT-X) and **BPSK satellite telemetry** (1200–9600 Bd, FUNcube family with its telemetry, AX.25), and **spots** of FT8 to PSK Reporter and WSPR to WSPRnet. → [Q65 / JT65](docs/decoders/q65.md) · [BPSK](docs/decoders/bpsk.md)
 - **PRE-REC:** the last minute of IQ kept in RAM; Alt+click on the waterfall plays what was there, through the AUDIO chain of the VFO. → [PRE-REC](docs/controls.md#retro)
+- **IQ PLAYER:** an IQ file (SDR# / SDR++ / HDSDR WAV, HackRF `.C16`, `.cu8`, SigMF…) plays through a VFO as a virtual dongle, with the waterfall, demodulation and all the decoders; BACK TO VFO returns everything as it was (idea by Dano OM1ATS). → [Features](docs/features.md)
+- **NAVTEX:** maritime safety information on 518 / 490 / 4209.5 kHz and HF MSI, own SITOR-B decoder. → [NAVTEX](docs/decoders/navtex.md)
 - **Remote RTL-SDR dongles over the network (rtl_tcp)**, e.g. several dongles on a Raspberry Pi, with an install script for the server and a SETTINGS › RTL_TCP SERVER page (link, CPU, power, dongles, restart, update); *by Brano*.
 - **Network sources:** rtl_tcp dongles and **Airspy SpyServers** (also picked from the public Airspy directory; a click on the network icon pauses a SpyServer VFO). → [Configuration](docs/configuration.md#network-sources-rtl_tcp-and-spyserver)
+- **SpyServer server:** each VFO shares its dongle with SDR#, SDR++ or SDR Console, optionally listed in the Airspy directory. → [SpyServer server](docs/configuration.md#spyserver-server-sharing-a-vfo)
 - **DX cluster (DX key):** the spots of the last 30 minutes by HF / VHF / UHF, a click tunes the VFO, marks in the spectrum.
-- **Propagation (PROP key):** space weather, the HF bands at the station for the next 24 h corrected by the ionosondes and by what FT8 / WSPR hear, Kiruna magnetogram, FT8 BAND TEST. → [Propagation](docs/propagation.md)
-- **COMPOSITE map** (COM key): aircraft, ships and sondes from the decoders of all VFOs on one map, the same aircraft from more decoders joined, details and 6 hours of history; decoder maps with an animated precipitation radar and their view kept. → [COMPOSITE](docs/composite.md)
+- **Propagation (PROP key):** space weather, the HF bands at the station for the next 24 h corrected by the ionosondes and by what FT8 / WSPR hear, X-ray flux of 48 h, Kiruna magnetogram, the Sun of the day with its sunspot regions, aurora oval (NOAA OVATION) with its distance and heading, FT8 BAND TEST. → [Propagation](docs/propagation.md)
+- **COMPOSITE map** (COM key): aircraft, ships and sondes from the decoders of all VFOs on one map, the same aircraft from more decoders joined, details and 6 hours of history; the local **FR24 receiver** as a source, **STCA** conflict alert, an **ATC radar** design and map memories; decoder maps with an animated precipitation radar and their view kept. → [COMPOSITE](docs/composite.md)
+- **ATC speech to text (experimental, heavy on the CPU):** the airband voice written as text by a local Whisper model fine-tuned on ATC (no cloud), the callsigns matched to the aircraft on the COMPOSITE map, with the callsigns around from ADS-B / FR24 as a prompt; optional download in the setup (~1.7 GB). Still being tuned: the text is often incomplete, and each transmission keeps several CPU cores busy for seconds. → [ATC speech to text](docs/decoders/atc.md)
 - **DAB / DAB+ radio**, **digital voice** (DMR, P25, D-Star, YSF, …; test version; AFC, talk group names, caller countries) and **ISM** 433 / 868 MHz devices (incl. Wireless M-Bus meters) with device cards, 24 h curves and a timeline. → [DAB](docs/decoders/dab.md) · [DSD](docs/decoders/dsd.md) · [ISM](docs/decoders/ism.md)
 - **Satellite tracking:** passes, world map, Doppler correction and a K3NG rotor, no other program needed. → [Satellites](docs/satellites.md)
 - **SUN NOISE:** G/T of the station measured on the Sun with the rotor (Y factor), and SUN SCAN to find and correct the pointing error of the rotor. → [Sun noise](docs/satellites.md)
@@ -130,12 +135,12 @@ Up to four SDRs at once, each assigned to a VFO by its serial number; one dongle
 
 - **Transceiver-style screen** in brushed black anodized aluminium (other skins: black or light aluminium, mahogany, RAL paint): S-meter, recessed displays, 3D keys; every VFO is one dark display window with all its state (RF GAIN, ADC level and SQL bars), side by side, each waterfall keeps running. → [Controls](docs/controls.md)
 - **SETTINGS › STATION:** a live block scheme of the whole receiver – each VFO from the antenna through the dongle, AGC+, filter, demodulator and audio to the speakers and the decoders, drawn from the real state. → [Controls](docs/controls.md)
-- **Spectrum and waterfall** with 1×–64× zoom and a waterfall speed bar; tune by click, drag, mouse wheel or the wheel over a digit. → [Tuning](docs/controls.md#tuning)
+- **Spectrum and waterfall** with 1×–64× zoom and a waterfall speed bar, colour schemes with their own colours (double click on a scheme); tune by click, drag, mouse wheel or the wheel over a digit. → [Tuning](docs/controls.md#tuning)
 - **Band plan on the frequency axis**, audio spectrum bubble, seven S-meter layouts. → [Tuning](docs/controls.md#tuning)
 - **"What's new" window** on the first start of a new version, with the changes of that version.
 - **Memories** with favourites, spectrum tags and a memory editor (groups with notes, decoder and recording at recall, import from SDR# / JSON / CSV, export). → [MEM](docs/controls.md#function-keys), [Memory editor](docs/controls.md#memory-editor)
 - **CUE**: hear other VFOs while one is selected, with MAIN / CUE faders and a level meter; **MUTE** of each VFO silences just that one. → [Function keys](docs/controls.md#function-keys)
-- **DECODERS**, **SATELLITES**, **MEMORIES** (memory list and memory editor) and **SETTINGS** tabs; SETTINGS has a **GENERAL** page (skins, S-meter, touchpad, location, antennas of the station with their range – ANT in the VFO window warns when the VFO is tuned outside the range of its antenna, the one rotor of the station) an **SDR SOURCES** page (the sources dragged onto VFO A–D; only the changed VFOs restart) and a **VFO** page (VFO-A … D keys joined to the settings of that VFO, its RX CHAIN from the antenna and the source on). → [Controls](docs/controls.md)
+- **DECODERS**, **SATELLITES**, **MEMORIES** (memory list and memory editor) and **SETTINGS** tabs; SETTINGS has a **GENERAL** page (skins, S-meter, touchpad, location, antennas of the station with their range – ANT in the VFO window warns when the VFO is tuned outside the range of its antenna, the one rotor of the station) an **SDR SOURCES** page (the sources dragged onto VFO A–H; only the changed VFOs restart) and a **VFO** page (VFO-A … H keys joined to the settings of that VFO, its RX CHAIN from the antenna and the source on). → [Controls](docs/controls.md)
 
 The complete feature list: [docs/features.md](docs/features.md).
 
@@ -178,7 +183,8 @@ Transmitting (LimeSDR) is off by default and legal only with a valid licence, se
 - **Questions and help with setup:** [Discussions](https://github.com/om2amr/RADIMCOM/discussions)
 - **Contributing code:** [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md)
 - **Contributors:** Brano ([brjanicek](https://github.com/brjanicek)) – the memory editor (0.113); ADS-B, ISM, DAB and DSD as modes (0.114);
-  the radiosonde and POCSAG decoders (0.115); remote dongles over the network, rtl_tcp with a Raspberry Pi server (1.1)
+  the radiosonde and POCSAG decoders (0.115); remote dongles over the network, rtl_tcp with a Raspberry Pi server (1.1).
+  Thanks to Dano OM1ATS for the idea of the IQ player (1.2)
 - **Support the project:** RADIMCOM is open source and free, and it will stay that way. If you enjoy it,
   [buy us a coffee on Ko-fi](https://ko-fi.com/radimcom) ☕ – even the smallest contribution tells us our effort makes sense.
   The same from the app: **☕ DONATE** under the version below the logo.

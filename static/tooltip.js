@@ -16,7 +16,7 @@
   box.setAttribute("role", "tooltip");
   document.body.appendChild(box);
 
-  let el = null, text = "", timer = null, x = 0, y = 0;
+  let el = null, text = "", timer = null, x = 0, y = 0, mx = 0, my = 0;   // x, y: where it opens; mx, my: the mouse now
   let off = [];                 // what was taken off: [node, title text] or [svg node, its <title> element]
   const watch = new MutationObserver(() => take());
 
@@ -76,8 +76,24 @@
     box.style.top = `${top}px`;
   }
 
+  /** The element under the mouse was drawn again (a panel rebuilt by innerHTML every few seconds) while the mouse stands
+   *  still: no mouseover comes, so the tooltip goes over to the element now under the mouse (-> false when there is none). */
+  function follow() {
+    if (!el || el.isConnected) return !!el;
+    const t = tipOf(document.elementFromPoint(mx, my));
+    restore();
+    watch.disconnect();
+    if (!t) { el = null; text = ""; box.hidden = true; return false; }
+    el = t;
+    strip();
+    take();
+    return true;
+  }
+  setInterval(() => { if (el && !el.isConnected && follow() && box.hidden && !timer) timer = setTimeout(show, SHOW_MS); }, 200);
+
   function show() {
     timer = null;
+    if (el && !el.isConnected) follow();
     if (!el || !text || !el.isConnected) return;
     box.textContent = text;
     box.hidden = false;
@@ -97,12 +113,27 @@
     box.hidden = true;
   }
 
-  document.addEventListener("mouseover", (e) => {
-    let t = tipOf(e.target);
+  /** The element under the mouse: e.target, or a disabled key in it under the mouse. The browser sends no mouse events
+   *  to a disabled control, so the function keys let them through to their bed (style.css: pointer-events: none) and
+   *  the key is found here by its place. */
+  function under(e) {
+    const n = e.target;
+    if (!(n instanceof Element)) return n;
+    for (const c of n.children) {
+      if (!c.disabled || getComputedStyle(c).pointerEvents !== "none") continue;
+      const r = c.getBoundingClientRect();
+      if (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) return c;
+    }
+    return n;
+  }
+
+  document.addEventListener("mouseover", (e) => over(e, under(e)), true);
+  function over(e, target) {
+    let t = tipOf(target);
     if (t === el && t) return;
     // still inside the element (its title is off it now, so the search finds none), unless an inner element has a
     // tooltip of its own
-    if (el && el.contains(e.target) && !(t && el.contains(t))) return;
+    if (el && el.contains(target) && !(t && el.contains(t))) return;
     // the element was drawn again (a chart redrawn every second): the new one with the same text keeps the tooltip up
     const st = t && svgTitle(t);
     if (t && el && !el.isConnected && (st ? st.textContent : t.getAttribute("title")) === text) {
@@ -113,17 +144,22 @@
       return;
     }
     leave();
-    t = tipOf(e.target);                                 // the titles are back now: an outer element may have one
+    t = tipOf(target);                                   // the titles are back now: an outer element may have one
     if (!t) return;
     el = t;
-    x = e.clientX; y = e.clientY;
+    x = mx = e.clientX; y = my = e.clientY;
     strip();
     take();
     if (!timer) timer = setTimeout(show, SHOW_MS);
-  }, true);
+  }
   document.addEventListener("mousemove", (e) => {
+    mx = e.clientX; my = e.clientY;
+    if (el && !el.isConnected && follow()) return;   // drawn again under the mouse: the new element keeps the tooltip
+    const u = under(e);
+    // onto / off a disabled key within its bed: no mouseover comes (the target stays the bed)
+    if (u !== e.target || (el && el.disabled)) { if (!el || !el.contains(u)) { over(e, u); return; } }
     if (!el) return;
-    if (!el.contains(e.target)) { leave(); return; }
+    if (!el.contains(u)) { leave(); return; }
     if (box.hidden) { x = e.clientX; y = e.clientY; }   // shown: it stays where it opened, as the browser's
   }, true);
   document.addEventListener("mouseleave", leave);

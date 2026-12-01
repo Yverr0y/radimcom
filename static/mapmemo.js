@@ -1,12 +1,64 @@
-// ===== Map memory: 10 stored map setups (vector maps, base map, A/D map, ADS-B range, station) =====
+// ===== Map memory: 10 stored map setups (vector maps, base map, A/D map, ADS-B range, station, weather, own layers,
+// the look of aircraft / radiosondes / ships) =====
 // The Maps bar under the COMPOSITE map (under Tracks and Tracker): one key per memory recalls it (grey = empty),
 // "Save actual" stores the setup shown now into a memory chosen in a small window (asks before overwriting).
 // Kept in this browser (like the map settings), the same in all its tabs and windows. Loaded before app.js;
 // app.js registers the bar (COM_BARS) and calls mapMemoBarHtml() / mapMemoClick().
 
 const MAP_MEMO_KEY = "mapMemos", MAP_MEMO_N = 10;
-// the keys of the map settings a memory holds (the rest, e.g. the tracks, stays as it is)
-const MAP_MEMO_OPT = /^(base|baseColor|baseUrl|dark|sea|stIcon|cSt|ad|adMax|adUnit|adFine|adOpa|adFineOpa|cAd|cAdFine|rng|[cofp]Rng\d+)$/;
+// the keys of the map settings a memory holds (the rest stays as it is: the tracks, Sources / Sharing, STCA, the list
+// beside the map); a memory stored before a key was added here leaves that setting as it is when recalled
+const MAP_MEMO_OPT = new RegExp("^(base|baseColor|baseUrl|dark|sea|stIcon|cSt|ad|adMax|adUnit|adFine|adOpa|adFineOpa|cAd|cAdFine|rng|[cofp]Rng\\d+" +
+  "|precip|span|opa|cld|cldOpa|lay" +   // the weather and the own layers
+  // the look of the aircraft, radiosondes (s_) and ships (w_): symbol, label, trails, vector, colours, no position /
+  // hide; a memory can be a whole design (ATC radar) (…Shr: the same for the objects from Sharing)
+  "|sym|symShr|([sw]_)?((icon|font|lbl|bg|trails|pred|noUnits|lblShow|lblNote|stale|cStale|drop|cIcon|cText|cTrail|cTrailDn|cPred)(Sel|Shr)?|lblTok|lblLine)" +
+  "|s_c(Up|Down|Land|Burst))$");   // the landing prediction of the radiosondes
+
+// a ready design: memory 4 "ATC radar" (as a radar display of air traffic control: dark plain background, range rings
+// in NM, small square targets with radar echoes behind and a 1 min speed vector, a label without background:
+// callsign ▲▼ / FL speed / type). Put once, only into an empty memory (4, else the first empty one).
+const MAP_MEMO_ATC = {
+  name: "ATC radar",
+  o: {
+    base: "solid", baseColor: "#17232b", dark: true, sea: false, rng: false,
+    ad: true, adMax: 150, adUnit: "nm", adOpa: 0.2, cAd: "#4a6676", adFine: false,
+    sym: "box", icon: 0.75, iconSel: 1, font: 1, fontSel: 1.2, bg: 0, bgSel: 0.3, noUnits: true, noUnitsSel: true,
+    lbl: ["name", "alt", "spd", "type"], lblSel: ["name", "alt", "spd", "type", "vs", "sq", "reg", "ad"],
+    lblTok: ["name", "|", "alt", "spd", "|", "type", "vs", "sq", "|", "reg", "|", "ad"],
+    trails: "e1", trailsSel: "e2", pred: 1, predSel: 2,   // history: radar echoes (one per antenna turn), as ATC has
+    // the targets cyan (not lost among the grey map and its waypoints), the label light, the selected one yellow
+    cIcon: "#5ce8ff", cText: "#d4e4ec", cTrail: "#3fc4e0", cTrailDn: "#3fc4e0", cPred: "#5ce8ff",
+    cIconSel: "#ffd84a", cTextSel: "#ffd84a", cTrailSel: "#c9a63a", cPredSel: "#ffd84a",
+    // the aircraft from adsb.fi (Sharing) look the same as our own
+    symShr: "box", iconShr: 0.75, fontShr: 1, bgShr: 0, noUnitsShr: true, lblShr: ["name", "alt", "spd", "type"],
+    trailsShr: "e1", predShr: 1, cIconShr: "#5ce8ff", cTextShr: "#d4e4ec", cTrailShr: "#3fc4e0", cTrailDnShr: "#3fc4e0",
+    cPredShr: "#5ce8ff",
+  },
+  // the vector maps: only the colours of these parts changed (the rest of the vector maps, names on, as they are):
+  // the waypoints and reporting points (symbol and name) in a light blue: seen, but not louder than the traffic
+  vmStyle: Object.fromEntries(["wpt.enroute", "wpt.terminal", "point.RP", "point.RP_OPT"].map((k) => [k, { fc: "#99c8ff", lc: "#99c8ff" }])),
+};
+// once per version of the design (MAP_MEMO_ATC_V): a memory still named "ATC radar" (ours) gets the new one
+const MAP_MEMO_ATC_V = "6";
+(function mapMemoSeedAtc() {
+  try {
+    const had = localStorage.getItem("mapMemoAtcSeed");
+    if (had && had.split(":")[1] === MAP_MEMO_ATC_V) return;
+    let v = JSON.parse(localStorage.getItem(MAP_MEMO_KEY) || "null");
+    v = Array.isArray(v) ? v : [];
+    const free = (i) => !(v[i] && typeof v[i] === "object" && v[i].o);
+    const ours = v.findIndex((m) => m && m.name === MAP_MEMO_ATC.name);
+    let i = ours >= 0 ? ours : had ? -1 : free(3) ? 3 : -1;   // already put once and deleted / renamed: not again
+    for (let j = 0; !had && i < 0 && j < MAP_MEMO_N; j++) if (free(j)) i = j;
+    if (i >= 0) {
+      while (v.length < MAP_MEMO_N) v.push(null);
+      v[i] = { ...JSON.parse(JSON.stringify(MAP_MEMO_ATC)), at: Date.now() };
+      localStorage.setItem(MAP_MEMO_KEY, JSON.stringify(v));
+    }
+    localStorage.setItem("mapMemoAtcSeed", `${i >= 0 ? i + 1 : "none"}:${MAP_MEMO_ATC_V}`);
+  } catch { /* no storage */ }
+})();
 
 /** The memories: an array of MAP_MEMO_N, each null (empty) or {name, at, o: {map settings}, vm: {vector maps}}. */
 function mapMemos() {
@@ -36,13 +88,18 @@ function mapMemoRecall(i) {
   const o = Object.fromEntries(Object.entries(m.o || {}).filter(([k]) => MAP_MEMO_OPT.test(k)));
   if (Object.keys(o).length) mapOptsSet(o);
   if (m.vm) vmSet({ ...Object.fromEntries(VM_VIEW_KEYS.filter((k) => k in m.vm).map((k) => [k, m.vm[k]])), on: m.vm.on !== false });
+  if (m.vmStyle && typeof m.vmStyle === "object") {   // a design (ATC radar): only some parts of the vector maps restyled
+    const style = { ...(vmOpt().style || {}) };
+    for (const [k, v] of Object.entries(m.vmStyle)) if (/^[\w.-]{1,80}$/.test(k) && v && typeof v === "object") style[k] = { ...(style[k] || {}), ...v };
+    vmSet({ style });
+  }
   if (typeof vmRefillAll === "function") vmRefillAll();   // an open settings window shows it
 }
 
 /** The keys of the Maps bar. */
 function mapMemoBarHtml() {
   return mapMemos().map((m, i) => `<button type="button" data-tb="mm" data-mm="${i}"${m ? "" : " disabled"} ` +
-    `title="${m ? `Recall ${escHtml(mapMemoName(m, i))} (stored ${new Date(m.at || 0).toLocaleString()})` : "Empty: Save actual stores the maps shown now"}">${escHtml(mapMemoName(m, i))}</button>`).join("") +
+    `title="${m ? `Recall ${escHtml(mapMemoName(m, i))} (stored ${new Date(m.at || 0).toLocaleString()}); right click: rename / delete` : "Empty: Save actual stores the maps shown now"}">${escHtml(mapMemoName(m, i))}</button>`).join("") +
     `<button type="button" data-tb="mminfo" class="mm-info${vmInfoOn() ? " on" : ""}" title="The info of a point or area of the vector maps under the mouse (on / off)">Map info ${vmInfoOn() ? "ON" : "OFF"}</button>` +
     `<button type="button" data-tb="mmedit" class="mm-edit${vmEditOn() ? " on" : ""}" title="The right click card of a point or area of the vector maps: own name, note, hide (on / off)">Map edit ${vmEditOn() ? "ON" : "OFF"}</button>` +
     `<button type="button" data-tb="mmsave" title="Store the maps shown now (vector maps, base map, A/D map, ADS-B range) into a memory">Save actual</button>` +
@@ -214,6 +271,54 @@ function mapMemoDialog(btn) {
   name.focus();
   name.select();
 }
+
+/** Right click on a used memory key: a small window to rename the memory or delete it (asked first; an emptied memory
+ *  gets its default name back). */
+function mapMemoDelete(btn, ev) {
+  const i = +btn.dataset.mm, m = mapMemos()[i];
+  if (!m) return;
+  const dlg = mapMemoWin(btn, `mem${i}`, `<div class="mm-dlg-h">Memory ${i + 1} <button type="button" class="mm-x" data-mmd="x" title="Close">✕</button></div>` +
+    `<label>Name <input type="text" data-mmd="name" maxlength="30" value="${escHtml(mapMemoName(m, i))}"></label>` +
+    `<div class="mm-dlg-ask" hidden></div>` +
+    `<div class="mm-dlg-act"><button type="button" data-mmd="ren">Rename</button><button type="button" data-mmd="del">Delete</button><button type="button" data-mmd="x">Cancel</button></div>`);
+  if (!dlg) return;
+  const box = dlg.parentElement, br = box.getBoundingClientRect(), k = br.width / (box.offsetWidth || br.width) || 1;   // k: a scaled page
+  const x = ((ev ? ev.clientX : btn.getBoundingClientRect().left) - br.left) / k;   // at the mouse, above the bars, inside the map
+  dlg.style.left = `${Math.max(4, Math.min(box.offsetWidth - dlg.offsetWidth - 4, x - 20))}px`;
+  const name = dlg.querySelector('[data-mmd="name"]'), ask = dlg.querySelector(".mm-dlg-ask"), act = dlg.querySelector(".mm-dlg-act");
+  const store = (f) => {
+    const list = mapMemos();
+    list[i] = f(list[i]);
+    try { localStorage.setItem(MAP_MEMO_KEY, JSON.stringify(list)); } catch { /* no storage */ }
+    dlg.remove();
+    mapMemoRedraw();
+  };
+  const rename = () => store((x) => (x ? { ...x, name: name.value.trim().slice(0, 30) || `MapMemo ${i + 1}` } : x));
+  name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); rename(); } });
+  dlg.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const a = e.target.closest("button[data-mmd]");
+    if (!a) return;
+    const k = a.dataset.mmd;
+    if (k === "x") dlg.remove();
+    else if (k === "ren") rename();
+    else if (k === "del") {   // asked first: it cannot be undone
+      ask.innerHTML = `Delete ${escHtml(mapMemoName(m, i))}? <button type="button" data-mmd="yes">Delete</button><button type="button" data-mmd="no">No</button>`;
+      ask.hidden = false;
+      act.hidden = true;
+    } else if (k === "yes") store(() => null);
+    else if (k === "no") { ask.hidden = true; act.hidden = false; }
+  });
+  name.focus();
+  name.select();
+}
+// capture: the bars stop the right click from reaching the map (and the page) in the bubble phase
+document.addEventListener("contextmenu", (e) => {
+  const b = e.target.closest && e.target.closest('.com-bars button[data-tb="mm"]');
+  if (!b) return;
+  e.preventDefault();
+  mapMemoDelete(b, e);
+}, true);
 
 // another tab or window stored a memory: its keys show it
 window.addEventListener("storage", (e) => {

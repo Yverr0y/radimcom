@@ -77,6 +77,14 @@ address belongs to an aircraft heard within the last minute (in DF11 or DF17).
   heard here without a position of its own – it answered only the radars (DF0 / 4 / 5 / 11 …) or no position message has
   come yet – is looked up again every 30 s and gets the position adsb.fi sees: **blue** in the list (position, distance,
   azimuth, call sign) and a blue aircraft on the MAP. A position decoded here always wins.
+- **FR24** (check box in the card; the receiver set up in SETTINGS › FR24 RECEIVER): the aircraft of the station's local
+  Flightradar24 receiver (or any dump1090 box, its BaseStation stream on TCP 30003) join those decoded here, marked **F**
+  after the ICAO address (cyan = only that receiver hears it). The MAP option **FR24 RECEIVER** draws them as a cyan layer
+  of their own. The SBS stream has no registration or type: they come from adsb.fi – one request for all aircraft within
+  250 NM of the station, at most once a minute and only while the receiver is connected and an aircraft is still
+  unknown; one by one (/hex) the few that request did not have. Only aircraft heard by the receiver get them, nothing
+  from adsb.fi is added. Measured: about 0.16 s of CPU per request (~0.3 % of a core at one a minute), the cache of up
+  to 2000 aircraft below ~1.5 MB.
 - **MESSAGES**: the last 300 decoded messages: UTC, signal, ICAO, DF, kind, the decoded data and the hex of the message
   (corrected bits included). A click on a row holds the list still (SCROLL PAUSED); the mouse wheel resumes it.
 - **LOG**: `data\logs\adsb_YYYY-MM-DD.txt` (UTC), one line per aircraft at most once a minute: ICAO, flight, squawk,

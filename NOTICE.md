@@ -55,6 +55,9 @@ does not contain the binaries; the release packages do, except where noted.
 | Natural Earth 1:50m admin 0 countries | the country of a SpyServer in SETTINGS › SDR SOURCES › DIRECTORY; outer borders simplified in `countries.json` by `installer/make_countries.py` | public domain | <https://www.naturalearthdata.com/> |
 | sgp4 | satellite positions (SATELLITES tab, PASSES); in the Python of the setup (`python\`), `install.bat` installs it from PyPI | MIT | <https://github.com/brandon-rhodes/python-sgp4> |
 | lameenc (with the LAME MP3 encoder) | MP3 recording; in the Python of the setup (`python\`), `install.bat` installs it from PyPI | LGPL v3 or later (LAME: LGPL) | <https://github.com/chrisstaite/lameenc> |
+| OpenFlights airline database (`openflights_airlines.dat`) | ATC speech to text: the radio telephony of the airlines → ICAO callsigns (`atc.py`) | Open Database License (ODbL) 1.0 | <https://openflights.org/data> |
+| faster-whisper 1.2.1 (with CTranslate2, PyAV, ONNX Runtime, tokenizers, huggingface_hub) | ATC speech to text; not in the package: downloaded from PyPI into `lib\whisper` by the setup's optional task or `install_atc.bat` | MIT (PyAV: BSD 3-Clause, FFmpeg in it: LGPL v2.1 or later; tokenizers, huggingface_hub, CTranslate2: Apache 2.0 / MIT) | <https://github.com/SYSTRAN/faster-whisper> |
+| Whisper model fine-tuned on ATC speech (`jacktol/whisper-medium.en-fine-tuned-for-ATC-faster-whisper`, from OpenAI Whisper medium.en) | ATC speech to text; not in the package: downloaded from Hugging Face into the user's cache | see its model card (Whisper: MIT) | <https://huggingface.co/jacktol/whisper-medium.en-fine-tuned-for-ATC-faster-whisper> |
 
 ### Not in the package: DSD-FME
 
@@ -85,7 +88,8 @@ that release, for at least three years after it was published. The source packag
 - The orbital elements for pass prediction (TLE, amateur group) come from CelesTrak (<https://celestrak.org/>), downloaded by the running program once a day into `data\sat_tle.txt`; they are not in the repository or the release packages.
 - The list of satellite transmitters (SATELLITES tab, TRACK) comes from SatNOGS DB (<https://db.satnogs.org/>, Libre Space Foundation; data under CC BY-SA 4.0), downloaded by the running program once a week into `data\sat_transmitters.json`; it is not in the repository or the release packages.
 - The PROPAGATION tab (PROP key) shows space weather from the NOAA Space Weather Prediction Center
-  (<https://www.swpc.noaa.gov>, public domain), downloaded by the running program into `data\spacewx`.
+  (<https://www.swpc.noaa.gov>, public domain), downloaded by the running program into `data\spacewx`, including the
+  OVATION aurora forecast and its map of the northern hemisphere, shown as NOAA draws it.
 - The same tab shows the newest values of the ionosondes near the station from GIRO, the Global Ionospheric Radio
   Observatory (Lowell DIDBase, <https://giro.uml.edu>, CC BY-NC-SA 4.0; B. W. Reinisch and I. A. Galkin, Global Ionospheric
   Radio Observatory (GIRO), Earth, Planets and Space 63, 377–381, 2011, doi:10.5047/eps.2011.03.001), as collected by KC2G
@@ -97,6 +101,10 @@ that release, for at least three years after it was published. The source packag
 - The magnetogram in the same tab shows the 1-minute values of the magnetometer of the Kiruna geophysical observatory of the
   Swedish Institute of Space Physics (IRF, <https://www2.irf.se/maggraphs/>), downloaded by the running program into
   `data\spacewx` for its own use only; they are not in the repository or the release packages.
+- The detail of an aircraft on the COMPOSITE map shows a small photo from Planespotters.net (<https://www.planespotters.net>),
+  asked for by the browser through its public photo API by the ICAO address or registration, shown as Planespotters.net asks:
+  linked to its page there with the photographer's name. The photos stay with Planespotters.net and their photographers;
+  only the answer (the link) is remembered in the browser for a week. None are in the repository or the release packages.
 - The DIRECTORY list in SETTINGS › SDR SOURCES shows the public SpyServers of the Airspy receiver directory
   (<https://airspy.com/directory/>), downloaded by the running program only while that list is used (at most every 5 minutes)
   and kept in memory only; the owners' e-mail addresses are not shown. Nothing of it is in the repository or the release packages.

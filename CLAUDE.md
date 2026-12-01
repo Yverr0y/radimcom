@@ -6,7 +6,7 @@ The full rules for people are in [CONTRIBUTING.md](CONTRIBUTING.md#git-workflow)
 
 ## Which branch
 
-- The active development branch is the current version branch (now `1.1rc4`), not `main`. `main` holds only
+- The active development branch is the current version branch (now `1.2rc1`), not `main`. `main` holds only
   releases. Check `git branch -r` for the newest `origin/<version>` branch if unsure, and ask if it is not clear.
 - In a fork, the original repository is the remote `upstream` (`https://github.com/om2amr/RADIMCOM.git`). Add it if it
   is missing.
@@ -14,12 +14,12 @@ The full rules for people are in [CONTRIBUTING.md](CONTRIBUTING.md#git-workflow)
 ## Contributor workflow (pull requests from a fork)
 
 1. Start every topic from a fresh branch off the latest version branch:
-   `git fetch upstream && git switch -c <topic> upstream/1.1rc4`
+   `git fetch upstream && git switch -c <topic> upstream/1.2rc1`
 2. One topic per branch and per pull request. Keep it short: days, not weeks.
 3. Before opening the PR, and again whenever the maintainer asks, rebase instead of merging:
-   `git fetch upstream && git rebase upstream/1.1rc4`, resolve any conflict in your branch, then
+   `git fetch upstream && git rebase upstream/1.2rc1`, resolve any conflict in your branch, then
    `git push --force-with-lease`. Never merge the version branch into the topic branch.
-4. Open the PR against the version branch (`1.1rc4`), not `main`.
+4. Open the PR against the version branch (`1.2rc1`), not `main`.
 5. After the PR is merged, delete the topic branch and start the next topic from step 1. Do not keep working on a
    merged branch.
 
@@ -52,4 +52,16 @@ To avoid the most common conflicts, a pull request must not edit these:
 ## Project conventions
 
 - Code, comments and documentation in English.
+- Every new feature is built with the least CPU and memory it can do with: the cheapest algorithm that is good enough,
+  work done once and shared (not per channel / per client), nothing running while the feature is off. Some features
+  cannot be cheap (e.g. Whisper speech to text); then make them switchable. Before building a feature, always state its
+  estimated CPU (% of one core) and memory impact, and after building it, measure it (SETTINGS profiler, CPU / MEM
+  indicator) and write the measured cost in its changelog / docs entry.
+- UI text must never overflow its box (panels, blocks, table cells, bars). Check widths, inherited `white-space`,
+  `table-layout` and ellipsis. When something does not fit, ask the maintainer what to leave out of the text; until then,
+  or when it has to stay, cut it with `…` and put the whole text in a tooltip (`title="…"`, shown by `static/tooltip.js`).
+- Build every tab (and every panel of a tab) in the STATION style: content in blocks as `.sdg-b` of SETTINGS › STATION
+  (a small uppercase title, compact values, the border lit / amber / red by state). Blocks are as big as their content,
+  neighbours aligned to the same width / height, laid out without empty gaps, sized in advance for the data that will
+  come (nothing jumps), no value shown twice in the tab, button rows that belong together on one line.
 - Never commit `data\`, `dist\`, `lib\`, `drivers\`, recordings, logs or anything from your own station.

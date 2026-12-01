@@ -89,6 +89,32 @@ class MeteorTest(unittest.TestCase):
         self.assertGreater(ping, 10 * 255 / meteor.WF_DB)       # over 10 dB
         self.assertLess(quiet, ping)
 
+    def test_decay_time(self):
+        """An underdense trail decaying exponentially (amplitude tau 0.3 s): tau measured from its decay after the
+        peak (meteor_phys.decay), within 20 %, and straight in dB."""
+        x = baseband(10, seed=3)
+        t = np.arange(len(x)) / FS
+        m = (t >= 5.0) & (t < 7.4)
+        f0 = meteor.GRAVES_HZ - DIAL + 30.0
+        x[m] += (0.6 * np.exp(-(t[m] - 5.0) / 0.3) * np.exp(2j * np.pi * f0 * (t[m] - 5.0))).astype(np.complex64)
+        ev, _ = run(x)
+        self.assertEqual(len(ev), 1, ev)
+        self.assertAlmostEqual(ev[0]["tau"], 0.3, delta=0.06)
+        self.assertGreater(ev[0]["tau_r2"], 0.9)
+
+    def test_strong_echo_not_cut_short(self):
+        """A 40 dB echo decaying (tau 0.4 s) must not lift its own floor: it lasts until it fades into the noise
+        (~1.7 s) and its tau is right (a floor learned under it ended it early, its decay looked faster)."""
+        x = baseband(12, seed=3)
+        t = np.arange(len(x)) / FS
+        m = (t >= 5.0) & (t < 8.5)
+        f0 = meteor.GRAVES_HZ - DIAL + 30.0
+        x[m] += (3.0 * np.exp(-(t[m] - 5.0) / 0.4) * np.exp(2j * np.pi * f0 * (t[m] - 5.0))).astype(np.complex64)
+        ev, _ = run(x)
+        self.assertEqual(len(ev), 1, ev)
+        self.assertGreater(ev[0]["dur"], 1.4)
+        self.assertAlmostEqual(ev[0]["tau"], 0.4, delta=0.06)
+
     def test_overdense_echo(self):
         ev, _ = run(baseband(12, [(5.0, 8.0, -60.0, 0.3, 0.0)]))
         self.assertEqual([e["kind"] for e in ev], ["over"])
@@ -103,7 +129,7 @@ class MeteorTest(unittest.TestCase):
         self.assertEqual(ev, [])
 
     def test_aircraft_drift(self):
-        ev, c = run(baseband(14, [(4.0, 10.0, -100.0, 0.3, 30.0)]))
+        ev, c = run(baseband(14, [(4.0, 10.0, -100.0, 0.3, 12.0)]))
         self.assertTrue(ev)
         self.assertTrue(all(e["kind"] == "plane" for e in ev), ev)
         self.assertEqual(c.summary(T0 + 14)["this_hour"], 0)
@@ -274,6 +300,62 @@ class MeteorTest(unittest.TestCase):
         self.assertEqual([e["kind"] for e in ev], ["sat"], ev)
         self.assertEqual(c.summary(T0 + 16)["this_hour"], 0)
 
+    def test_slow_weak_satellite_in_pieces(self):
+        """A weak satellite drifting -56 Hz/s (too weak for the wide spectrum) fading in and out: the first piece is a
+        SAT, the next pieces on its line are not meteors (it was OVER, OVER, UNDER)."""
+        def piece(a, b):
+            return (a, b, 250.0 - 56.0 * (a - 4.0), 0.12, -56.0)
+        x = baseband(18, [piece(4.0, 5.6), piece(8.0, 10.4), piece(10.9, 11.2)])
+        ev, c = self._blind_run(x)
+        self.assertEqual([e for e in ev if e["kind"] in ("under", "over")], [], ev)
+        sats = [e for e in ev if e["kind"] == "sat"]
+        self.assertEqual(len(sats), 1, ev)
+        self.assertAlmostEqual(sats[0]["drift"], -56, delta=12)
+        self.assertEqual(c.summary(T0 + 18)["this_hour"], 0)
+
+    def test_meteor_after_a_slow_satellite(self):
+        """A meteor 3 s after a slow satellite piece, but off its line: still a meteor."""
+        x = baseband(14, [(4.0, 5.6, 250.0, 0.12, -56.0), (8.5, 8.8, 150.0, 0.3, 0.0)])
+        ev, _ = self._blind_run(x)
+        self.assertEqual([e["kind"] for e in ev], ["sat", "under"], ev)
+
+    def test_short_meteor_on_a_satellite_line(self):
+        """A short ping 2.8 s after a slow satellite piece, right where its line is expected (~0 Hz), but not drifting
+        with it: a meteor (the Bayes factor of meteor_phys.py), not the satellite's next piece (it was SAT)."""
+        x = baseband(14, [(4.0, 5.6, 250.0, 0.12, -56.0), (8.4, 8.7, 0.0, 0.3, 0.0)])
+        ev, _ = self._blind_run(x)
+        self.assertEqual([e["kind"] for e in ev], ["sat", "under"], ev)
+
+    def test_head_echo_on_a_satellite_line_is_a_meteor(self):
+        """A short ping where a slow satellite's line goes on, even drifting with it (the third piece of
+        test_slow_weak_satellite_in_pieces: a SAT piece without the head echo), but with a head echo coming onto it
+        (+3 kHz -> -120 Hz in 0.15 s): only a meteoroid does that, a meteor."""
+        x = baseband(14, [(4.0, 5.6, 250.0, 0.12, -56.0), (8.0, 10.4, 250.0 - 56.0 * 4.0, 0.12, -56.0),
+                          (10.9, 11.2, -136.0, 0.3, -56.0)])
+        x = chirp(x, 10.75, 10.9, 3000.0, -120.0, 0.6)
+        thr = meteor.SAT_THR_DB
+        meteor.SAT_THR_DB = 60.0
+        try:
+            with tempfile.TemporaryDirectory() as dd:
+                c = meteor.MeteorCounter(path=os.path.join(dd, "m.json"))
+                c.set_head(True)
+                ev, _ = self._sat_run(x, counter=c)
+        finally:
+            meteor.SAT_THR_DB = thr
+        met = [e for e in ev if e["kind"] in ("under", "over")]
+        self.assertEqual(len(met), 1, ev)
+        self.assertAlmostEqual(met[0]["ts"] - T0, 10.9, delta=0.4)
+        self.assertIsNotNone(met[0]["head"], met)
+
+    def _blind_run(self, x):
+        """_sat_run with the tracker of the wide spectrum blind (the satellite too weak for its short frames)."""
+        thr = meteor.SAT_THR_DB
+        meteor.SAT_THR_DB = 60.0
+        try:
+            return self._sat_run(x)
+        finally:
+            meteor.SAT_THR_DB = thr
+
     def test_meteor_still_counted(self):
         """The wide spectrum sees a meteor too, but its track does not drift: it stays a meteor."""
         ev, c = self._sat_run(baseband(12, [(5.0, 7.0, -60.0, 0.3, 0.0), (9.0, 9.3, 80.0, 0.3, 0.0)]))
@@ -362,7 +444,7 @@ class MeteorTest(unittest.TestCase):
             with tempfile.TemporaryDirectory() as dd:
                 c = meteor.MeteorCounter(path=os.path.join(dd, "m.json"))
                 c.station = lambda: (48.7, 17.9)
-                ev, c = run(baseband(14, [(4.0, 10.0, -100.0, 0.3, 30.0)]), c)
+                ev, c = run(baseband(14, [(4.0, 10.0, -100.0, 0.3, 12.0)]), c)
                 for th in threading.enumerate():
                     if th.name in ("meteor-air", "meteor-sat"):
                         th.join(10)
@@ -609,8 +691,9 @@ class MeteorTest(unittest.TestCase):
         self.assertEqual([e["kind"] for e in ev], ["under", "over"], ev)
 
     def test_meteor_after_an_aircraft(self):
-        """A meteor 5 s after an aircraft near its Doppler is a meteor (it starts at once)."""
-        ev, _ = run(baseband(16, [(2.0, 8.0, -20.0, 0.3, 8.0), (12.0, 12.3, 10.0, 0.3, 0.0)]))
+        """A meteor 4 s after an aircraft near its Doppler is a meteor (it starts at once). The aircraft starts after
+        the floor is learned (one heard while it is learned leaves its bins high: its first points are a bin off)."""
+        ev, _ = run(baseband(19, [(4.5, 10.5, -20.0, 0.3, 8.0), (14.5, 14.8, 10.0, 0.3, 0.0)]))
         self.assertEqual([e["kind"] for e in ev], ["plane", "under"], ev)
 
     def test_long_overdense_with_a_jump_is_a_meteor(self):

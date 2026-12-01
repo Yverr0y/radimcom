@@ -73,6 +73,7 @@
         <div class="ad-dab-dls" id="adDabDls"><span id="adDabDlsText"></span></div>
       </div>
       <div class="ad-dsd" id="adDsd" hidden title="DSD: the calls on air now, one line per time slot"></div>
+      <div class="ad-atc" id="adAtc" hidden title="ATC: the last transmission as text (local speech to text), callsigns coloured"></div>
       <div class="rds off" id="rds">
       <!-- simplified RDS logo (two interlaced rings and R·D·S); shown only while the station sends RDS -->
       <svg class="rds-logo" viewBox="0 0 100 100" aria-hidden="true">
@@ -105,7 +106,7 @@
 
     </div>
     <!-- VFO keys under the glass, each one under its own VFO window (filled by app.js); a click on a VFO window selects it too -->
-    <div class="r-sel"><div class="vfo-keys" id="vfoKeys"></div></div>
+    <div class="r-sel"><div class="vfo-banks" id="vfoBanks" hidden><button class="key vfo-bank" data-bank="0">BANK A–D</button><button class="key vfo-bank" data-bank="1">BANK E–H</button></div><div class="vfo-keys" id="vfoKeys"></div></div>
   </div>
 
   <!-- master section at the right: logo, type and version, MONITOR faders with the level meter, mute, RECORD -->
@@ -179,7 +180,7 @@
         </a>
         <span class="r-tag">SDR COMMUNICATIONS RECEIVER</span>
         <!-- version under the logo (installer and update_check read it from .r-ver); a newer one blinks beside it, DONATE under it -->
-        <span class="r-vers"><span class="r-ver">Ver. 1.1</span><a class="r-upd" id="updLink" href="https://github.com/om2amr/RADIMCOM/releases" target="_blank" rel="noopener noreferrer" hidden></a></span>
+        <span class="r-vers"><span class="r-ver">Ver. 1.2</span><a class="r-upd" id="updLink" href="https://github.com/om2amr/RADIMCOM/releases" target="_blank" rel="noopener noreferrer" hidden></a></span>
         <button class="r-don" id="donBtn" type="button" title="Support RADIMCOM – buy us a coffee">☕ DONATE</button>
         </div>
         <!-- only in RADIMCOM.exe (app window): FULL SCREEN key in the POWER line, over the faders (amber LED while on) -->
@@ -209,6 +210,8 @@
         <button id="recSqBtn" class="rec"><span class="rec-dot"></span><span id="recSqTime">REC SQ</span></button>
         <!-- the whole IQ of the dongle to WAV (SDR# style) in the iq subfolder of the day folder (YYYY/MM/DD) of the recordings; dark blue LED -->
         <button id="recIqBtn" class="rec iq"><span class="rec-dot"></span><span id="recIqTime">REC IQ</span></button>
+        <!-- PLAY: the RECORDINGS tab on / off (the RECS key of AUDIO before), IQ FILE… / ▶ at an IQ recording play it through the VFO (iqplay.py) -->
+        <button id="iqPlayBtn" class="rec iq" title="PLAY: the RECORDINGS tab on / off – all recordings (REC, REC SQ, SCAN, DAB, GRAVES, IQ) in the day folders YYYY/MM/DD: play them, ▶ at an IQ recording or IQ FILE… plays it through this VFO as a virtual dongle; the LED is lit while the tab is open">PLAY</button>
         <!-- PRE-REC: the last minute of IQ kept in RAM; Alt+click on the waterfall replays that moment (retro.py) -->
         <button id="retroBtn" class="rec iq retro"><span class="rec-dot"></span><span id="retroTime">PRE-REC</span></button>
       </div>
@@ -227,6 +230,7 @@
     <div class="kgroup" data-g="STEP"><span class="klabel">STEP</span><div class="keys" id="steps"></div></div>
     <div class="kgroup" data-g="TUNE"><span class="klabel">TUNE</span><div class="keys">
       <button id="atuKey" class="key" title="ATU: autotune in USB / LSB / AM / CW. A click on a signal in the spectrum or waterfall listens for a moment and moves the tuning: SSB puts the signal edge on the red line (USB lower, LSB upper edge, ~2 s), AM onto the carrier (&lt;1 s), CW zero beat onto the keyed carrier (~1 s)">ATU</button>
+      <button id="mwKey" class="key" title="MW – MULTIWATCH in FM (narrow), AM, LSB, USB, CW: Ctrl+click in the spectrum or waterfall adds another demodulator on that frequency (up to 32), Ctrl+click near one removes it, Alt+click on it in the spectrum mutes it, drag it in the spectrum to move it. They take the mode and bandwidth of this VFO, each its own squelch, the audio spread from left to right by frequency; decoders stay on the first one. Click = all on/off; the list with MUTE / SOLO in SETTINGS › VFO › AUDIO">MW</button>
     </div></div>
     <div class="kgroup" data-g="AUDIO"><span class="klabel">AUDIO</span><div class="keys">
       <button id="stereoKey" class="key" title="S/M: WFM stereo / mono (mono = less noise on weak stations)">S/M</button>
@@ -240,17 +244,21 @@
       <button id="asqKey" class="key" title="ASQ: auto squelch in AM/FM/WFM – the level follows the noise floor (margin in SETTINGS › VFO › AUDIO). Also on by itself with AGC+ and the squelch set">ASQ</button>
       <button id="tsqcKey" class="key" title="TSQ-C: CTCSS tone squelch (FM)">TSQ-C</button>
       <button id="tsqdKey" class="key" title="TSQ-D: DCS code squelch (FM)">TSQ-D</button>
-      <button id="recsKey" class="key" aria-controls="recsPane" title="RECS: the RECORDINGS tab – all recordings (REC, REC SQ, SCAN, DAB, IQ) in day folders YYYY/MM/DD of the recordings folder: browse, sort, delete, play a day as a playlist">RECS</button>
       <button id="nbKey" class="key" title="NB – Noise Blanker (all modes except WFM / DAB): pulses (ignition, electric fences, switching supplies, radar) blanked in the wideband samples before the channel filter, where they are still a few µs long. Level and width in SETTINGS › VFO › AUDIO">NB</button>
       <button id="dnrKey" class="key" title="DNR – Digital Noise Reduction in AM/LSB/USB/CW: takes the noise out all the time, also under speech. Click = on/off, mouse wheel = level 1–10; the algorithm in SETTINGS › VFO › AUDIO">DNR</button>
       <button id="humKey" class="key" title="HUM – mains hum filter in AM/LSB/USB: narrow notches at 50 Hz (or 60 Hz) and all its multiples, following the exact mains frequency of the transmitter. Base and width in SETTINGS › VFO › AUDIO">HUM</button>
-      <button id="tnfKey" class="key" title="TNF – tracking notch filters (all modes except WFM): Shift+click in the spectrum or waterfall puts a notch on that frequency, Shift+click near a notch removes it. The notches stay on their frequencies while you tune. Click = all on/off; width and CLEAR in SETTINGS › VFO › AUDIO">TNF</button>
+      <button id="tnfKey" class="key" title="TNF – tracking notch filters (AM, SSB and CW): Shift+click in the spectrum or waterfall puts a notch on that frequency, Shift+click near a notch removes it. The notches stay on their frequencies while you tune. Click = all on/off; width and CLEAR in SETTINGS › VFO › AUDIO">TNF</button>
       <button id="apfKey" class="key" title="APF – audio peak filter in CW: a narrow resonance on the CW pitch lifts a weak signal out of the noise. Width 50 / 100 / 200 Hz in SETTINGS › VFO › AUDIO (mouse wheel on the key changes it)">APF</button>
       <button id="binKey" class="key" title="BIN – binaural audio in CW / SSB / AM: the right ear gets the signal 90° shifted, so the signal sits in the middle of the head and the noise spreads around (headphones)">BIN</button>
     </div></div>
     <div class="kgroup" data-g="DECODE"><span class="klabel">DECODE</span><div class="keys">
       <button id="decKey" class="key" aria-controls="decPane" title="DEC: decoders on/off – shows or hides the DECODERS tab, one page for each decoder (CW, FT8, PACKET, POCSAG, RTTY, SSTV, WEFAX | ACARS, ADS-B, HFDL, VDL2 | AIS | SONDE | ISM); DAB and DSD are modes with their own tabs">DEC</button>
       <button id="comKey" class="key" aria-controls="comPane" title="COM: the COMPOSITE tab – one map with everything that has a position from the decoders running on all VFOs (ADS-B, ACARS / VDL2, HFDL, AIS, SONDE); pick the sources to show. The same aircraft heard by more VFOs or decoders is joined into one">COM</button>
+      <button id="atcKey" class="key atc-off" aria-disabled="true" title="ATC – an AI tool for the airband voice: speech recognition (a local Whisper model fine-tuned on ATC radio, it runs on this computer, nothing goes to the internet) turns each transmission into text, finds the callsign in it (ryanair nine zulu zulu → RYR9ZZ) and selects that aircraft on the COMPOSITE map, also when only a part of the callsign was understood.
+
+Works only in AM on the airband (118–137 MHz); elsewhere the key is grey and does nothing. Set the squelch: one transmission = from the squelch opening to its closing.
+
+Key lit = on · fast blinking = a transmission is being transcribed · slow blinking = the model is loading (the first start after a while) · red = error (the text here)">ATC</button>
     </div></div>
     <div class="kgroup" data-g="TRACKING"><span class="klabel">TRACKING</span><div class="keys">
       <button id="satKey" class="key sat-key" aria-label="Satellite tracking" aria-controls="amsatPane" title="Satellite tracking: the SATELLITES tab (passes, map, Doppler, rotor)"><svg class="sat-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 7C3.2 12.6 8.4 18.8 15 17.4Z"/><path d="M9.8 12.2L13.4 8.6"/><circle cx="14.6" cy="7.4" r="1.6"/><path d="M16.6 3.1A5 5 0 0 1 19 5.5"/><path d="M17.2.6A8 8 0 0 1 21.5 4.9"/><path d="M7.6 15.4L5.8 20.6M11 17.2L12.4 20.6M3.2 21.2H15"/></svg></button>
@@ -276,11 +284,25 @@
 <section class="radio radio-body" id="radioBody">
   <!-- hidden lower part (VIEW) with the active VFO on DAB: the station card (#dabHero) moves here, a small display sunk into the panel -->
   <div class="dab-mini" id="dabMini"></div>
+  <!-- IQ PLAYER (iqplay.py, static/iqplay.js): shown while the active VFO plays an IQ file instead of its dongle;
+       thanks to Dano OM1ATS for the idea -->
+  <div class="iqp-bar" id="iqpBar" hidden>
+    <span class="iqp-tag" title="IQ PLAYER: the VFO plays an IQ file instead of its dongle (waterfall, demodulation, decoders)&#10;Thanks to Dano OM1ATS for the idea">IQ PLAYER</span>
+    <button id="iqpPlay" class="key small accent" title="Play / pause the file (PLAY at the end starts again from the beginning)">PAUSE</button>
+    <span class="iqp-time" id="iqpTime">0:00</span>
+    <input id="iqpSeek" class="iqp-seek" type="range" min="0" max="1" step="1" value="0" title="Position in the file: drag to jump">
+    <span class="iqp-time" id="iqpLen">0:00</span>
+    <label class="key small toggle" title="At the end of the file start again from the beginning"><input id="iqpLoop" type="checkbox">LOOP</label>
+    <span class="iqp-name" id="iqpName"></span>
+    <span class="iqp-info" id="iqpInfo"></span>
+    <button id="iqpBack" class="key small iqp-back" title="Stop the file and go back to the dongle of this VFO, with its frequency and settings as before">BACK TO VFO</button>
+  </div>
   <!-- tabs of the bottom part: spectrum with waterfall, decoders, or lists of satellites -->
   <div class="body-tabs" id="bodyTabs">
     <button data-tab="scope" class="on">SPECTRUM</button>
     <button data-tab="dab" id="dabTab" hidden>DAB</button>
     <button data-tab="dsd" id="dsdTab" hidden>DSD <span id="dsdTabDot" class="dec-new" hidden>●</span></button>
+    <button data-tab="drm" id="drmTab" hidden>DRM</button>
     <button data-tab="dec" id="decTab">DECODERS <span id="decCount" class="dec-count"></span><span id="decNew" class="dec-new" hidden>●</span></button>
     <button data-tab="sat" id="amsatTab">SATELLITES</button>
     <button data-tab="rot" id="rotTab" hidden>ROTOR CONTROL</button>
@@ -308,6 +330,8 @@
           <div class="wf-cfg-title">SPECTRUM SETTINGS</div>
           <div class="wf-cfg-lbl">Colours (background / curve)</div>
           <div class="wf-schemes spec-schemes" id="specSchemes"></div>
+          <label class="wf-cfg-row" title="BANDPLAN: the bands of the band plan as coloured strips with their names on the frequency axis, their description in the tooltip there"><span><input type="checkbox" id="specBandplan" checked> SHOW BANDPLAN INFO</span></label>
+          <label class="wf-cfg-row" title="MEMORIES: the ▲ marks and name tags of the memories at the top edge of the spectrum (each memory can also hide its own tag in MEMORIES)"><span><input type="checkbox" id="specMems" checked> SHOW MEMORIES</span></label>
         </div>
       </div>
       <!-- zero level of the spectrum (bottom edge) in dB against the noise floor, the same bar as the waterfall speed -->
@@ -330,7 +354,9 @@
           <input id="wfRange" data-def="35" type="range" min="20" max="80" step="1" value="35">
           <div class="wf-cfg-row"><span>Colour offset</span><span id="wfShiftText" class="value"></span></div>
           <input id="wfShift" data-def="0" type="range" min="-20" max="20" step="1" value="0">
-          <div class="def-row"><button class="key small def-btn" data-def-for="wfRange wfShift" title="Colour range 35 dB, offset 0 (default)">DEFAULT</button></div>
+          <div class="wf-cfg-row" title="Contrast: above 0 the weak part of the range (the noise) gets darker and the signals stand out, below 0 the weak signals get brighter (a gamma curve over the colours)"><span>Contrast</span><span id="wfContrastText" class="value"></span></div>
+          <input id="wfContrast" data-def="0" type="range" min="-10" max="10" step="1" value="0">
+          <div class="def-row"><button class="key small def-btn" data-def-for="wfRange wfShift wfContrast" title="Colour range 35 dB, offset 0, contrast 0 (default)">DEFAULT</button></div>
           <label class="wf-cfg-row wf-comp" title="WF GAIN COMP: the RF gain of the tuner taken off the waterfall and the spectrum, so their colours do not change when AGC+ or you change the gain; also in the history (each row keeps the correction of its time). At the highest gain of the tuner nothing is taken off; under it the band is shown as it would be there. The real step is measured on the noise floor of the band (the tuner table is off by 1–2 dB). Not with the tuner AGC (auto). The S-meter and squelch stay in dBFS"><span><input type="checkbox" id="wfComp" checked> GAIN COMP</span><span id="wfCompText" class="value"></span></label>
         </div>
       </div>
@@ -369,7 +395,16 @@
               <div class="dab-meta" id="dabNowMeta"></div>
               <div class="dab-dls-box" id="dabDlsBox" hidden>
                 <span class="dab-cap">NOW ON AIR</span>
-                <div class="dab-dls" id="dabDls"></div>
+                <div class="dab-dls-row">
+                  <div class="dab-dls" id="dabDls"></div>
+                  <button class="dab-find" id="dabFind" title="Search the song on Spotify / Apple Music">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+                  </button>
+                </div>
+                <div class="dab-find-menu" id="dabFindMenu" hidden>
+                  <a id="dabFindSpotify" target="_blank" rel="noopener">Spotify</a>
+                  <a id="dabFindApple" target="_blank" rel="noopener">Apple Music</a>
+                </div>
               </div>
             </div>
           </div>
@@ -432,6 +467,27 @@
       </div>
     </section>
     </div>
+    <!-- DRM tab (DRM mode: Dream, drm.py; its script is static/drm.js): the receiver state in blocks, the stations heard -->
+    <div class="dec-pane mode-pane" id="drmPane" hidden>
+    <section class="card ft8 dsd drm" id="drmCard">
+      <div class="ft8-head">
+        <b>DRM</b>
+        <span class="txt-info" id="drmInfo"></span>
+        <label class="wf-opt log-opt" title="Write to the daily log data\logs\drm\YYYY\MM\DD\drm_YYYY-MM-DD.txt (UTC, shared by all VFOs): each station when first decoded, then its text messages"><input type="checkbox" data-log="drm">LOG</label>
+        <button id="drmClear" class="key small" title="Clear the list">CLR</button>
+      </div>
+      <div class="dsd-error" id="drmError" hidden></div>
+      <div class="drm-grid" id="drmGrid"></div>
+      <div class="ft8-table">
+        <table>
+          <colgroup><col class="c-utc"><col class="c-freq"><col class="c-drm-st"><col class="c-drm-snr"><col class="c-drm-mode"><col class="c-drm-aud"><col></colgroup>
+          <thead><tr><th>UTC</th><th title="Frequency in MHz (a click tunes there)">Freq</th><th>Station</th><th title="SNR when the station was first decoded">SNR</th><th title="Robustness mode and bandwidth">Mode</th><th title="Audio codec and bit rate">Audio</th><th title="Text message of the station">Text</th></tr></thead>
+          <tbody id="drmRows"></tbody>
+        </table>
+        <div id="drmEmpty" class="ft8-empty">No station yet. Tune to the centre of a DRM channel (the nominal frequency of the station); decoded stations and their text messages are listed here.</div>
+      </div>
+    </section>
+    </div>
     <!-- DECODERS tab (DECODE key): a page for each decoder; the cards cover the spectrum and waterfall (those keep running) -->
     <div class="dec-pane" id="decPane" hidden>
       <!-- a page for each decoder; its ON key is in the top left corner of the card -->
@@ -444,8 +500,8 @@
     <section class="card ft8 txtdec cwdec" id="cwCard" data-dec="cw" hidden>
       <div class="ft8-head">
         <label class="key small toggle" data-dec-on="cw" title="CW decoder on/off"><input id="cwOn" type="checkbox">ON</label>
-        <label class="wf-opt" id="cwSpanWrap" title="Where to search for stations: in the filter passband, or ±3.4 kHz around the tuned frequency whatever the filter">SPAN
-          <select id="cwSpan"><option value="filter">Filter</option><option value="wide">Wide ±3.4 kHz</option></select>
+        <label class="wf-opt" id="cwSpanWrap" title="Where to search for stations: in the filter passband, ±3.4 kHz around the tuned frequency whatever the filter, or the whole spectrum shown on the waterfall (its zoom; up to 64 stations, the strongest first)">SPAN
+          <select id="cwSpan"><option value="filter">Filter</option><option value="wide">Wide ±3.4 kHz</option><option value="visible">Visible</option></select>
         </label>
         <span class="txt-info" id="cwInfo"></span>
         <button id="cwAuto" class="key small" hidden title="The strongest station is the followed one again (automatic): its text goes to the log and the audio spectrum bubble">AUTO</button>
@@ -455,8 +511,8 @@
       </div>
       <div class="cw-list" id="cwList">
         <table class="cw-st">
-          <colgroup><col class="c-f"><col class="c-call"><col class="c-n"><col class="c-n"><col></colgroup>
-          <thead><tr><th>kHz</th><th>CALL</th><th>WPM</th><th>SNR</th><th>TEXT</th></tr></thead>
+          <colgroup><col class="c-f"><col class="c-call"><col class="c-cty"><col class="c-n"><col class="c-n"><col></colgroup>
+          <thead><tr><th>kHz</th><th>CALL</th><th title="Country from the callsign prefix">CTY</th><th>WPM</th><th>SNR</th><th>TEXT</th></tr></thead>
           <tbody id="cwStBody"></tbody>
         </table>
         <div id="cwEmpty" class="cw-empty cw-list-empty">waiting for CW stations…</div>
@@ -625,9 +681,9 @@
       <div class="ft8-split">
       <div class="ft8-table">
         <table class="ft8-tbl">
-          <colgroup><col class="c-utc"><col class="c-snr"><col class="c-dt"><col class="c-hz"><col class="c-f"><col></colgroup>
+          <colgroup><col class="c-utc"><col class="c-snr"><col class="c-dt"><col class="c-hz"><col class="c-f"><col><col class="c-cty"><col class="c-cty"></colgroup>
           <thead><tr><th>UTC</th><th title="Signal-to-noise ratio in 2.5 kHz">SNR dB</th><th class="num" title="Time offset from the PC clock">DT s</th>
-            <th title="Audio offset in the 0–3 kHz passband">Audio Hz</th><th class="num">kHz</th><th>Message</th></tr></thead>
+            <th title="Audio offset in the 0–3 kHz passband">Audio Hz</th><th class="num">kHz</th><th>Message</th><th class="cty" title="Country of the sending station, from its callsign prefix">From</th><th class="cty" title="Country of the called station, from its callsign prefix">To</th></tr></thead>
           <tbody id="ft8Rows"></tbody>
         </table>
         <div id="ft8Empty" class="ft8-empty">No messages yet.</div>
@@ -736,12 +792,41 @@
       </div>
     </section>
 
+    <!-- NAVTEX (navtex.py: SITOR-B maritime safety information); its script is static/navtex.js -->
+    <section class="card ft8 navtex" id="navtexCard" data-dec="navtex" hidden>
+      <div class="ft8-head">
+        <label class="key small toggle" data-dec-on="navtex" title="NAVTEX decoder on/off"><input id="navtexOn" type="checkbox">ON</label>
+        <div class="bands" id="navtexFreqs"></div>
+        <input id="navtexFilter" class="pkt-filter" type="search" placeholder="filter" title="Show only messages containing this text, station or subject (e.g. MA, B, ISTANBUL)">
+        <span id="navtexInfo" class="muted"></span>
+        <label class="wf-opt log-opt" title="Write every message to the daily log data\logs\navtex\YYYY\MM\DD\navtex_YYYY-MM-DD.txt (UTC, shared by all VFOs)"><input type="checkbox" data-log="navtex">LOG</label>
+        <button id="navtexClear" class="key small" title="Clear the messages and the live text">CLR</button>
+      </div>
+      <p class="note">SITOR-B (FSK 100 Bd, 170 Hz shift) from the baseband, independent of the mode and its filter: the tone pair is found
+        within ±3 kHz of the tuned frequency. A key tunes USB 1.7 kHz below the frequency, so it is heard as 1615 / 1785 Hz. Every
+        character is sent twice; one lost in both copies is shown as <b>~</b>. Messages run from <b>ZCZC</b> to <b>NNNN</b>: the
+        station letter, the subject (A navigational warning, B weather warning, D search and rescue, E forecast …) and the number.
+        518 kHz needs a good antenna for the medium wave; 4209.5 kHz is heard from far away in the evening.</p>
+      <div class="ft8-table">
+        <table class="ft8-tbl navtex-tbl">
+          <colgroup><col class="c-utc"><col class="c-f"><col class="c-id"><col class="c-subj"><col></colgroup>
+          <thead><tr><th>UTC</th><th class="num">kHz</th><th title="Station letter, subject letter and number (ZCZC B1B2B3B4)">ID</th><th>Subject</th>
+            <th>Message <span class="muted">(click a row for the whole text)</span></th></tr></thead>
+          <tbody id="navtexRows"></tbody>
+        </table>
+        <div id="navtexEmpty" class="ft8-empty">No messages yet.</div>
+      </div>
+      <div class="navtex-live-head muted">LIVE TEXT</div>
+      <pre class="navtex-live" id="navtexLive"></pre>
+    </section>
+
     <!-- GRAVES (meteor.py: echoes of the GRAVES radar carrier, hourly / daily counts); blocks in the look of STATION -->
     <section class="card ft8 meteor" id="meteorCard" data-dec="meteor" hidden>
       <div class="ft8-head">
         <label class="key small toggle" data-dec-on="meteor" title="Meteor counter on/off"><input id="meteorOn" type="checkbox">ON</label>
         <span id="meteorInfo" class="muted"></span>
         <label class="wf-opt log-opt" title="Write every echo to the daily log data\logs\meteor\YYYY\MM\DD\meteor_YYYY-MM-DD.txt (UTC, shared by all VFOs)"><input type="checkbox" data-log="meteor">LOG</label>
+        <button type="button" class="set-i mt-ibtn mt-qbtn" id="mtHowBtn" aria-label="How echoes are classified" title="How echoes are classified (meteor, aircraft, satellite, SAT·TLE, SAT·LINES, FAST)">?</button>
         <button type="button" class="set-i mt-ibtn" id="mtInfoBtn" aria-label="How it works" title="How it works">i</button>
       </div>
       <div class="sdg mt-panel">
@@ -760,7 +845,7 @@
             <li>The Doppler of a trail echo hardly moves: the reflection comes from one fixed point of the trail, which only
               the wind drifts (tens of Hz). A click on an echo shows it at full resolution. <b>HEAD ECHO</b> adds a ±5 kHz
               spectrum with short frames: the head echo, the reflection from the meteoroid itself, is a fast sloping streak
-              (kHz in a fraction of a second) ending where the trail echo starts. It is rare and weak; <b>HEAD ECHO</b> in the table
+              (kHz in a fraction of a second) ending where the trail echo starts. It is rare and weak; the tag <b>HEAD</b> in the table
               marks one found. A slow head echo (tens to hundreds of Hz, braking onto the trail in a curve) is found in the
               fine cells of the detail without the key.</li>
             <li><b>SAT</b>: GRAVES is a radar for satellites, and they reflect it too: a long streak (seconds to tens of
@@ -821,14 +906,65 @@
               <button id="mtReset" class="key small" title="Delete the hourly and daily statistics of this VFO">RESET STATS</button></div>
             <div class="chips">
               <label class="key small toggle" id="mtAfcK" title="AFC: where the GRAVES carrier really is, found from the meteors"><input id="mtAfc" type="checkbox"><span id="mtAfcT">AFC</span></label>
-              <label class="key small toggle" id="mtHeadK" title="HEAD ECHO: a second spectrum ±5 kHz with short frames (~15 ms) for the head echo, the reflection from the meteoroid itself: a fast sloping streak just before the trail echo. Shown in the detail of each echo; H in the table = one found"><input id="mtHead" type="checkbox">HEAD ECHO</label>
+              <label class="key small toggle" id="mtHeadK" title="HEAD ECHO: a second spectrum ±5 kHz with short frames (~15 ms) for the head echo, the reflection from the meteoroid itself: a fast sloping streak just before the trail echo. Shown in the detail of each echo; the tag HEAD in the table = one found"><input id="mtHead" type="checkbox">HEAD ECHO</label>
               <label class="key small toggle" id="mtAirK" title="ADS-B: aircraft echoes looked up on adsb.fi"><input id="mtAir" type="checkbox">ADS-B</label></div>
             <div class="chips">
               <label class="key small toggle" id="mtFastK" title="FAST: short underdense pings (a few tens of ms) in the time signal, which the meteor detector (~0.25 s frames) dilutes: the carrier ±150 Hz in 32 ms spectra every 8 ms, a ping = a bin 11 dB over its floor for at least 3 of them and over a reference band (impulse noise). Counted as UNDER, FAST BURST in the table"><input id="mtFast" type="checkbox"><span id="mtFastT">FAST</span></label>
               <label class="key small toggle" id="mtTleK" title="SAT·TLE: weak satellites along the Doppler their orbital elements predict (every 15 s, the last 40 s of the ±8 kHz spectrum, only satellites GRAVES lights over the station). Finds streaks too weak for the tracker, with the satellite already known. Needs the station location"><input id="mtTle" type="checkbox">SAT·TLE</label>
               <label class="key small toggle" id="mtLinesK" title="SAT·LINES: weak straight streaks (80–600 Hz/s) in the ±8 kHz spectrum, a Hough transform over 6 s windows joined to tracks; a track is then identified from the orbital elements like the tracker's"><input id="mtLines" type="checkbox">SAT·LINES</label></div>
             <small>an echo = the strongest bin THR dB over its floor; FAST, SAT·TLE and SAT·LINES add the weak ones</small></div>
+          <!-- GRAVES REC (meteor_rec.py): the echoes into the recordings folder (RECORDINGS tab) -->
+          <div class="sdg-b k-log" id="mtRecB"><b>RECORDINGS</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><circle cx="8" cy="8" r="2.4"/></svg></i>
+            <span class="v" id="mtRecV">off</span>
+            <div class="chips">
+              <label class="key small toggle mt-reck" title="REC: every echo of the kinds chosen goes into the recordings folder as MP3 (its sound as on 143.049 MHz USB), in the day folder of its start; the RECORDINGS tab shows them as GRAVES"><input class="mt-rec" type="checkbox">REC</label>
+              <label class="key small toggle" title="Meteors (underdense and overdense)"><input class="mt-reck-kind" data-kind="met" type="checkbox">METEORS</label>
+              <label class="key small toggle" title="Satellites (their sound follows the Doppler track)"><input class="mt-reck-kind" data-kind="sat" type="checkbox">SAT</label>
+              <label class="key small toggle" title="Aircraft"><input class="mt-reck-kind" data-kind="plane" type="checkbox">PLANE</label></div>
+            <div class="chips">
+              <label class="key small toggle" title="IQ ECHO: also the IQ around the carrier (±8 kHz, ~16 kS/s) from 1 s before to 1 s after the echo, as an IQ WAV in the iq folder (IQ PLAYER, SDR#)"><input id="mtRecIq" type="checkbox">IQ ECHO</label>
+              <label class="key small toggle" title="IQ BAND: also the raw IQ of the whole dongle band at that time (from PRE-REC, which it switches on with at least 30 s; at most 8 s an echo, ~5 MB/s at 2.4 MS/s)"><input id="mtRecBand" type="checkbox">IQ BAND</label></div>
+            <small id="mtRecSub">RECORDINGS tab › the day folder, source GRAVES; SAVE in the detail of an echo saves that one</small></div>
         </div></div>
+        <!-- ? (mtHowBtn): how an echo is classified, the rules of meteor.py / meteor_sat.py / meteor_weak.py -->
+        <div class="mt-page mt-howp" data-mt-page="how" hidden>
+          <div class="sdg-b k-cmt"><b>ECHO OF THE METEOR DETECTOR · ±500 Hz · the first rule that fits decides</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><path d="M2 12h2l1.5-7 2 9 1.5-5 1 3H14"/></svg></i>
+            <table class="mt-cls">
+              <thead><tr><th>#</th><th>Kind</th><th>Based on</th></tr></thead>
+              <tbody>
+                <tr><td>1</td><td><span class="mt-k mt-head">HEAD</span> <span class="mt-k mt-under">UNDER</span> <span class="mt-k mt-over">OVER</span></td><td>A <b>head echo</b> before the trail (≥ ~0.5 kHz/s, ending on the trail's Doppler), found by any of the four ways, a faint one too (summed along its line, z ≥ 9.5). Always a meteor, even on a satellite's line.</td></tr>
+                <tr><td>2</td><td><span class="mt-k mt-plane">PLANE</span></td><td>Longer than 20 s and not drifting like a satellite.</td></tr>
+                <tr><td>3</td><td><span class="mt-k mt-sat">SAT</span> piece</td><td>On the line of the satellite just found, by the sum of Bayes factors: its own drift goes with the line (a trail stands still in the wind), the chance of a meteor at that Doppler (the station's own meteor rate, learnt live) and the orbital elements (TLE).</td></tr>
+                <tr><td>4</td><td><span class="mt-k mt-sat">SAT</span> slow</td><td>≥ 0.6 s, straight (rms ≤ 25 Hz), ≥ 25 Hz/s in both halves and the drift 2σ over ~18 Hz/s (the slowest a satellite can be near the carrier).</td></tr>
+                <tr><td>5</td><td><span class="mt-k mt-plane">PLANE</span> drift</td><td>&gt; 2 s, the drift 2σ over 5 Hz/s, moving at least 3 bins, the Doppler ≤ ~286 Hz (2v/λ at 300 m/s).</td></tr>
+                <tr><td>6</td><td><span class="mt-k mt-plane">PLANE</span> memory</td><td>Within 30 s of an aircraft, at its Doppler (±15 Hz + 5 Hz/s per second after it) and already up before the echo.</td></tr>
+                <tr><td>7</td><td><span class="mt-k mt-plane">PLANE</span> rise</td><td>1.5 to 0.3 s before the echo already 2.5× over the floor: a meteor starts at once, an aircraft comes up gradually.</td></tr>
+                <tr><td>8</td><td><span class="mt-k mt-sat">SAT</span> sweep</td><td>A short echo sweeping through: ≥ 6 points, ≥ 150 Hz/s in both halves, straight (rms ≤ 12 Hz).</td></tr>
+                <tr><td>9</td><td><span class="mt-k mt-under">UNDER</span> <span class="mt-k mt-over">OVER</span></td><td>Everything else: a meteor, underdense under 1 s, overdense from 1 s.</td></tr>
+              </tbody>
+            </table>
+            <small>Then: an echo on a finished satellite track of the tracker without a head echo is a piece of it, the satellite is reported once. An aircraft is looked up on ADS-B (adsb.fi). The decay τ is only shown, it does not decide.</small></div>
+          <div class="sdg-b k-dop"><b>SATELLITES · the wide spectrum ±8 kHz</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M2 12c3-1 6-4 12-10M3 4.5l2 2M11 9.5l2 2"/></svg></i>
+            <table class="mt-cls">
+              <thead><tr><th>Source</th><th>Kind</th><th>Based on</th></tr></thead>
+              <tbody>
+                <tr><td>Tracker</td><td><span class="mt-k mt-sat">SAT</span></td><td>A track ≥ 1 s, ≥ 8 points, ≥ 2 points/s, 80 % on a smooth curve, rms ≤ 30 Hz, and either ≥ 40 Hz/s over ≥ 250 Hz or ≥ 450 Hz off the carrier (where no aircraft gets). <b>Not a satellite:</b> a head echo braking onto a trail (a meteor), a duplicate of a side lobe, pieces whose Bayes factor (their drifts + TLE) is &lt; 0 (meteors joined by chance).</td></tr>
+                <tr><td>TLE evidence</td><td>for / against</td><td>A satellite lit by GRAVES and over the horizon predicted at the echo's Doppler; the chance of that by accident measured on 16 shifted copies (decoys). Over 50 %: no evidence (short pings near the carrier). The share of satellites without public elements is learnt from the identifications.</td></tr>
+                <tr><td>Identification</td><td>name, NORAD</td><td>The best TLE candidate on the curve with the known receiver offset.</td></tr>
+              </tbody>
+            </table></div>
+          <div class="sdg-b k-tune"><b>WEAK DETECTORS · SETTINGS › DETECTOR</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><path d="M2 8h2l1-3 2 6 2-8 2 7 1-2h2"/></svg></i>
+            <table class="mt-cls">
+              <thead><tr><th>Detector</th><th>Kind</th><th>Based on</th></tr></thead>
+              <tbody>
+                <tr><td>FAST</td><td><span class="mt-k mt-under">UNDER</span> FAST BURST</td><td>Pings of tens of ms the main detector dilutes: 32 ms spectra (~31 Hz) in ±150 Hz, a bin ≥ 11 dB over its floor for ≥ 3 frames and ≥ 6 dB over a reference band 500 Hz away (impulse noise). Not counted if the main detector has it.</td></tr>
+                <tr><td>SAT·TLE</td><td><span class="mt-k mt-sat">SAT</span> named</td><td>The power summed along the Doppler curve TLE predicts for each lit satellite: z ≥ 10, each half ≥ 3.</td></tr>
+                <tr><td>SAT·LINES</td><td><span class="mt-k mt-sat">SAT</span></td><td>A Hough transform over the lines of 80–600 Hz/s, z ≥ 8.5, each half over the noise too; lines of following windows joined into a track, then identified.</td></tr>
+                <tr><td>SAT·LINES<br>slow line</td><td><span class="mt-k mt-plane">PLANE</span></td><td>The line search catches aircraft too, so not every line is a satellite: a track all within ±350 Hz (an aircraft ≤ ~286 Hz) and slower than 25 Hz/s (a satellite near the carrier ≥ ~18 Hz/s, live −34…−59 Hz/s) is an aircraft. Reported as PLANE with the tag LINE (found by the line search), looked up on ADS-B; not if the meteor detector has it.</td></tr>
+              </tbody>
+            </table>
+            <small>Nothing is reported twice: what the tracker or the main detector has already, the weak detectors drop.</small></div>
+        </div>
         <!-- LIVE: the waterfall, under it the echoes -->
         <div class="mt-page mt-live" data-mt-page="live">
           <div class="sdg-b k-cmt" id="mtScopeB"><i class="sdg-ico"><svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M4.5 6h3M9 6h2.5M4.5 9h1.5M8 9h4M4.5 11.5h5"/></svg></i><div class="mt-scopehead"><b>LAST <span id="mtSpanT">1 MINUTE</span> · waterfall <span id="mtWideT">±500 Hz</span> around GRAVES, under it the strongest bin above its floor, echoes marked</b>
@@ -861,13 +997,17 @@
               <span class="mt-spans" id="mtFilt" role="group" aria-label="Kinds shown">
                 <button class="key small on" data-kind="all">ALL</button><button class="key small" data-kind="met" title="Meteors: underdense and overdense">METEORS</button><button class="key small" data-kind="sat">SAT</button><button class="key small" data-kind="plane">PLANE</button><button class="key small" data-kind="head" title="With a head echo">H</button></span>
               <label class="mt-thr" title="Only echoes at least this strong">≥ <input id="mtMinSnr" type="number" min="0" max="60" step="1" value="0"> dB</label>
+              <label class="key small toggle mt-reck" title="REC: the echoes into the recordings folder as MP3 (kinds and IQ in SETTINGS › RECORDINGS); the RECORDINGS tab shows them as GRAVES"><input class="mt-rec" type="checkbox">REC</label>
               <button id="mtClear" class="key small" title="Clear the list of echoes of NOW (the hourly statistics, the log and the marked ones stay)">CLR</button>
               <span class="muted" id="mtCountT"></span></div>
             <!-- the detail of one echo (meteor.py _cut): full resolution ±500 Hz, with HEAD ECHO also ±5 kHz before it -->
             <div class="mt-det" id="mtDet" hidden>
-              <div class="mt-dethead"><span id="mtDetT"></span>
+              <div class="mt-dethead">
+                <button type="button" class="key small" id="mtDetPrev" title="The echo before this one (of those the table shows: its source, kinds and min SNR; only those whose detail is still kept)">◀ PREV</button>
+                <button type="button" class="key small" id="mtDetNext" title="The echo after this one (of those the table shows: its source, kinds and min SNR; only those whose detail is still kept)">NEXT ▶</button><span id="mtDetT"></span>
                 <button type="button" class="key small" id="mtDetPlay" hidden title="Play the echo as on 143.049 MHz USB (the carrier = a 1 kHz tone). A satellite: its signal followed along its track (±60 Hz kept, a weak one is heard too) as a tone that follows its Doppler, a sweep over 2 kHz squeezed into the audio band">▶ PLAY</button>
                 <a class="key small" id="mtDetWav" hidden download title="Save the sound of this echo (WAV)">WAV</a>
+                <button type="button" class="key small" id="mtDetSave" title="SAVE: this echo into the recordings folder (RECORDINGS tab, source GRAVES): its sound as MP3, its IQ around the carrier and, with PRE-REC on, the IQ of the whole band – whatever is still kept of it">SAVE</button>
                 <button type="button" class="key small" id="mtDetX" title="Close the detail">×</button></div>
               <audio id="mtDetAudio" preload="none"></audio>
               <div class="mt-detbox" title="The echo at full resolution: ~30 ms frames, ±500 Hz around GRAVES, from 1 s before to 1 s after (dashed: its start and end). A satellite: ±8 kHz over its whole track, the calculated Doppler of the satellite found as two green dashed lines just over and under it (the track itself stays clear between them)">
@@ -909,9 +1049,9 @@
       <div class="ft8-split">
       <div class="ft8-table">
         <table class="ft8-tbl wspr-tbl">
-          <colgroup><col class="c-utc"><col class="c-snr"><col class="c-dt"><col class="c-dr"><col class="c-f"><col class="c-call"><col class="c-grid"><col class="c-pwr"><col></colgroup>
+          <colgroup><col class="c-utc"><col class="c-snr"><col class="c-dt"><col class="c-dr"><col class="c-f"><col class="c-call"><col class="c-cty"><col class="c-grid"><col class="c-pwr"><col></colgroup>
           <thead><tr><th>UTC</th><th title="Signal-to-noise ratio in 2.5 kHz">SNR dB</th><th class="num" title="Time offset from the PC clock">DT s</th>
-            <th class="num" title="Frequency drift during the transmission">Drift Hz</th><th class="num">MHz</th><th>Call</th><th>Locator</th>
+            <th class="num" title="Frequency drift during the transmission">Drift Hz</th><th class="num">MHz</th><th>Call</th><th title="Country from the callsign prefix">Country</th><th>Locator</th>
             <th class="num" title="Transmit power the station reports">Power</th><th class="num" title="Distance from the station location (SETTINGS › GENERAL › LOCATION)">km</th></tr></thead>
           <tbody id="wsprRows"></tbody>
         </table>
@@ -1188,7 +1328,9 @@
           <button class="key small" data-view="msgs" title="The newest decoded Mode S / ADS-B messages">MESSAGES</button>
         </div>
         <label class="wf-opt" id="adsbRangeOpt" title="Range map: the farthest position decoded in each 2° sector, for aircraft up to 10000, 20000, 30000 ft and at any altitude. Collected all the time ADS-B runs and kept in data\adsb_range.json (also after a restart)"><input type="checkbox" id="adsbRange">RANGE</label>
+        <label class="wf-opt" id="adsbFr24MapOpt" title="Map: the aircraft of the local FR24 receiver (SETTINGS › FR24 RECEIVER) as a cyan layer with their trails, those the decoder does not show. Only drawn: the list, range and log stay of the decoder (FR24 beside the filter joins them into the list too)"><input type="checkbox" id="adsbFr24Map">FR24 RECEIVER</label>
         <button id="adsbRangeClr" class="key small" title="Start the range map again (click twice: the collected range is deleted)">CLR RANGE</button>
+        <label class="wf-opt" id="adsbFr24Opt" title="Local FR24 receiver (SETTINGS › FR24 RECEIVER): its aircraft join those decoded here, marked F; those only it hears are drawn cyan on the MAP. Not counted in the messages, the range or the log"><input type="checkbox" id="adsbFr24">FR24</label>
         <input id="adsbFilter" class="pkt-filter" type="search" placeholder="filter" title="Show only aircraft / messages containing this text (ICAO address, flight, squawk, country, category)">
         <label class="wf-opt log-opt" title="Write to the daily log data\logs\adsb\YYYY\MM\DD\adsb_YYYY-MM-DD.txt (UTC, shared by all VFOs; one line per aircraft at most once a minute)"><input type="checkbox" data-log="adsb">LOG</label>
         <button id="adsbClear" class="key small" title="Clear the aircraft, the messages and the counters">CLR</button>
@@ -1254,7 +1396,8 @@
           <input id="wefaxSlant" type="number" step="1" min="-3000" max="3000" value="0">ppm
         </label>
         <label class="wf-opt log-opt" title="AFC retunes the VFO: once a WEFAX signal is locked, the VFO is moved so that its centre is at 1900 Hz (USB, the image goes on without a break). Off = AFC only follows the signal inside the passband (±3 kHz)."><input id="wefaxAfc" type="checkbox" checked>AFC VFO</label>
-        <button id="wefaxAlign" class="key small" title="Straighten the image: then click two points on a line that should be vertical (the image edge, a meridian…)">ALIGN</button>
+        <button id="wefaxRot" class="key small" title="Turn the image 90° to the right: each line is a column, the new lines come in on the left, the box scrolls sideways (the PNG is saved turned too)">ROT</button>
+        <button id="wefaxAlign" class="key small" title="Straighten the image: then click two points on a line that should be vertical (the image edge, a meridian…); with ROT a line that should be horizontal">ALIGN</button>
         <label class="wf-opt log-opt" title="Write to the daily log data\logs\wefax\YYYY\MM\DD\wefax_YYYY-MM-DD.txt (names of saved images) (UTC, shared by all VFOs)"><input type="checkbox" data-log="wefax">LOG</label>
         <button id="wefaxNew" class="key small" title="End the current image, save it and start a new one">NEW</button>
         <button id="wefaxSave" class="key small">PNG</button>
@@ -1262,8 +1405,8 @@
       </div>
       <p class="note">Format (IOC from the start tone, LPM, line start from phasing) and fine tuning (AFC ±3 kHz) are detected automatically;
         with AFC VFO on, the VFO is retuned onto the signal (centre 1900 Hz in USB).
-        Finished images are saved to the <code>data\wefax</code> folder. Click in the image = that spot becomes the left edge.
-        Slanted image: ALIGN, then click two points on a line that should be vertical.</p>
+        Finished images are saved to the <code>data\wefax</code> folder. Click in the image = that spot becomes the left edge (the top with ROT).
+        Slanted image: ALIGN, then click two points on a line that should be vertical (horizontal with ROT).</p>
       <div class="sstv-main wefax-main">
         <div class="wefax-wrap" id="wefaxWrap">
           <div id="wefaxEmpty" class="ft8-empty">Waiting for a signal… Tune a WEFAX station (e.g. DWD), the image starts by itself.</div>
@@ -1372,12 +1515,17 @@
           <div class="setting sdg">
             <div class="row"><span>Space weather and HF propagation</span><span class="muted" id="propInfo"></span></div>
             <span class="sdg-sec">SUN · SOLAR WIND · EARTH</span>
-            <div class="sdg-shared prop-blocks" id="propBlocks"></div>
-            <!-- three columns: the Sun (flux, X-ray) | the solar wind and the Earth (Kp) | NOAA scales, the magnetogram -->
-            <div class="prop-charts">
-              <div id="propXray"></div>
-              <div id="propKp"></div>
-              <div id="propMag"></div>
+            <!-- three columns: the Sun (flux, X-ray) | the solar wind and the Earth (Kp) | NOAA scales, the magnetogram;
+                 at the right over both rows the aurora oval (static/aurora.js) -->
+            <div class="prop-top">
+              <div class="sdg-shared prop-blocks" id="propBlocks"></div>
+              <div class="prop-charts">
+                <div id="propXray"></div>
+                <div id="propKp"></div>
+                <div id="propMag"></div>
+              </div>
+              <div class="prop-aur prop-sun" id="propSun"></div>
+              <div class="prop-aur" id="propAur"></div>
             </div>
             <span class="sdg-sec">IONOSONDES UP TO 1500 KM · NEWEST VALUES (MHz)</span>
             <div class="sdg-shared prop-iono" id="propIono"></div>
@@ -1644,34 +1792,47 @@
       </div>
     </div>
 
-    <!-- RECORDINGS tab (RECS key): the folder tree YYYY/MM/DD[/iq] of all recordings (REC, REC SQ, SCAN, DAB, IQ):
-         browse, sort, tick and delete files and folders, play a folder as a playlist -->
+    <!-- RECORDINGS tab (PLAY key of RECORD): the folder tree YYYY/MM/DD[/iq] of all recordings (REC, REC SQ, SCAN, DAB,
+         GRAVES, IQ): browse, sort, tick and delete files and folders, play a folder as a playlist; blocks in the look of
+         STATION: FOLDER | PLAYER | SHOW, the list under them -->
 
     <div class="set-pane recs-pane" id="recsPane" hidden aria-label="Recordings">
-      <div class="amsat-head recs-head">
-        <button id="recsUp" class="key small" title="Up one folder">↑</button>
-        <div class="recs-path" id="recsPath" role="navigation" aria-label="Folder of the recordings"></div>
-        <button id="recsToday" class="key small" title="The folder of today (YYYY/MM/DD)">TODAY</button>
-        <div class="recs-player">
-          <button id="recsPlayKey" class="key accent" title="Play / pause; with nothing playing it plays the folder from the top of the list as shown (the playlist: sorted by Start = from the oldest)"><svg class="pp-ico" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 .8L9.2 5 2 9.2z"/></svg>PLAY</button>
-          <audio id="recsAudio" controls preload="none"></audio>
-          <span class="recs-pos" id="recsPos" title="Place in the playlist (the recordings of the folder in the order shown when it started)"></span>
-          <span class="recs-now" id="recsNow" title="The recording being played"></span>
-        </div>
-        <label class="key small toggle" title="When a recording ends, the next one of the playlist (the next row as sorted) plays by itself"><input id="recsNext" type="checkbox">AUTO-NEXT</label>
-        <label class="key small toggle" title="Shows only the starred (★) recordings of this folder"><input id="recsStarOnly" type="checkbox">★ ONLY</label>
-        <input id="recsFilter" class="recs-filter" type="search" placeholder="filter: name, memory, kHz, mode, source…" title="Shows only the recordings of this folder whose name, memory, frequency, mode or source contain the text">
-        <button id="recsDel" class="key small recs-del" disabled title="Delete the ticked recordings and folders (a folder with all in it; files being written stay)">DELETE</button>
-        <button id="recsReload" class="key small" title="Read the folder again (it is read by itself when the tab opens and every 10 s while a recording runs)">⟳</button>
-        <span class="amsat-info" id="recsInfo"></span>
+      <div class="sdg recs-blocks">
+        <div class="sdg-b lit k-iq recs-b-dir"><b>FOLDER</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><path d="M1.8 4.2h4.4l1.4 1.6h6.6v7.4H1.8z"/></svg></i>
+          <!-- one row: the fixed keys first (they do not move when the path gets longer), then the path -->
+          <div class="chips recs-dirrow">
+            <button id="recsUp" class="key small" title="Up one folder">↑</button>
+            <button id="recsToday" class="key small" title="The folder of today (YYYY/MM/DD)">TODAY</button>
+            <button id="recsReload" class="key small" title="Read the folder again (it is read by itself when the tab opens and every 10 s while a recording runs)">⟳</button>
+            <div class="recs-path" id="recsPath" role="navigation" aria-label="Folder of the recordings"></div></div>
+          <small class="amsat-info" id="recsInfo"></small></div>
+        <div class="sdg-b lit k-iq recs-b-play"><b>PLAYER</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><path d="M5 3.2l7.5 4.8L5 12.8z"/></svg></i>
+          <div class="recs-player">
+            <button id="recsPlayKey" class="key accent" title="Play / pause; with nothing playing it plays the folder from the top of the list as shown (the playlist: sorted by Start = from the oldest)"><svg class="pp-ico" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 .8L9.2 5 2 9.2z"/></svg>PLAY</button>
+            <audio id="recsAudio" controls preload="none"></audio></div>
+          <div class="chips">
+            <label class="key small toggle" title="When a recording ends, the next one of the playlist (the next row as sorted) plays by itself"><input id="recsNext" type="checkbox">AUTO-NEXT</label>
+            <span class="recs-pos" id="recsPos" title="Place in the playlist (the recordings of the folder in the order shown when it started)"></span>
+            <span class="recs-now" id="recsNow" title="The recording being played"></span></div></div>
+        <div class="sdg-b lit k-iq recs-b-show"><b>SHOW</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z"/></svg></i>
+          <div class="chips">
+            <input id="recsFilter" class="recs-filter" type="search" placeholder="filter: name, memory, kHz, mode, source…" title="Shows only the recordings of this folder whose name, memory, frequency, mode or source contain the text"></div>
+          <div class="chips">
+            <label class="key small toggle" title="Shows only the starred (★) recordings of this folder"><input id="recsStarOnly" type="checkbox">★ ONLY</label>
+            <button id="recsDel" class="key small recs-del" disabled title="Delete the ticked recordings and folders (a folder with all in it; files being written stay)">DELETE</button></div></div>
+        <div class="sdg-b lit k-iq recs-b-iq"><b>IQ PLAYER</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><path d="M1.5 8c1.5-4 3-4 4.5 0s3 4 4.5 0 3-4 4 0"/></svg></i>
+          <div class="chips">
+            <button id="iqpOpenKey" class="key small" title="IQ PLAYER: open an IQ file of the disk (WAV of REC IQ, SDR#, SDR++; .cu8, .cs8, HackRF PortaPack .C16, .cf32, SigMF) and play it through this VFO">LOAD IQ FILE…</button></div>
+          <small>plays through this VFO as a virtual dongle; ▶ at an IQ recording in the list too</small></div>
       </div>
+      <div class="sdg-b lit k-iq recs-b-list"><b>RECORDINGS</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><path d="M2.5 3.5h11M2.5 6.5h11M2.5 9.5h11M2.5 12.5h7"/></svg></i>
       <div class="amsat-body recs-body">
         <table class="recs-table">
           <thead id="recsHead"><tr><th class="sel"><input id="recsAll" type="checkbox" title="Tick all shown (folders and recordings)"></th><th></th><th class="star" data-k="starred" title="Starred recordings first (a click on ☆ in a row stars it)">★</th><th data-k="start">Start</th><th data-k="src">Source</th><th data-k="memory">Memory</th><th data-k="hz">Frequency</th><th data-k="mode">Mode</th><th data-k="secs">Length</th><th data-k="size">Size</th><th data-k="name">File</th><th></th><th></th></tr></thead>
           <tbody id="recsRows"></tbody>
         </table>
         <p class="note" id="recsEmpty" hidden></p>
-      </div>
+      </div></div>
     </div>
     <!-- MEMORIES tab (MEM key): the memory editor (CHANNELS, where a double click also recalls a memory, GROUPS, IMPORT, EXPORT);
          memory editor by Brano (brjanicek) -->
@@ -1698,6 +1859,7 @@
             <label class="switch small" title="Only memories on the same frequency and mode as another one"><input id="medDups" type="checkbox"><span></span> ⧉ duplicates</label>
             <button id="medSaveCur" class="key small accent" title="A new channel with the tuned frequency, mode and bandwidth (and DAB channel) in the form">＋ SAVE CURRENT</button>
             <button id="medNew" class="key small" title="An empty new channel in the form">＋ NEW</button>
+            <span class="med-pager" id="medPager" hidden><button class="key small" data-page="-1" title="Previous page">◀</button><span id="medPageInfo" class="mono"></span><button class="key small" data-page="1" title="Next page">▶</button></span>
           </div>
           <div class="med-bar med-bulk" id="medBulk">
             <span id="medSelCount" class="muted">0 selected</span>
@@ -1848,6 +2010,8 @@
           <button class="key small" data-set-tab="src" role="tab" aria-selected="false" title="Which source each VFO receives from: a local dongle, an rtl_tcp server, a SpyServer or the dongle of another VFO (the former SDR setup)">SDR SOURCES</button>
           <button class="key small" data-set-tab="vfo" role="tab" aria-selected="false">VFO</button>
           <button class="key small" data-set-tab="rtl" role="tab" aria-selected="false">RTL_TCP SERVER</button>
+          <button class="key small" data-set-tab="spy" role="tab" aria-selected="false" title="Share the dongle of a VFO (or of all VFOs) with SDR#, SDR++ or SDR Console as a SpyServer">SPYSERVER</button>
+          <button class="key small" data-set-tab="fr24" role="tab" aria-selected="false" title="The local Flightradar24 receiver of the station: its aircraft on the COMPOSITE map and in the ADS-B decoder (FR24)">FR24 RECEIVER</button>
           <button class="key small" data-set-tab="logs" role="tab" aria-selected="false" title="Logs and data files: browse, read, delete, export, import; which logs run; the histories of the maps">DATA/LOG</button>
           <button class="key small" data-set-tab="dbg" role="tab" aria-selected="false" title="Where RADIMCOM spends its time (the page and the servers), to find the slow places">DEBUG</button>
         </div>
@@ -2076,6 +2240,11 @@
                 <div class="row"><span>Source</span><span class="value" id="srcKind"></span></div>
                 <div class="mono src-addr" id="srcAddr"></div>
                 <p class="note" id="srcNote"></p>
+                <!-- SpyServer: FULL IQ as in SDR# (off = narrow I/Q of the channel + the FFT of the server for the display) -->
+                <div class="row src-bw" id="srcFullRow" hidden><label class="switch"><input id="srcFull" type="checkbox"><span></span> Full IQ</label>
+                  <span class="value" id="srcFullInfo"></span></div>
+                <div class="row src-bw" id="srcBitsRow" hidden><span>Sample bit depth</span><select id="srcBits">
+                  <option value="16">16 bit</option><option value="8">8 bit (half the data)</option></select></div>
               </div>
               <div class="setting" id="deviceSetting" data-blk="1">
                 <div class="row"><span>Dongle</span><button id="devRefresh" class="key small" title="Search for connected dongles again">⟳</button></div>
@@ -2405,6 +2574,21 @@
                   apart in phase, so the signal seems to sit inside the head and the noise around it, which the ear separates
                   better. Nothing to set; mono loudspeakers hear it unchanged.</p>
               </div>
+              <!-- MULTIWATCH: more demodulators in the band of this VFO (multiwatch.py, static/multiwatch.js) -->
+              <div class="setting set-mw" data-keys="mwKey">
+                <div class="row"><span>MULTIWATCH – more demodulators (MW key)</span></div>
+                <div class="mw-list" id="mwList"></div>
+                <div class="dyn-now"><span>Now</span><span id="mwInfo" class="value"></span></div>
+                <div class="def-row"><button class="key small" id="mwClear" title="Remove all added demodulators of this VFO">CLEAR ALL</button></div>
+                <p class="note">Ctrl+click (⌘+click on a Mac) in the spectrum or waterfall adds a demodulator on that frequency, Ctrl+click near
+                  one removes it, Alt+click on it in the spectrum mutes it, dragging it in the spectrum moves it (heard on the
+                  way); up to 32 per VFO, kept after a restart. FM (narrow),
+                  AM, LSB, USB and CW, with the mode and bandwidth of the first demodulator. Each has its own channel filter,
+                  ALC and squelch (the level of the first one); decoders, DNR, NF, HUM and NTH EXP stay on the first one. The
+                  audio of all is spread from left to right by frequency. One FFT of the band is shared by all of them.
+                  REC SQ records each one into its own file named by its frequency (the first one alone in its file, also
+                  a muted one); REC records the mix you hear.</p>
+              </div>
               <div class="setting set-dnr" data-keys="dnrKey">
                 <div class="row"><span>DNR – Digital Noise Reduction (DNR key)</span></div>
                 <div class="set-cols">
@@ -2540,7 +2724,7 @@
         </div>
         <!-- ===== RTL_TCP: the servers with remote dongles (rpi/install_rtltcp.sh), live: link, ping, CPU, RAM,
              power, dongles and who uses them, REBOOT / SHUTDOWN. Filled by the script. ===== -->
-        <!-- ===== SDR SOURCES (sources.py, the former SDR setup window): the sources are dragged onto VFO A–D; APPLY restarts
+        <!-- ===== SDR SOURCES (sources.py, the former SDR setup window): the sources are dragged onto VFO A–H; APPLY restarts
              only the VFOs that change, the others keep running with all their settings ===== -->
         <div class="set-panel srcs-panel" data-set-panel="src" role="tabpanel" hidden>
           <div class="setting sdg srcs">
@@ -2614,8 +2798,112 @@
               Servers are installed with rpi/install_rtltcp.sh.</p>
           </div>
         </div>
+        <!-- ===== SPYSERVER: each VFO shares its dongle with SpyServer clients (spyshare.py, static/spyshare.js) ===== -->
+        <div class="set-panel spy-panel" data-set-panel="spy" role="tabpanel" hidden>
+          <div class="setting">
+            <div class="row"><span>SpyServer of the VFOs</span>
+              <span><button class="key small" id="spyAllOn" title="SpyServer on for every VFO that owns a dongle">ALL ON</button>
+                <button class="key small" id="spyAllOff" title="SpyServer off for every VFO">ALL OFF</button></span></div>
+            <div class="spy-top">
+              <div class="sdg-b spy-net">
+                <b><span>INTERNET</span><span class="spy-st" id="spyNetInfo">…</span></b>
+                <table class="spy-fw"><colgroup><col style="width:22%"><col style="width:18%"><col style="width:30%"><col></colgroup>
+                  <tbody id="spyFw"></tbody></table>
+                <div class="spy-ctl">
+                  <label title="Which router the commands below are for">Router <select id="spyRouter">
+                    <option value="mikrotik">MikroTik</option><option value="other">Other router</option></select></label>
+                  <button class="key small" id="spyCopy" title="Copy the commands to the clipboard">COPY</button>
+                  <span class="note" id="spyCopyMsg"></span>
+                </div>
+                <pre class="spy-cmd" id="spyCmd"></pre>
+                <span class="spy-band" id="spyCmdNote"></span>
+                <div class="spy-ctl">
+                  <span title="Allow the ports in the Windows firewall of this PC (Command Prompt as administrator)">Windows firewall (Command Prompt as administrator)</span>
+                  <button class="key small" id="spyWinCopy" title="Copy the command to the clipboard">COPY</button>
+                  <span class="note" id="spyWinMsg"></span>
+                </div>
+                <pre class="spy-cmd one" id="spyWin"></pre>
+              </div>
+              <div class="sdg-b spy-dir">
+                <b><span>DIRECTORY · WHOLE STATION</span><a class="spy-st" href="https://airspy.com/directory/" target="_blank" rel="noopener" title="The Airspy SpyServer directory (also in SDR#: SpyServer › Directory)">airspy.com/directory</a></b>
+                <label>Owner <input id="spyOwner" maxlength="80" spellcheck="false" title="Shown in the directory (empty = the callsign of SETTINGS › GENERAL › SPOTS, else anonymous)"></label>
+                <label>E-mail <input id="spyEmail" maxlength="80" spellcheck="false" placeholder="not published if empty" title="Sent to Airspy with the status (the official server sends it too); empty = none"></label>
+                <label>Location <input id="spyLoc" maxlength="40" spellcheck="false" title="Latitude, longitude of the antenna on the directory map (empty = the station QTH rounded to ~1 km)"></label>
+                <div class="spy-ctl"><button class="key small accent" id="spyStSave">SAVE</button><span class="note" id="spyStMsg"></span></div>
+                <span class="spy-band" id="spyDirInfo"></span>
+              </div>
+            </div>
+            <div class="spy-grid" id="spyGrid"></div>
+            <p class="note">SDR#, SDR++ or SDR Console connect to a VFO as to a SpyServer (sdr://address:port) and get the band of
+              its dongle: each client picks its own frequency inside it and its own sample rate. One port per VFO; a chained VFO
+              uses the dongle of another VFO, share that one. The server listens on all network interfaces; for the internet
+              forward its port on the router (INTERNET above). With Directory ticked a VFO announces itself in the Airspy
+              directory every 20 s while it is on; the directory marks it ONLINE once it can reach the port. Cost per client:
+              full rate on the centre in 8 bit ~1 % CPU, another frequency or rate ~4–10 % CPU (the CPU column);
+              2.4 MS/s in 8 bit ≈ 38 Mbit/s of upload. The spectrum display of the clients (FFT stream, 15 frames/s,
+              32768 bins of the whole band, as the original SpyServer): ~2.5 % CPU per VFO while a client wants it, ~0.2 %
+              per client. Max kHz limits the I/Q bandwidth of the clients (not the spectrum display). Every connection,
+              rejection, disconnection, tuned frequency (held 3 s) and change made by a controlling client is written to
+              <code>data\logs\spyserver</code> (daily files, UTC, all VFOs; SETTINGS › DATA/LOG).</p>
+          </div>
+        </div>
+        <!-- ===== FR24 RECEIVER: the local Flightradar24 receiver, its BaseStation stream (fr24.py, static/fr24.js) ===== -->
+        <div class="set-panel fr24-panel" data-set-panel="fr24" role="tabpanel" hidden>
+          <div class="setting">
+            <div class="row"><span>Local FR24 receiver</span><span class="muted" id="fr24Info"></span></div>
+            <div class="sats-row">
+              <label>IP address <input id="fr24Host" size="18" spellcheck="false" placeholder="192.168.1.10"></label>
+              <label>Port <input id="fr24Port" type="number" min="1" max="65535" step="1" value="30003" style="width: 6em"></label>
+              <label class="switch"><input id="fr24On" type="checkbox" checked><span></span> Use it</label>
+              <button class="key small accent" id="fr24Save">SAVE</button>
+              <a id="fr24Web" class="muted" href="#" target="_blank" rel="noopener" hidden>web page of the receiver</a>
+              <span class="note" id="fr24Msg"></span></div>
+            <table class="fr24-stat" id="fr24Stat"></table>
+            <p class="note">The Flightradar24 receiver of the station (or any dump1090 box) decodes ADS-B on its own antenna and
+              sends every message as a line of the BaseStation (SBS-1) format on TCP port 30003. RADIMCOM reads it here:
+              its aircraft are a source of the COMPOSITE map (FR24) and, with FR24 ticked in DECODERS › ADS-B, they join the
+              aircraft decoded by the VFO. One setting for the whole station (<code>data\fr24.json</code>); the connection
+              is held only while the map, the ADS-B decoder or this page wants the data.</p>
+          </div>
+        </div>
         <!-- ===== DEBUG: where RADIMCOM spends its time (static/debug.js, dbgstats.py) ===== -->
-        <div class="set-panel dbg-panel" data-set-panel="dbg" role="tabpanel" hidden>
+        <div class="set-panel dbg-panel has-sub" data-set-panel="dbg" role="tabpanel" hidden>
+          <div class="set-subtabs" role="tablist">
+            <button class="key small on" data-set-sub="dbg:global" role="tab" aria-selected="true" title="Where RADIMCOM spends its time (the page and the servers)">GLOBAL</button>
+            <button class="key small" data-set-sub="dbg:atc" role="tab" aria-selected="false" title="ATC speech to text of this VFO: each transcribed transmission whole, with its time, frequency and the callsign found">ATC-AI</button>
+          </div>
+          <!-- ===== DEBUG › ATC-AI: the transcripts of the ATC key of this VFO (static/atc.js, atc.py) ===== -->
+          <div class="set-subpanel atc-dbg" data-set-subpanel="dbg:atc" role="tabpanel" hidden>
+            <div class="sdg-b k-ai" id="atcDbgB"><b>AI · ATC · SPEECH TO TEXT OF THIS VFO</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><path d="M2.5 4.5h11v6h-6l-3 2.5v-2.5h-2z"/><path d="M5 7.5h1M7.5 7.5h1M10 7.5h1"/></svg></i>
+              <div class="atc-dbg-keys">
+                <button class="key small" id="atcDbgRun" title="Start / stop the ATC speech to text of this VFO (the same as AUDIO › ATC). It works only in AM on the airband 118–137 MHz">START</button>
+                <span class="atc-dbg-state" id="atcDbgState"></span>
+                <label class="wf-opt log-opt" title="Write each transmission to the daily log data\logs\atc\YYYY\MM\DD\atc_YYYY-MM-DD.txt (UTC): frequency, length, level, the text and the callsigns"><input type="checkbox" data-log="atc">LOG</label>
+                <button class="key small" id="atcDbgClr" title="Clear this list (only on this page; the log stays)">CLR</button>
+              </div>
+            </div>
+            <div class="sdg-b k-ai" id="atcDbgSetB"><b>WHISPER · SETTINGS FOR THE NEXT TRANSCRIPT · THE WHOLE STATION</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4"/></svg></i>
+              <div class="atc-dbg-keys">
+                <label class="wf-opt" title="BEAM: how many guesses Whisper keeps while it writes the text. 5 = the most exact (default); 1 = fastest, but the test of 27.11. found fewer callsigns (33 vs 40 %) and was only ~4 % faster">BEAM <select id="atcSetBeam"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+                <label class="wf-opt" title="THREADS: how many CPU threads Whisper uses (default 8). More = the text sooner, but while it transcribes it takes those cores from the receivers (the audio of a VFO may skip); fewer = slower text, the audio safe. A change loads the model again (a few seconds), on every VFO with ATC">THREADS <select id="atcSetThreads"></select></label>
+                <label class="wf-opt" title="FALLBACK: when the text at temperature 0 looks wrong (repeated words, low certainty), Whisper tries once more at temperature 0.4 (default; 0.2 … 1.0 until 1.2rc1 cost twice the CPU on the worst noisy transmissions and found no more callsigns). Off: one try only"><input type="checkbox" id="atcSetFallback">FALLBACK</label>
+                <label class="wf-opt" title="NO TIMESTAMPS: Whisper does not write the times of the segments (we do not use them): a little less CPU"><input type="checkbox" id="atcSetNoTs">NO TIMESTAMPS</label>
+                <label class="wf-opt" title="ADS-B PROMPT: the callsigns of the aircraft around (the nearest 40 within 300 km) go spoken into the prompt of Whisper (&quot;Ryanair four kilo papa&quot;), so it writes them right more often. Source: our own ADS-B and FR24 receiver of all VFOs; when none of them has any aircraft, adsb.fi. On by default"><input type="checkbox" id="atcSetAdsb">ADS-B PROMPT</label>
+                <label class="wf-opt atc-set-gap" title="GAP: how long the squelch must stay closed before the transmission is over and goes to Whisper (default 0.1 s). Shorter = the text sooner, but a pause inside a sentence may cut it in two; longer = whole sentences, the text later, and a quick reply may join the same transcript. Taken when you let go of the slider; double click = default">GAP<input type="range" id="atcSetGap" min="0.1" max="2" step="0.1" value="0.1"><span class="value" id="atcSetGapText">0.1 s</span></label>
+                <span class="atc-dbg-state"></span>
+                <button class="key small" id="atcSetDef" title="All Whisper settings back to the default (the prompt text too)">DEFAULT</button>
+              </div>
+              <label class="atc-set-row" title="INITIAL PROMPT: a text Whisper takes as heard just before the transmission. Names of the stations and airlines of your area and the phrases, spelled as you want them in the text, help it write them right. Too long or odd: it may write the prompt itself on noise. Saved when you leave the box"><span><input type="checkbox" id="atcSetPromptOn"> PROMPT</span><textarea id="atcSetPrompt" rows="2" maxlength="600" spellcheck="false"></textarea></label>
+              <label class="atc-set-row" title="HOTWORDS: words Whisper should prefer (e.g. callsigns of airlines, waypoints), separated by spaces or commas. Saved when you leave the box"><span><input type="checkbox" id="atcSetHotOn"> HOTWORDS</span><input type="text" id="atcSetHot" maxlength="600" spellcheck="false" placeholder="e.g. Ryanair Wizz Smartwings Bratislava"></label>
+            </div>
+            <div class="sdg-b k-log" id="atcDbgListB"><b>TRANSCRIPTS · UTC · MHz · the text → the callsign found · on the COMPOSITE map | THE PROMPT WHISPER GOT</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><path d="M5.5 4h8M5.5 8h8M5.5 12h8"/><circle cx="2.8" cy="4" r=".9"/><circle cx="2.8" cy="8" r=".9"/><circle cx="2.8" cy="12" r=".9"/></svg></i>
+              <div class="atc-dbg-split">
+                <div class="atc-dbg-list" id="atcDbgList"></div>
+                <div class="atc-dbg-prompt" id="atcDbgPrompt" title="The initial prompt (and hotwords) Whisper got for the transcript marked in the list: the newest one, or the one you click"></div>
+              </div>
+            </div>
+          </div>
+          <div class="set-subpanel" data-set-subpanel="dbg:global" role="tabpanel">
           <div class="setting">
             <div class="row"><span>Where RADIMCOM spends its time</span><span class="muted" id="dbgInfo"></span></div>
             <div class="dbg-keys">
@@ -2629,6 +2917,7 @@
             <p class="note">Page: frames, everything that ran (functions, events of the servers, timers, frames, clicks),
               requests, what the browser reports as slow. Servers: CPU of each process and of each thread of every VFO,
               with the lines of code where it works. Measuring costs a little itself; STOP when done.</p>
+          </div>
           </div>
         </div>
         <!-- ===== LOGS: one place for the logs and data files (datafiles.py): FILES = the folder tree (browse, read, delete,
@@ -2724,15 +3013,49 @@
 
 </div>
 
+<!-- IQ PLAYER: OPEN window, the folders and IQ files of the disk of the receiver's PC (static/iqplay.js) -->
+<div class="iqp-dlg" id="iqpDlg" hidden role="dialog" aria-label="Open an IQ file">
+  <div class="iqp-dlg-box">
+    <div class="iqp-dlg-head"><b>IQ PLAYER · OPEN FILE</b><button id="iqpDlgClose" class="key small" title="Close">✕</button></div>
+    <input id="iqpDlgPath" class="mono" type="text" spellcheck="false" placeholder="folder or file, Enter" title="A folder (Enter lists it) or the full path of a file">
+    <ul class="iqp-dlg-list" id="iqpDlgList"></ul>
+    <div class="iqp-dlg-file" id="iqpDlgFile" hidden>
+      <div class="iqp-dlg-name"><span id="iqpDlgName"></span> <span class="sz" id="iqpDlgLen"></span></div>
+      <label>Centre <input id="iqpDlgCentre" type="number" step="any" min="0"> MHz</label>
+      <label>Sample rate <input id="iqpDlgRate" type="number" step="any" min="1"> kS/s</label>
+      <label>Format <select id="iqpDlgFmt"></select></label>
+      <button id="iqpDlgPlay" class="key accent">PLAY</button>
+    </div>
+    <p class="note iqp-dlg-msg" id="iqpDlgMsg"></p>
+    <p class="note">WAV (REC IQ, SDR#, SDR++, HDSDR: the centre from the name or the auxi chunk), .cu8 (rtl_sdr), .cs8 / .iq
+      (hackrf_transfer), .C16 (HackRF PortaPack CAPTURE, with its .TXT), .cf32 / .cfile / .raw (GNU Radio, gqrx), SigMF.
+      Faster files are divided down to ≤ 2.6 MS/s (the middle of the band stays), slower ones upsampled.
+      Thanks to Dano OM1ATS for the idea.</p>
+  </div>
+</div>
+
 <script src="/static/debug.js"></script><!-- SETTINGS › DEBUG: first, it measures the listeners / timers of all -->
 <script src="/static/icao_countries.js"></script>
+<script src="/static/callcty.js"></script><!-- country of a callsign from its prefix (FT8, WSPR) -->
 <script src="/static/bandplan.js"></script>
 <script src="/static/com_defaults.js?v=20261120-1814"></script><!-- COMPOSITE map: default settings (first open, Restore default) -->
 <script src="/static/vectormaps.js"></script><!-- vector maps of the decoder maps (before app.js) -->
 <script src="/static/mapmemo.js"></script><!-- COMPOSITE map: Map memory, the Maps bar (before app.js) -->
+<script src="/static/stca.js"></script><!-- COMPOSITE map: multiselect (Alt / Ctrl + click), STCA, the STCA bar (before app.js) -->
 <script src="/static/app.js"></script>
 <script src="/static/q65.js"></script><!-- DECODERS › Q65 / JT65 (q65.py) -->
 <script src="/static/bpsk.js"></script><!-- DECODERS › BPSK (bpsk.py, funcube.py) -->
+<script src="/static/navtex.js"></script><!-- DECODERS › NAVTEX (navtex.py) -->
+<script src="/static/iqplay.js"></script><!-- IQ PLAYER (iqplay.py) -->
+<script src="/static/atc.js"></script><!-- AUDIO › ATC: airband speech to text, subtitle in the AD (atc.py) -->
+<script src="/static/drm.js"></script><!-- DRM mode: the DRM tab, the AD (drm.py, Dream) -->
+<script src="/static/spyshare.js"></script><!-- SETTINGS › SPYSERVER (spyshare.py) -->
+<script src="/static/multiwatch.js"></script><!-- MULTIWATCH (multiwatch.py) -->
+<script src="/static/colorsedit.js"></script><!-- colour editor of the spectrum / waterfall schemes (double click on a scheme) -->
+<script src="/static/fr24.js"></script><!-- SETTINGS › FR24 RECEIVER, COMPOSITE source FR24, ADS-B FR24 (fr24.py) -->
+<script src="/static/acphoto.js"></script><!-- COMPOSITE map: a small photo of the selected aircraft (Planespotters.net) -->
+<script src="/static/aurora.js"></script><!-- PROPAGATION › AURORA: OVATION oval on a polar map (spacewx.py) -->
+<script src="/static/meteor_rec.js"></script><!-- DECODERS › GRAVES › REC (meteor_rec.py) -->
 <script src="/static/tooltip.js"></script><!-- the dark tooltip of every title="" -->
 <script src="/static/satad.js"></script><!-- AD: satellite tracking of the VFO (polar plot, name, frequency) -->
 <script src="/static/rotdial.js"></script><!-- the rotor dial of RCTRL › SETTINGS, SUN NOISE and GRAVES -->

@@ -50,8 +50,11 @@ else an error shows in the window) and **Unlock** while the map follows a track.
 over the whole width of the map (remembered).
 
 Under them the **Maps** bar (Map memory): ten keys **MapMemo 1** … **MapMemo 10**, each recalling a stored setup of
-the maps (the vector maps with what is shown and their styles, the base map, the A/D map, the ADS-B range and the
-station); an empty memory is grey. **Map info** (OFF at first, per browser) switches the info of a vector maps point or
+the maps (the vector maps with what is shown and their styles, the base map, the A/D map, the ADS-B range, the
+station, the weather (precipitation, clouds), the own layers and the look of the aircraft, radiosondes and ships: symbol,
+label, trails, colours, No position / Hide). Sources, Sharing, STCA and the list beside the map are not part of it; a
+memory stored before 1.2rc1 leaves the settings it does not hold as they are. An empty memory is grey. A **right click** on a used memory opens a small window: **Rename** (a new name, Enter or the
+key) or **Delete** (asked first; the key gets its default name MapMemo 1 … back). **Map info** (OFF at first, per browser) switches the info of a vector maps point or
 area under the mouse on and off; **Map edit** (OFF at first, per browser) switches the right click card of a point or area
 (own name, note, Hide this object) on and off; the right click on a track keeps its Track menu either way. **Save actual** opens a small window: the memory and its name (MapMemo 1 … at first);
 **OK** stores what the maps show now into an empty memory at once and asks before overwriting a used one. **Export**
@@ -259,7 +262,14 @@ A click on an aircraft, ship or sonde (on the map or in the list) shows its deta
 with the same lines as the popups of its own map (aircraft: flight, registration, ICAO, country, type, altitude, speed,
 squawk, position, adsb.fi / adsb.lol; ship: as on the AIS map; sonde: as on the SONDE map), then **SOURCES (n)**: every
 record joined into the object (VFO, decoder, its identifiers, number of messages, last time, *(history)*) and
-**joined by …** (or *one record, nothing joined*). A click on the empty map drops the selection.
+**joined by …** (or *one record, nothing joined*). A click on the empty map drops the selection. A click on a row of the
+list selects the object without moving the map.
+
+An aircraft's detail shows a small **photo** of it from [Planespotters.net](https://www.planespotters.net) when there is one
+(asked by the browser by its ICAO address, then by its registration; nothing about the station is sent), with the
+photographer's name; a click opens the photo on Planespotters.net. The answer is remembered in the browser for a week
+(*no photo* for a day). The sources line of the detail is cut with … when it is long (the whole text in its tooltip); the
+adsb.fi / adsb.lol links at its end stay whole.
 
 ## Joining the same aircraft
 

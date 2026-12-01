@@ -781,10 +781,11 @@ canvas.axis { height: 39px; background: #1c1e22; border-bottom: 1px solid #44474
 .wf-cfg-lbl { color: #8b95a1; font-size: 11px; margin-bottom: 3px; }
 .wf-cfg-row { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; color: #cfd6df; }
 .wf-cfg-row .value { font: 700 11px ui-monospace, Consolas, monospace; color: var(--yellow); }.wf-cfg-panel input[type=range] { height: 18px; }
-.wf-schemes { display: flex; flex-direction: column; gap: 3px; }
-.wf-schemes button { display: flex; align-items: center; gap: 8px; padding: 2px 4px; border-radius: 3px; cursor: pointer;
+.wf-schemes { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 4px; }   /* two columns: the panel stays low */
+.wf-schemes button { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 3px; border-radius: 3px; cursor: pointer;
   background: transparent; border: 1px solid transparent; color: #cfd6df; font: 11px system-ui, sans-serif; text-align: left; }
-.wf-schemes button i { flex: none; width: 110px; height: 10px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15); }
+.wf-schemes button i { flex: none; width: 38px; height: 10px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15); }
+.wf-schemes button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wf-schemes button:hover { border-color: #5a5e66; }
 .wf-schemes button.on { border-color: var(--yellow); color: var(--yellow); background: rgba(255, 216, 74, .08); }
 /* spectrum: the same gear and bar in its top right corner; denser cells so the bar fits a low spectrum */
@@ -795,6 +796,7 @@ canvas.axis { height: 39px; background: #1c1e22; border-bottom: 1px solid #44474
 .spec-zoom-bar .zb-cells i { height: 5px; }
 .spec-zoom-bar .zb-btn { height: 12px; line-height: 10px; }
 .spec-zoom-bar .zb-val, .spec-zoom-bar .zb-lbl { line-height: 11px; }
+.spec-schemes { grid-template-columns: 1fr; }   /* the spectrum previews are wide: one column */
 .spec-schemes button i { height: 22px; width: 90px; }
 .spec-schemes button i svg { display: block; width: 100%; height: 100%; }
 .waterfall-wrap.dragging, .spectrum-wrap.dragging { cursor: grabbing; }
@@ -1752,6 +1754,12 @@ body.map-only .ft8-map.map-only-box { flex-direction: column; }
 /* .wefax-wrap prefix: must beat ".scope canvas { height: 100% }" (the decoder pane sits inside .scope) */
 .wefax-wrap .wefax-block { display: block; width: 100%; height: auto; cursor: grab; touch-action: pan-y; }
 .wefax-wrap.dragging .wefax-block { cursor: grabbing; }
+/* ROT: the image turned 90° right; columns as tall as the box, the newest on the left; the auto margin keeps a short
+   image at the right edge without hiding a long one behind the left edge */
+.wefax-wrap.rot { display: flex; overflow-x: auto; overflow-y: hidden; }
+.wefax-wrap.rot .wefax-block { flex: none; width: auto; height: 100%; touch-action: pan-x; }
+.wefax-wrap.rot .wefax-block:first-of-type { margin-left: auto; }
+.wefax-wrap.rot #wefaxEmpty { flex: 1; }
 .wefax .note code, .sstv .note code { color: var(--text); }
 .sstv-main { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
 .sstv-wrap { position: relative; flex: 0 1 640px; min-width: 260px; border: 1px solid var(--line); border-radius: 6px;
@@ -1823,6 +1831,20 @@ body.map-only .ft8-map.map-only-box { flex-direction: column; }
 .dab-meta { color: #b9c3cf; font-size: 12px; font-variant-numeric: tabular-nums; }
 .dab-dls-box { padding: 7px 10px; border-radius: 6px; background: rgba(0, 0, 0, .4); }
 .dab-dls { font: 600 18px/1.3 system-ui, sans-serif; color: var(--text); overflow-wrap: anywhere; }
+/* magnifier next to the song: search it on Spotify / Apple Music (the menu sits inside the box, the hero clips overflow) */
+.dab-dls-box { position: relative; }
+.dab-dls-row { display: flex; align-items: flex-start; gap: 8px; }
+.dab-dls-row .dab-dls { flex: 1 1 auto; min-width: 0; }
+.dab-find { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px;
+  background: rgba(255, 255, 255, .06); color: var(--text); cursor: pointer; }
+.dab-find:hover, .dab-find.on { background: rgba(255, 255, 255, .16); color: var(--yellow); }
+.dab-find-menu { position: absolute; top: 6px; right: 46px; display: flex; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 6px;
+  background: #0a0e13; box-shadow: 0 4px 14px rgba(0, 0, 0, .7); }
+.dab-find-menu[hidden] { display: none; }
+.dab-find-menu a { padding: 4px 10px; border-radius: 4px; color: var(--text); font: 600 12px system-ui, sans-serif; text-decoration: none; white-space: nowrap; }
+.dab-find-menu a:hover { background: rgba(255, 255, 255, .14); }
+#dabFindSpotify { color: #1ed760; }
+#dabFindApple { color: #fc5c7d; }
 .dab-health { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .dab-health .ok { color: #3cf07c; }
 .dab-health .bad { color: #ffb347; }
@@ -2780,6 +2802,11 @@ html.compact .r-keys .keys button { --led-at: left 3px top 2px / 6px 3px no-repe
     radial-gradient(closest-side, color-mix(in srgb, var(--led) 70%, transparent), transparent) var(--led-glow),
     linear-gradient(180deg, #3a3f47, #2a2e34); }
 .rec.iq.on { animation: rec-iq-led-blink 2s steps(1) infinite; }
+/* IQ PLAY while RECS is open: only its LED lit (the blue of REC IQ), the key itself not pressed, no frame */
+.rec.iq.lit { --led: var(--rec-iq);
+  background: linear-gradient(var(--led), var(--led)) var(--led-at),
+    radial-gradient(closest-side, color-mix(in srgb, var(--led) 70%, transparent), transparent) var(--led-glow),
+    linear-gradient(180deg, #4a5059 0%, #30343b 50%, #24272c 100%); }
 @keyframes rec-iq-led-blink { 50% { --led: #142a70; } }
 
 /* =====================================================================================================
@@ -2843,6 +2870,30 @@ html.compact .r-keys .keys button { --led-at: left 3px top 2px / 6px 3px no-repe
     radial-gradient(closest-side, color-mix(in srgb, var(--led) 55%, transparent), transparent) var(--led-glow),
     linear-gradient(180deg, #3a3f47, #2a2e34); }
 
+/* VFO banks (more than 4 VFOs): only the bank of the active VFO is shown; the BANK keys under the S-meter,
+   yellow LED = the bank shown, green LED = a squelch open in the hidden bank */
+.vfo-row.bank-off, .vfo-pair.bank-off { display: none; }
+.r-sel .vfo-banks { grid-column: 1; grid-row: 1; display: flex; gap: 4px; margin: 0 6px 0 8px; }
+.r-sel .vfo-banks[hidden] { display: none; }
+.vfo-banks .vfo-bank { flex: 1 1 0; min-width: 0; height: 28px; padding: 5px 0 0; letter-spacing: .08em;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  --led: var(--yellow); --key-lit: inset 0 2px 3px rgba(0, 0, 0, .55), 0 1px 0 #08090a;
+  --led-at: center top 3px / 14px 3px no-repeat; --led-glow: center top -4px / 36px 14px no-repeat;
+  background: linear-gradient(180deg, #050607 1px, #15181b 1px) var(--led-at),
+    linear-gradient(180deg, #4a5059 0%, #30343b 50%, #24272c 100%); }
+.vfo-banks .vfo-bank.on { color: var(--yellow); text-shadow: 0 0 6px rgba(255, 216, 74, .55); box-shadow: var(--key-lit);
+  background: linear-gradient(var(--led), var(--led)) var(--led-at),
+    radial-gradient(closest-side, color-mix(in srgb, var(--led) 55%, transparent), transparent) var(--led-glow),
+    linear-gradient(180deg, #3a3f47, #2a2e34); }
+.vfo-banks .vfo-bank.busy { --led: var(--green);
+  background: linear-gradient(var(--led), var(--led)) var(--led-at),
+    radial-gradient(closest-side, color-mix(in srgb, var(--led) 55%, transparent), transparent) var(--led-glow),
+    linear-gradient(180deg, #4a5059 0%, #30343b 50%, #24272c 100%); }
+.vfo-banks .vfo-bank.on.busy {   /* the bank shown, a squelch open on another VFO of it: pressed in, green LED */
+  background: linear-gradient(var(--led), var(--led)) var(--led-at),
+    radial-gradient(closest-side, color-mix(in srgb, var(--led) 55%, transparent), transparent) var(--led-glow),
+    linear-gradient(180deg, #3a3f47, #2a2e34); }
+
 /* function keys: every group a module of two rows under its legend, the keys of one size */
 .r-keys { justify-content: space-between; align-items: flex-start; gap: 6px 6px; padding: 8px 0 10px; }
 .r-keys .kgroup { align-items: center; gap: 4px; }
@@ -2868,12 +2919,18 @@ html.compact .r-keys .keys button { --led-at: left 3px top 2px / 6px 3px no-repe
 /* their bed only as high as the one key, the group at the top of the row (legend in line with the others) */
 .r-keys .keys:has(> #atuKey), .r-keys .keys:has(> #decKey), .r-keys .keys:has(> #propKey) { grid-template-rows: 28px; }
 .r-keys .kgroup:has(#atuKey), .r-keys .kgroup:has(#decKey), .r-keys .kgroup:has(#propKey) { align-self: flex-start; }
+#comNote:empty { display: none; }   /* COMPOSITE: no empty line under the map */
+/* DECODE: DEC, COM, ATC in one column, one under the other (ATC inactive outside AM on the airband) */
+.r-keys .kgroup[data-g="DECODE"] .keys:has(> #decKey) { --cols: 1; grid-template-rows: none; grid-auto-rows: 28px; }
+.r-keys .kgroup[data-g="DECODE"] #decKey { grid-row: auto; }
 /* HPF / LPF: the curve and the cutoff under the LED window, not into it */
 .r-keys .keys button.pass-key, html.compact .r-keys .keys button.pass-key { gap: 0; padding-top: 7px; padding-bottom: 1px; }
 .r-keys .pass-icon { height: 9px; }
 .r-keys .pass-val { line-height: 9px; }
 /* a key that does not work now (FILTER in DAB): stays in place, dimmed */
-.r-keys .keys button:disabled { opacity: .4; cursor: default; filter: none; transform: none; }
+.r-keys .keys button:disabled { opacity: .4; cursor: default; filter: none; transform: none;
+  pointer-events: none; }   /* the mouse goes to the bed: tooltip.js finds the key there and shows its tooltip */
+.r-keys .keys button.idle, .r-keys .keys button.idle:active { opacity: .4; cursor: default; filter: none; transform: none; }   /* works in this mode, but nothing to switch yet (TNF without a notch) */
 /* keys as in design A: a flat LED window in the top middle of the key, the legend a little lower under it;
    a lit key has the legend glowing in the colour of its group */
 .r-keys .keys button, html.compact .r-keys .keys button { padding-top: 5px;
@@ -2901,16 +2958,20 @@ html[data-skin="alu-light"] .r-bands, html[data-ink="dark"] .r-bands { border-to
 .r-master .vol { align-self: stretch; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 6px 16px; }
 .vol > .r-gh:first-child { grid-column: 1 / -1; margin-bottom: 0; }
 /* faders, dB scale and meter as tall as the speaker + RECORD keys at the right (the rows come from the keys) */
-.vol > .vol-sliders { grid-column: 1; grid-row: 2 / span 6; align-self: stretch; }
+.vol > .vol-sliders { grid-column: 1; grid-row: 2 / span 5; align-self: stretch; }
 .r-master .vol-ch, .r-master .vol-scale, .r-master .vu { align-self: stretch; }
 .r-master .vol input[type=range], .r-master .vol-scale > div, .r-master .vu-cols { flex: 1 1 0; height: 0; min-height: 60px; }
 .r-master .vol-scale i { bottom: calc(6px + var(--f) * (100% - 12px)); }
 .vol > .spk { grid-column: 2; grid-row: 2; }
 .vol > .spk + .r-gh { grid-column: 2; grid-row: 3; margin-top: 8px; }
-.vol > #recBtn { grid-column: 2; grid-row: 4; }
-.vol > #recSqBtn { grid-column: 2; grid-row: 5; }
-.vol > #recIqBtn { grid-column: 2; grid-row: 6; }
-.vol > #retroBtn { grid-column: 2; grid-row: 7; }
+/* REC | REC SQ and REC IQ | IQ PLAY half wide side by side, PRE-REC the whole width under them */
+.vol > #recBtn, .vol > #recIqBtn { grid-column: 2; justify-self: start; }
+.vol > #recSqBtn, .vol > #iqPlayBtn { grid-column: 2; justify-self: end; }
+.vol > #recBtn, .vol > #recSqBtn { grid-row: 4; }
+.vol > #recIqBtn, .vol > #iqPlayBtn { grid-row: 5; }
+.vol > #recBtn, .vol > #recSqBtn, .vol > #recIqBtn, .vol > #iqPlayBtn { width: calc(50% - 3px); min-width: 0; padding: 4px 3px 0;
+  gap: 3px; font-size: 10px; letter-spacing: 0; white-space: nowrap; overflow: hidden; justify-content: center; }   /* the LED at the top as on the others */
+.vol > #retroBtn { grid-column: 2; grid-row: 6; }
 .spk, .rec { height: 26px; }
 
 /* the lower part is a display sunk deeper into the panel: a stepped milled edge (dark wall, bright lower lip)
@@ -2930,7 +2991,7 @@ html[data-skin="alu-light"] .r-bands, html[data-ink="dark"] .r-bands { border-to
 .body-tabs button[data-tab="dec"], .body-tabs button[data-tab="com"] { --tc: #e45cff; }
 .body-tabs button[data-tab="prop"] { --tc: #ffb84d; }
 .body-tabs button[data-tab="sat"], .body-tabs button[data-tab="rot"] { --tc: #6db3ff; }
-.body-tabs button[data-tab="recs"] { --tc: #b693ff; }
+.body-tabs button[data-tab="recs"] { --tc: var(--rec-iq); }   /* the blue of the LED of PLAY / REC IQ */
 .body-tabs button[data-tab="mem"], .body-tabs button[data-tab="scan"], .body-tabs button[data-tab="set"] { --tc: #2fe0c0; }
 .body-tabs button.on { background: #0f1620; color: var(--tc); border-color: #1d2733; box-shadow: inset 0 2px 0 var(--tc); }
 /* red × that closes a tab (and switches its key off) */
@@ -2942,7 +3003,7 @@ html[data-skin="alu-light"] .r-bands, html[data-ink="dark"] .r-bands { border-to
    SPECTRUM, DAB and DSD stay yellow. The LED line of a lit key follows it. */
 #decPane { --yellow: #e45cff; }
 #amsatPane, #rotPane { --yellow: #6db3ff; }
-#recsPane { --yellow: #b693ff; }
+#recsPane { --yellow: color-mix(in srgb, var(--rec-iq) 55%, #fff); }   /* the blue of the LED of PLAY, lighter for text */
 #memPane, #scanPane, #settingsCard { --yellow: #2fe0c0; }
 #decPane, #amsatPane, #rotPane, #recsPane, #memPane, #scanPane, #settingsCard { --accent: var(--yellow); }
 .radio-body .key, .radio-body .keys button, .radio-body .bands button { --led: var(--yellow); }
@@ -3038,6 +3099,9 @@ html[data-ink="dark"] .r-top, html[data-ink="dark"] .r-keys { border-bottom-colo
 .med-bar input, .med-bar select { padding: 5px 8px; font-size: 12px; min-width: 0; }
 .med-bar input[type=search] { flex: 1; min-width: 180px; }
 .med-bar .grow { flex: 1; }
+.med-pager { display: inline-flex; gap: 4px; align-items: center; margin-left: auto; }
+.med-pager[hidden] { display: none; }
+#medPageInfo { min-width: 20ch; text-align: center; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .med-bar input[type=color] { width: 34px; height: 26px; padding: 1px; }
 .med-bulk { padding: 6px; border: 1px solid var(--line2); border-radius: 6px; background: #0b0e12; }
 .med-bulk .muted { font-size: 12px; min-width: 80px; }
@@ -3774,6 +3838,8 @@ html.app-shell .r-master .r-logo { margin-top: 10px; }
 /* AGC+ -> ASQ: a blue dashed line from under AGC+ along the bottom of the row up into the AGC+ chip in AUDIO */
 .sdg-lane:has(.sdg-asql) { padding-bottom: 22px; }
 .sdg-lane:has(.sdg-asql):has(.sdg-dop) { padding-bottom: 40px; }
+/* AI · ATC in row 3 without the raw-IQ branch: AGC+ → ASQ runs in the gap under row 2 (sdgPlace), the bottom needs no room */
+.sdg-lane:has(.sdg-asql):has(.sdg-atc):not(:has(.sdg-raw)):not(:has(.sdg-dop)) { padding-bottom: 6px; }
 .sdg-asql { position: absolute; border-left: 1.5px dashed #6cc6ff; border-bottom: 1.5px dashed #6cc6ff; font-style: normal; opacity: .35; pointer-events: auto; }
 .sdg-asql.on { opacity: 1; }
 .sdg-asql[hidden] { display: none; }
@@ -3914,6 +3980,29 @@ html.app-shell .r-master .r-logo { margin-top: 10px; }
 .sdg-wfl { position: absolute; width: 0; border-left: 2px solid #5ee0d0; pointer-events: auto; }
 .sdg-wfl[hidden] { display: none; }
 .sdg-wfl::after { content: ""; position: absolute; left: -6px; bottom: -1px; border: 5px solid transparent; border-top: 6px solid #5ee0d0; border-bottom: 0; }
+
+/* STATION: RECORDER (REC / REC SQ) under AUDIO in row 2, fed from it (with DAB from the DAB audio line); REC IQ and
+   PRE-REC as chips of the raw-IQ branch (IQ RECORDER when no IQ decoder runs) */
+.sdg-b.k-rec { --bc: #ff6b6b; }
+.sdg-b.k-reciq { --bc: #7f9cff; }
+.sdg-b.sdg-rec { grid-row: 2; grid-column: 9; justify-self: end; width: max-content; min-width: 104px; max-width: 58%; }
+.sdg-b.sdg-rec::before, .sdg-b.sdg-rec::after { display: none; }
+.sdg-c.rec { border-color: var(--rec-red); background: rgba(255, 26, 26, .18); color: #ff8a80; }
+.sdg-recl { position: absolute; width: 0; border-left: 2px solid #ff6b6b; pointer-events: auto; }
+.sdg-recl[hidden] { display: none; }
+.sdg-recl::after { content: ""; position: absolute; left: -6px; bottom: -1px; border: 5px solid transparent; border-top: 6px solid #ff6b6b; border-bottom: 0; }
+.sdg-recl.dab { height: 0; border-left: 0; border-top: 2px solid var(--muted); }
+.sdg-recl.dab::after { left: -1px; top: -6px; bottom: auto; border: 5px solid transparent; border-right: 6px solid var(--muted); border-left: 0; }
+/* STATION: AI · ATC (Whisper speech to text, atc.py) in row 3 under AUDIO (row 2 has the S-meter level line and
+   RECORDER), fed from it; its destination the COMPOSITE map. sdgPlace moves it right of the level line. */
+.sdg-b.k-ai { --bc: #c08cff; }
+.sdg-b.sdg-atc { grid-row: 3; grid-column: 9; justify-self: start; width: max-content; min-width: 120px; max-width: 100%; }
+.sdg-b.sdg-atc::before, .sdg-b.sdg-atc::after { display: none; }
+.sdg-c.ai { border-color: #c08cff; background: rgba(192, 140, 255, .16); color: #dcc2ff; }
+.sdg-b .sdg-dest { color: #5ce8ff; font-weight: 700; white-space: nowrap; }
+.sdg-atcl { position: absolute; width: 0; border-left: 2px solid #c08cff; pointer-events: auto; }
+.sdg-atcl[hidden] { display: none; }
+.sdg-atcl::after { content: ""; position: absolute; left: -6px; bottom: -1px; border: 5px solid transparent; border-top: 6px solid #c08cff; border-bottom: 0; }
 
 /* AGC+ meter strip (after OnAir): A/D level bar with the headroom target tick, clip lamp, numbers, warning, why */
 .agc-meter { display: flex; align-items: center; gap: 8px; margin: 4px 0 2px; }
@@ -4219,6 +4308,28 @@ label.map-opts-sub2 { display: flex; align-items: center; gap: 6px; cursor: poin
 .prop-svg rect.kp { opacity: .85; } .prop-svg rect.kp.pred { opacity: .35; }
 .prop-svg .xband { fill: transparent; } .prop-svg .xband.M { fill: rgba(255, 181, 71, .07); } .prop-svg .xband.X { fill: rgba(255, 75, 62, .1); }
 .prop-svg .xline { fill: none; stroke: #ff7f6a; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+/* Kp: what NOAA forecast for a begun interval, a short line over the measured bar */
+.prop-svg .kpfc { stroke-width: 2; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; opacity: .8; }
+.prop-svg .kpfc.ok { stroke: var(--green); } .prop-svg .kpfc.warn { stroke: var(--amber); } .prop-svg .kpfc.bad { stroke: var(--red); }
+/* the top: blocks over charts at the left, the aurora oval at the right over both rows; its map fills what is left */
+.prop-top { display: grid; grid-template-columns: minmax(0, 1fr) 240px 280px; gap: 10px; align-items: stretch; }
+.prop-top > .prop-blocks { grid-column: 1; grid-row: 1; }
+.prop-top > .prop-charts { grid-column: 1; grid-row: 2; }
+.prop-top > .prop-aur { grid-column: 3; grid-row: 1 / 3; display: flex; flex-direction: column; min-width: 0; }
+.prop-top > .prop-sun { grid-column: 2; }   /* the Sun of the day beside the aurora map, the same build */
+.sdg-b.k-sun { --bc: #ffb547; }
+.prop-aur .sdg-b { flex: 1 1 auto; flex-direction: column; align-items: stretch; }
+.prop-aur .sdg-b .sdg-ico { top: 5px; transform: none; }
+.prop-aur .prop-sub { font-size: 10.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prop-aur .aur-map { position: relative; flex: 1 1 0; min-height: 170px; }
+.prop-aur img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border-radius: 4px; cursor: zoom-in; }
+.sdg-b.k-aur { --bc: #3ddc84; }
+@media (max-width: 1000px) {
+  .prop-top { grid-template-columns: minmax(0, 1fr); }
+  .prop-top > .prop-aur { grid-column: 1; grid-row: 3; }
+  .prop-top > .prop-sun { grid-row: 4; }
+  .prop-aur .aur-map { min-height: 260px; }
+}
 /* the band table at the left over two rows; beside it HF AT THE STATION · SPORADIC E over FT8 · FT8 TEST, all stretched
    to the same heights, the whole width used */
 .prop-hf { display: grid; gap: 10px; align-items: stretch;
@@ -4818,6 +4929,27 @@ body.map-only #comStatus, #comPane:fullscreen #comStatus { display: flex; }
 .meteor .mt-rotx { display: flex; flex-direction: column; gap: 3px; }
 .meteor .mt-rotx > small { max-width: 240px; color: var(--dim); font-size: 10.5px; white-space: normal; }
 .meteor .mt-echohead { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+/* ? : how an echo is classified (STATION blocks, a table in each) */
+.meteor .ft8-head .mt-qbtn + .mt-ibtn { margin-left: 4px; }
+.meteor .mt-howp { display: grid; gap: 8px; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-content: start; }
+.meteor .mt-howp > .sdg-b { min-width: 0; padding: 5px 30px 6px 8px; }
+.meteor .mt-howp > .sdg-b:first-child { grid-row: span 2; }
+.meteor .mt-howp > .sdg-b > small { color: var(--dim); font-size: 10.5px; white-space: normal; }
+.meteor .mt-cls { width: 100%; border-collapse: collapse; font-size: 11px; color: var(--text); }
+.meteor .mt-cls th { font: 700 9.5px system-ui, sans-serif; letter-spacing: .08em; color: var(--muted); text-align: left;
+  padding: 2px 6px; border-bottom: 1px solid var(--line); }
+.meteor .mt-cls td { padding: 3px 6px; vertical-align: top; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  white-space: normal; }
+.meteor .mt-cls td:first-child { color: var(--muted); white-space: nowrap; }
+.meteor .mt-cls td:nth-child(2) { white-space: nowrap; color: var(--muted); }
+/* the kind tags (the ? page and the ECHOES table), in the colours of the charts */
+.meteor .mt-k { display: inline-block; padding: 0 5px; border-radius: 3px; font: 700 9.5px system-ui, sans-serif; letter-spacing: .06em;
+  line-height: 14px; border: 1px solid currentColor; background: color-mix(in srgb, currentColor 10%, transparent); white-space: nowrap; }
+.meteor .mt-k + .mt-k, .meteor .mt-satn + .mt-k, .meteor .mt-k + .mt-satn { margin-left: 4px; }
+.meteor .mt-tbl tr.mt-dim .mt-k { opacity: .8; }
+.meteor .mt-k.mt-under { color: var(--green); } .meteor .mt-k.mt-over { color: var(--amber); }
+.meteor .mt-k.mt-plane { color: var(--blue); } .meteor .mt-k.mt-sat { color: #c79bff; } .meteor .mt-k.mt-head { color: #ff9bd0; }
+@media (max-width: 1100px) { .meteor .mt-howp { grid-template-columns: 1fr; } .meteor .mt-howp > .sdg-b:first-child { grid-row: auto; } }
 .meteor .mt-echohead select { height: 20px; font-size: 10px; padding: 0 4px; }
 .meteor .mt-tbl .mt-star { width: 18px; text-align: center; padding: 0; }
 .meteor .mt-tbl td.mt-star { cursor: pointer; color: var(--dim); }
@@ -4936,6 +5068,19 @@ body.map-only #comStatus, #comPane:fullscreen #comStatus { display: flex; }
 .bpsk-tlm .bt-c { min-width: 0; }
 .bpsk-tlm .bt-c span { display: block; font-size: 10px; color: var(--dim); letter-spacing: .04em; }
 .bpsk-tlm .bt-c b { display: block; font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* DECODERS › NAVTEX (navtex.js) */
+.navtex-tbl col.c-id { width: 64px; }
+.navtex-tbl col.c-subj { width: 170px; }
+.navtex-tbl td.navtex-id { color: var(--amber); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.navtex-tbl td.navtex-subj { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.navtex-tbl td.msg { overflow-wrap: anywhere; }
+.navtex-tbl td.msg .lost { color: #ff7b6b; font-size: 11px; margin-left: 6px; }
+.navtex-tbl tbody tr:not(.navtex-full) { cursor: pointer; }
+.navtex-tbl tr.navtex-full pre { margin: 0; padding: 6px 8px; font-size: 12px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+#navtexInfo.navtex-sync { color: var(--accent); }
+.navtex-live-head { margin: 10px 0 4px; font-size: 11px; letter-spacing: .06em; }
+.navtex-live { margin: 0; padding: 6px 8px; height: 160px; overflow-y: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere;
+  border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 6px; color: var(--text); }
 /* vector maps (vectormaps.js): the section of the map settings and the tooltips */
 .vm-find { width: 140px; height: 20px; box-sizing: border-box; font: inherit; color: #dfe4ea; background: #141b26; border: 1px solid #3a4a60; border-radius: 3px; padding: 1px 4px; }
 .vm-btn { font: 11px/1 system-ui, sans-serif; color: #dfe4ea; background: #1c2533; border: 1px solid #3a4a60; border-radius: 3px; padding: 3px 8px; cursor: pointer; }
@@ -4959,7 +5104,7 @@ body.map-only #comStatus, #comPane:fullscreen #comStatus { display: flex; }
 .vm-tip .muted { color: #8fa3bd; }
 .vm-lbl { background: none; border: none; }
 .vm-lbl span { display: block; transform: translate(-50%, -50%); white-space: nowrap; text-align: center; font: 600 10px/1.15 system-ui, sans-serif; color: var(--c); text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000; }
-.vm-lbl.pt span { transform: translate(-50%, 10px); }
+.vm-lbl.pt span { transform: translate(-50%, var(--dy, 10px)); }
 .vm-lbl small { display: block; font-weight: 400; font-size: 9px; color: #cfd6df; }
 .vm-pop .leaflet-popup-content-wrapper, .vm-pop .leaflet-popup-tip { background: rgba(20, 24, 30, .92); color: #fff; }
 .vm-pop .leaflet-popup-content { margin: 8px 10px; font: 12px/1.4 system-ui, sans-serif; }
@@ -5107,3 +5252,386 @@ details[data-sec=vmaps] > .map-opts-body:empty { display: none; }
 .dbg-out { margin: 0; padding: 6px; min-height: 120px; max-height: 62vh; overflow: auto; border: 1px solid var(--line);
   border-radius: 4px; background: rgba(0, 0, 0, .35); font: 11px/1.35 ui-monospace, Consolas, monospace; white-space: pre;
   user-select: text; cursor: text; }
+.set-panel.dbg-panel.has-sub { display: flex; }
+.dbg-panel > .set-subpanel { grid-template-columns: minmax(0, 1fr); max-width: none; }   /* DEBUG sub-pages: the whole width */
+/* SETTINGS › DEBUG › ATC-AI (static/atc.js): the key row, then the transcripts whole (wrapped), the callsign at the end */
+.atc-dbg-keys { display: flex; align-items: center; gap: 8px; min-width: 0; padding-right: 24px; }
+.atc-dbg-state { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 12px; }
+.atc-dbg-list { max-height: 62vh; min-height: 120px; overflow-y: auto; font: 12px/1.4 ui-monospace, Consolas, monospace; color: var(--text);
+  user-select: text; }
+.atc-dbg-m { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.atc-dbg-nav { color: #ffd84a; font-weight: 700; }   /* a navpoint said in the transcript (its hotwords) */
+.atc-dbg-yes { color: var(--green); font-weight: 700; }
+.atc-dbg-no { color: var(--red); }
+.atc-dbg-row { display: grid; grid-template-columns: 8ch 8ch minmax(0, 1fr) 18ch 8ch; gap: 10px; padding: 2px 0; border-bottom: 1px solid var(--line); }
+.atc-dbg-t, .atc-dbg-f { color: var(--muted); white-space: nowrap; }
+.atc-dbg-x { white-space: normal; overflow-wrap: anywhere; }
+.atc-dbg-c { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.atc-dbg-cs { color: var(--amber); font-weight: 700; }
+.atc-dbg-cs.near { color: var(--accent); }
+.atc-dbg-empty { padding: 8px 0; font-family: system-ui, sans-serif; }
+/* the transcripts at the left, the prompt Whisper got at the right (the same height, each scrolls on its own) */
+.atc-dbg-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 30%); gap: 10px; }
+.atc-dbg-row { cursor: pointer; }
+.atc-dbg-row:hover { background: rgba(255, 255, 255, .04); }
+.atc-dbg-row.sel { background: rgba(255, 181, 71, .1); box-shadow: inset 2px 0 0 var(--amber); }
+.atc-dbg-prompt { max-height: 62vh; min-height: 120px; overflow-y: auto; padding-left: 10px; border-left: 1px solid var(--line);
+  font: 12px/1.4 ui-monospace, Consolas, monospace; color: var(--text); }
+.atc-dbg-ph { color: var(--amber); font: 700 10px system-ui, sans-serif; letter-spacing: .08em; margin: 2px 0 4px; }
+.atc-dbg-pk { color: var(--muted); font: 700 10px system-ui, sans-serif; letter-spacing: .08em; margin-top: 6px; }
+.atc-dbg-pt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.atc-dbg-pn { font-size: 11px; }
+.atc-dbg-pc { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 4px; }
+.atc-dbg-pc span { padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; font-size: 11px; white-space: nowrap; }
+.atc-dbg-pc span.new { border-color: var(--green); color: var(--green); }
+.atc-dbg-sep { border-top: 1px solid var(--line); margin: 8px 0 4px; }
+.atc-set-gap input[type="range"] { width: 110px; margin: 0; }
+.atc-set-gap .value { display: inline-block; width: 5ch; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text); }
+.atc-set-row { display: grid; grid-template-columns: 12ch minmax(0, 1fr); gap: 8px; align-items: start; font-size: 11px; color: var(--muted); }
+.atc-set-row > span { display: flex; align-items: center; gap: 4px; padding-top: 3px; white-space: nowrap; }
+.atc-set-row textarea, .atc-set-row input[type="text"] { width: 100%; box-sizing: border-box; font: 12px/1.35 ui-monospace, Consolas, monospace; resize: vertical; }
+
+/* IQ PLAYER (static/iqplay.js): the bar above the tabs, the virtual dongle (blue, blinking) on the VFO, OPEN window */
+.iqp-bar { display: flex; align-items: center; gap: 8px; padding: 4px 8px; margin-bottom: 4px; border: 1px solid rgba(255, 140, 26, .55);
+  border-radius: 4px; background: rgba(255, 140, 26, .08); font: 12px system-ui, sans-serif; color: var(--text); min-width: 0; }
+.iqp-bar[hidden] { display: none; }
+.iqp-tag { color: var(--orange); font-weight: 700; letter-spacing: .06em; white-space: nowrap; }
+.iqp-time { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.iqp-seek { flex: 1 1 200px; min-width: 120px; accent-color: var(--orange); }
+.iqp-name { flex: 0 1 auto; min-width: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iqp-info { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.iqp-info.error { color: var(--red); }
+.iqp-back { margin-left: auto; white-space: nowrap; }
+.vfo-stat.iqplay { color: #4fa3ff; text-shadow: none; }
+.vfo-stat.iqplay .usb-icon { filter: drop-shadow(0 0 3px rgba(79, 163, 255, .8)); }
+.recs-table tbody tr.noplay:has(.iqp-row-ico) { cursor: pointer; }
+.iqp-row-ico .pp-ico { fill: #b693ff; }
+.iqp-row-ico.on .pp-ico { fill: var(--orange); }
+.iqp-dlg { position: fixed; inset: 0; z-index: 40; display: flex; align-items: flex-start; justify-content: center; padding-top: 8vh;
+  background: rgba(0, 0, 0, .45); }
+.iqp-dlg[hidden] { display: none; }
+.iqp-dlg-box { width: 640px; max-width: 92vw; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 6px; background: #10151c;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .6); font: 12px system-ui, sans-serif; color: var(--text); }
+.iqp-dlg-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; color: var(--orange); letter-spacing: .05em; }
+#iqpDlgPath { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
+.iqp-dlg-list { list-style: none; margin: 0; padding: 0; height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; }
+.iqp-dlg-list li { display: flex; align-items: center; gap: 6px; padding: 3px 8px; cursor: pointer; white-space: nowrap; }
+.iqp-dlg-list li:hover { background: rgba(255, 255, 255, .06); }
+.iqp-dlg-list li.dir { color: var(--yellow); }
+.iqp-dlg-list li.file span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.iqp-dlg-list li.none { color: var(--dim); cursor: default; }
+.iqp-dlg-list .recs-dir-ico { width: 14px; height: 11px; fill: currentColor; flex: none; }
+.iqp-dlg .sz { color: var(--muted); font-variant-numeric: tabular-nums; }
+.iqp-dlg-file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
+.iqp-dlg-file[hidden] { display: none; }
+.iqp-dlg-name { flex: 1 0 100%; color: var(--orange); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iqp-dlg-file input { width: 110px; }
+.iqp-dlg-msg { color: var(--amber); min-height: 1em; }
+
+/* GRAVES REC (static/meteor_rec.js): the REC key red while the echoes are recorded */
+.mt-reck.rec-on { color: var(--red); border-color: color-mix(in srgb, var(--red) 70%, transparent); }
+
+/* REC IQ recording: only its LED blinks (blue), the key itself not pressed, no frame or glow (as PLAY) */
+#recIqBtn.on, #recIqBtn.armed { color: #eef1f5; border-color: var(--line2); box-shadow: var(--key-raised); transform: none;
+  background: linear-gradient(var(--led), var(--led)) var(--led-at),
+    radial-gradient(closest-side, color-mix(in srgb, var(--led) 70%, transparent), transparent) var(--led-glow),
+    linear-gradient(180deg, #4a5059 0%, #30343b 50%, #24272c 100%); }
+
+/* RECORDINGS tab (PLAY key) in the look of STATION: FOLDER | PLAYER | SHOW, the list of recordings under them, all in
+   the blue of the LED of PLAY / REC IQ */
+#recsPane .sdg-b { --bc: color-mix(in srgb, var(--rec-iq) 70%, #fff); }
+#recsPane .recs-blocks { flex: none; display: grid; gap: 8px; grid-template-columns: 560px minmax(300px, 1fr) minmax(220px, .8fr) minmax(170px, auto);
+  align-items: stretch; }
+#recsPane .recs-blocks > .sdg-b { min-width: 0; padding: 5px 30px 6px 8px; }
+#recsPane .sdg-b .chips { align-items: center; }
+/* FOLDER: ↑ TODAY ⟳ and the path in one row; the column is as wide as the longest path
+   (RECORDINGS › 2026 › September › 25 · Wed › iq), so nothing wraps or moves */
+#recsPane .recs-dirrow { flex-wrap: nowrap; }
+#recsPane .recs-dirrow .recs-path { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+#recsPane .recs-path .key { flex: none; }
+#recsPane .sdg-b .chips > .key { flex: none; width: auto; height: auto; min-height: 22px; white-space: nowrap; overflow: visible; }   /* the text stays inside the key */
+#recsPane .sdg-b > small { color: var(--dim); font-size: 10.5px; white-space: normal; }
+#recsPane .recs-player { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
+#recsPane .recs-player audio { flex: 1 1 0; min-width: 160px; height: 30px; }
+#recsPane .recs-now { flex: 1 1 0; max-width: none; min-width: 0; }
+#recsPane .recs-b-show .recs-filter { flex: 1 1 auto; width: auto; min-width: 0; }
+#recsPane .recs-b-list { flex: 1 1 0; min-height: 0; min-width: 0; padding: 5px 8px 6px; }
+#recsPane .recs-b-list > .recs-body { flex: 1 1 0; min-height: 0; overflow: auto; padding: 0; border: 0; background: transparent; }
+#recsPane .recs-table th { background: #0b1018; }
+#recsPane .recs-table .sel input { accent-color: var(--rec-iq); }
+#recsPane .recs-table tbody tr.dir .recs-dir-ico { fill: var(--yellow); }
+@media (max-width: 1200px) { #recsPane .recs-blocks { grid-template-columns: 560px 1fr; } #recsPane .recs-b-play { grid-column: 1 / -1; } }
+
+/* ===== FR24 RECEIVER (static/fr24.js, fr24.py): SETTINGS page, the F tag and the cyan aircraft of DECODERS › ADS-B ===== */
+.set-panel.fr24-panel { display: block; }
+.fr24-panel .sats-row { flex-wrap: wrap; align-items: center; }
+.fr24-panel #fr24Info.err, .fr24-stat .err { color: #ff6b5e; }
+.fr24-stat { margin: 8px 0 4px; border-collapse: collapse; font-size: 12px; }
+.fr24-stat th { text-align: left; font-weight: 600; color: var(--muted, #8a929c); padding: 2px 14px 2px 0; white-space: nowrap; }
+.fr24-stat td { padding: 2px 0; }
+.fr24-tag { margin-left: 4px; padding: 0 3px; border: 1px solid #8a929c; border-radius: 3px; font-size: 10px; color: #c8d0d8; }
+.fr24-tag.only { border-color: #5ee6e6; color: #5ee6e6; }
+.fr24-c { color: #5ee6e6; }
+.adsb-plane.fr24:not(.sel):not(.old):not(.emerg) svg { fill: #5ee6e6; }
+.fr24-ml b { color: #5ee6e6; }
+.ais-ml-head.fr24-c { margin-top: 6px; }
+
+/* ===== AUDIO › ATC (static/atc.js, atc.py): the key and the subtitle in the AD under the clock ===== */
+#atcKey.atc-load { animation: atc-blink 1s steps(1, end) infinite; }
+#atcKey.atc-busy { animation: atc-blink .4s steps(1, end) infinite; }   /* transcribing a transmission */
+#atcKey.atc-off { opacity: .4; cursor: default; }   /* not in AM on the airband: as :disabled, but its tooltip shows */
+#atcKey.atc-err { color: #ff5a4f; }
+@keyframes atc-blink { 50% { opacity: .45; } }
+.ad-atc[hidden] { display: none !important; }
+.ad-atc { display: flex; flex-direction: column; height: 100%; padding: 0 6px; overflow: hidden; text-align: left; }
+.ad-atc-head { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; font: 10px/13px ui-monospace, Consolas, monospace; }
+.ad-atc-tag { padding: 0 4px; border: 1px solid currentColor; border-radius: 3px; color: var(--amber); font: 800 9px/11px system-ui, sans-serif; }
+.ad-atc-call { color: #5ee6e6; font-weight: 700; }
+.ad-atc-st { margin-left: auto; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.ad-atc-st.err { color: #ff5a4f; }
+.ad-atc-text { color: var(--text); font: 11px/12px system-ui, sans-serif; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.atc-cs { color: #5ee6e6; font-weight: 700; }
+.atc-cs.fuzzy { color: #9fd8d8; font-weight: 600; text-decoration: underline dotted; }
+.ad-atc-call:not(.map) { opacity: .6; }
+.ad-atc-call.map { cursor: pointer; text-decoration: underline; }
+/* ATC: the AD shows only the state; the transmission (big callsign, whole text, map match) is a box at the bottom right
+   of the COMPOSITE map */
+.ad-atc { justify-content: center; }
+.ad-atc-head { line-height: 18px; }
+.ad-atc-st.big { margin-left: 0; font: 600 12px/18px system-ui, sans-serif; color: var(--text); }
+.ad-atc-call { font: 800 15px/18px ui-monospace, Consolas, monospace; letter-spacing: .02em; }
+.atc-map-box { display: flex; flex-direction: column; gap: 3px; width: 420px; max-width: calc(100vw - 40px); padding: 4px 9px 6px;
+  background: rgba(8, 12, 16, .92); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .55); text-align: left; }
+.atc-map-box[hidden] { display: none !important; }
+.atc-map-box .ad-atc-head .ad-atc-st { margin-left: auto; }
+.atc-map-box .ad-atc-text { display: block; -webkit-line-clamp: unset; font: 13px/17px system-ui, sans-serif; }
+.ad-atc-match { font: 11px/15px system-ui, sans-serif; border-top: 1px solid var(--line); padding-top: 3px; }
+.ad-atc-ok { color: #6cff9c; font-weight: 700; }
+.ad-atc-no { color: #ffb347; font-weight: 600; }
+.ad-atc-bynum { color: #ffd84a; }
+
+/* ===== COMPOSITE: multiselect and STCA (stca.js) ===== */
+.stca-lbl { pointer-events: none; }
+.stca-lbl span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; padding: 0 5px; border-radius: 3px; font: 600 11px/16px system-ui, sans-serif; color: #fff; background: color-mix(in srgb, var(--stc, #ff2a2a) 60%, #000 40%); border: 1px solid var(--stc, #ff2a2a); }
+.stca-lbl.now span { animation: stca-blink 1s steps(2, start) infinite; }
+.stca-lbl.sel span { font-weight: 500; color: var(--stc, #ff8c1a); background: rgba(10, 13, 18, .8); }
+.stca-ring.blink { animation: stca-blink 1s steps(2, start) infinite; }
+@keyframes stca-blink { 50% { opacity: .25; } }
+.com-side .stca-head { display: flex; align-items: center; gap: 8px; color: var(--stc, #ff5a5a); }
+.com-side .stca-head.sel { margin-top: 6px; }
+.com-side .stca-head .key { margin-left: auto; }
+.com-side .stca-t { width: 100%; border-collapse: collapse; margin: 2px 0; }
+.com-side .stca-t th { text-align: left; font-weight: 500; color: var(--muted, #8fa3bd); padding: 1px 6px 1px 0; }
+.com-side .stca-t td { padding: 1px 6px 1px 0; white-space: nowrap; }
+.com-side .stca-t tr.sel td { color: var(--stc, #ff8c1a); }
+.com-side .stca-t tr.stca-row td { color: var(--stc, #ff6a6a); }
+.com-side .stca-t tr.stca-row[data-stca] { cursor: pointer; }
+.com-side .stca-t tr.stca-row.now td { font-weight: 700; }
+.com-side .stca-x { padding: 0 4px; border: 0; background: none; color: #8fa3bd; cursor: pointer; }
+.com-bar button.stca-on { color: #0b0f14; background: #6cb8ff; border-color: #6cb8ff; }
+.com-bar .stca-n { margin-left: auto; color: #8fa3bd; }
+.com-bar .stca-n.on { color: #ff5a5a; font-weight: 700; }
+
+/* aircraft label: climbing / descending arrow right after the level (COMPOSITE) */
+.map-vs { margin-left: 1px; font-weight: 700; }
+.map-vs.up { color: #7dff9a; }
+.map-vs.dn { color: #ffb35a; }
+
+/* ===== COMPOSITE: the panel right of the map in the STATION look (blocks as .sdg-b), nothing wider than the panel ===== */
+.cs-blk { display: flex; flex-direction: column; gap: 3px; min-width: 0; margin-bottom: 6px; padding: 6px 8px; border-radius: 6px;
+  border: 1.5px solid var(--line); background: rgba(255, 255, 255, .02); font-size: 11px; color: var(--muted); }
+.cs-blk.bad { border-color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); }
+.cs-blk.stca-blk { border-color: color-mix(in srgb, var(--stc) 60%, transparent); }
+.com-side .cs-blk .com-kind { margin: 0; font: 700 10px system-ui, sans-serif; letter-spacing: .08em; color: var(--muted); }
+.com-side .cs-blk .stca-head { color: var(--stc); }
+.cs-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.cs-head img { flex: none; width: 18px; height: 12px; object-fit: cover; border-radius: 2px; align-self: center; }
+.cs-call { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 800 16px/20px ui-monospace, Consolas, monospace; color: var(--text); letter-spacing: .02em; }
+.cs-type { flex: none; font: 700 11px ui-monospace, Consolas, monospace; color: #6cb8ff; }
+.cs-age { flex: none; margin-left: auto; font-size: 10px; }
+.cs-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
+.cs-v { min-width: 0; padding: 2px 5px; border: 1px solid var(--line); border-radius: 4px; background: rgba(0, 0, 0, .2); }
+.cs-v > b { display: block; font: 700 9px system-ui, sans-serif; letter-spacing: .06em; color: var(--muted); }
+.cs-v > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 700 13px/16px ui-monospace, Consolas, monospace; color: var(--text); }
+.cs-sub, .cs-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.cs-parts > summary { cursor: pointer; font: 700 10px system-ui, sans-serif; letter-spacing: .08em; color: var(--muted); }
+.com-side .cs-parts .com-parts { table-layout: fixed; }
+.com-side .cs-parts .com-parts td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.com-side .cs-parts .com-parts td:nth-child(1) { width: 48px; }
+.com-side .cs-parts .com-parts td:nth-child(2) { width: 52px; }
+.com-side .cs-parts .com-parts td:nth-child(4) { width: 56px; }
+.com-side .cs-parts .com-parts td:nth-child(3) { white-space: normal; overflow-wrap: anywhere; }   /* the identifiers wrap, never cut */
+/* the sources line of the detail: the text cut with …, the adsb.fi / adsb.lol links always whole at its end */
+.cs-src { display: flex; gap: 6px; min-width: 0; font-size: 11px; }
+.cs-src-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-links { flex: none; white-space: nowrap; }
+/* STCA and the selection of several: fixed columns, cut with … */
+.com-side .cs-blk .stca-t { table-layout: fixed; margin: 0; font-variant-numeric: tabular-nums; }
+.com-side .cs-blk .stca-t td, .com-side .cs-blk .stca-t th { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 4px; }
+.stca-t col.w-n { width: 40px; }
+.stca-t col.w-x { width: 22px; }
+.stca-t col.w-when { width: 54px; }
+.stca-t col.w-sep { width: 84px; }
+/* the lists: the heading as a STATION block title, the counts short; columns of a fixed width, the name takes the rest */
+.com-lsec > summary { font: 700 10px system-ui, sans-serif; letter-spacing: .08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.com-lsec > summary .com-lcount { font-size: 10px; }
+.com-lt { font-variant-numeric: tabular-nums; }
+.com-lt thead th.c-name { width: auto; }
+.com-lt th.c-type { width: 44px; } .com-lt th.c-alt { width: 46px; } .com-lt th.c-spd { width: 36px; }
+.com-lt th.c-ad { width: 66px; } .com-lt th.c-age { width: 42px; } .com-lt th.c-sq { width: 40px; }
+.com-lt th.c-reg { width: 60px; } .com-lt th.c-id { width: 56px; } .com-lt th.c-desc { width: 84px; }
+.com-lt th.c-src { width: 70px; } .com-lt th.c-freq { width: 58px; } .com-lt th.c-vs { width: 42px; }
+.com-lt th.c-temp { width: 42px; } .com-lt th.c-rh { width: 40px; } .com-lt th.c-state { width: 62px; }
+.com-lt th.c-land { width: 72px; } .com-lt th.c-crs { width: 40px; } .com-lt th.c-nav { width: 72px; }
+.com-lt th.c-dest { width: 62px; } .com-lt th.c-call { width: 56px; }
+.com-lt td.c-name b { font-family: ui-monospace, Consolas, monospace; }
+
+/* ===== COMPOSITE map: a small photo of the selected aircraft (static/acphoto.js, Planespotters.net) ===== */
+.cs-photo { position: relative; display: block; margin: 5px 0 4px; overflow: hidden; border-radius: 6px; background: #000; }
+.cs-photo[hidden] { display: none; }
+.cs-photo img { display: block; width: 100%; height: auto; max-height: 150px; object-fit: cover; }
+.cs-photo span { position: absolute; right: 4px; bottom: 3px; max-width: calc(100% - 8px); overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; padding: 0 5px; border-radius: 3px; background: rgba(0, 0, 0, .55); color: #e8eef4; font: 10px/1.5 system-ui, sans-serif; }
+
+/* ---------- DRM mode (static/drm.js): the DRM tab in blocks like SETTINGS › STATION, the tall DRM key ---------- */
+/* MODE: DRM in the 6th column, upper row (FM WFM LSB AM SAM DRM / DAB DSD USB CW DSB –); the place under it stays free */
+.r-keys #modes [data-v="DRM"] { grid-column: 6; grid-row: 1; }
+/* blocks: SYNC SIGNAL MODE CODING CHANNEL SERVICE(2) / TEXT(5) SERVICES(2); the rows as high as their content: every block
+   always has the same lines ("–" while empty), so nothing jumps when data comes */
+.drm-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 2fr); grid-template-rows: auto auto;
+  gap: 8px; margin: 8px 0; }
+.drm-grid .sdg-b { overflow: hidden; }
+.drm-grid .sdg-b.drm-wide { grid-column: 1 / 6; }
+.drm-grid .sdg-b.drm-svc { grid-column: 6; grid-row: 1; }
+.drm-grid .sdg-b.drm-svcs { grid-column: 6; grid-row: 2; }
+.drm-grid .sdg-b .chips { flex-wrap: nowrap; overflow: hidden; }
+.drm-grid .sdg-b .chips .sdg-c { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drm-grid .drm-label { font-size: 14px; }
+.drm-grid .drm-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 12px; }
+.drm .c-drm-st { width: 160px; }
+.drm .c-drm-snr { width: 70px; }
+.drm .c-drm-mode { width: 70px; }
+.drm .c-drm-aud { width: 100px; }
+.drm td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ===== Country of a callsign (static/callcty.js): FT8 TO / FROM columns, WSPR Country column, the map popups ===== */
+.callcty { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font: 11px system-ui, sans-serif; color: var(--muted); vertical-align: middle; }
+.callcty img { width: 18px; height: 13px; object-fit: cover; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .15); }
+.ft8-tbl col.c-cty { width: 56px; }
+.wspr-tbl col.c-cty { width: 150px; }
+/* CW skimmer: CTY column (flag + code) right after CALL */
+.cw-st col.c-cty { width: 60px; }
+.cw-st td.cty { text-overflow: ellipsis; }
+.cw-st td.cty .callcty { display: inline; margin-left: 0; }
+.cw-st td.cty .callcty img { margin-right: 4px; vertical-align: -2px; }
+.ft8 .ft8-tbl:not(.wspr-tbl) td.cty,.ft8 .ft8-tbl:not(.wspr-tbl) th.cty { padding-left: 4px; padding-right: 4px; }
+/* in a table cell inline (not flex), so a long name is cut with … (the whole name is in the tooltip of the cell) */
+.ft8-tbl td.cty .callcty { display: inline; margin-left: 0; }
+.ft8-tbl td.cty .callcty img { margin-right: 5px; vertical-align: -2px; }
+
+/* ===== SETTINGS › SPYSERVER (spyshare.js): one block per VFO, its SpyServer and clients ===== */
+.set-panel.spy-panel { display: block; }
+.spy-panel .row > span:last-child { display: flex; gap: 6px; }
+.spy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 10px; margin: 8px 0; }
+.spy-b > b { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
+.spy-b > b > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spy-b .spy-st { font-weight: 600; letter-spacing: 0; text-transform: none; }
+.spy-b.bad .spy-st { color: var(--red); }
+.spy-ctl { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; white-space: nowrap; font-size: 12px; }
+.spy-ctl input[type="number"] { width: 5.5em; }
+.spy-ctl button { margin-left: auto; }
+.spy-b .spy-addr { font: 700 12px ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--text); min-height: 1.3em; }
+.spy-b .spy-band { font-size: 11px; color: var(--muted); min-height: 1.3em; }
+.spy-b .spy-band[id^="spyDir_"] { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* whole text in the tooltip */
+.spy-cl { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11.5px; margin-top: 2px; }
+.spy-cl col.c-n { width: 40%; }
+.spy-cl th { text-align: left; font-weight: 600; color: var(--muted); padding: 1px 4px 1px 0; }
+.spy-cl td { padding: 1px 4px 1px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 1.45em; }
+.spy-cl tr.empty td { color: var(--muted); }
+.spy-top { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 10px; margin: 8px 0; }
+.spy-fw { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11.5px; }
+.spy-fw td { padding: 1px 4px 1px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 1.45em; }
+.spy-fw td.ok { color: var(--accent); font-weight: 700; }
+.spy-fw td.err, .spy-b .spy-band.err { color: var(--red); }
+.spy-fw tr.empty td { color: var(--muted); }
+.spy-cmd { margin: 0; padding: 6px; height: 7.4em; overflow: auto; white-space: pre; font: 11px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  background: color-mix(in srgb, var(--text) 5%, transparent); border-radius: 4px; user-select: all; }
+.spy-dir > label { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.spy-dir > label input { flex: 1; min-width: 0; }
+.spy-dir a.spy-st { color: var(--accent); }
+.spy-ctl .spy-txt { width: 8em; min-width: 0; }
+.spy-ctl .spy-cov { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; }
+.spy-ctl .spy-cov input[type="number"] { width: 4.2em; }
+.spy-ctl .spy-txt.wide { flex: 1; width: auto; }
+@media (max-width: 900px) { .spy-top { grid-template-columns: 1fr; } }
+.spy-cmd.one { height: auto; min-height: 1.4em; white-space: pre-wrap; word-break: break-all; }
+/* VFO display: a SpyServer client listens on this VFO (spyshare.js); cyan, amber when it controls the dongle */
+.spy-tag { display: inline-flex; align-items: center; gap: 1px; color: #5ee6e6; cursor: pointer; flex: none;
+  filter: drop-shadow(0 0 3px rgba(94, 230, 230, .7)); }
+.spy-tag[hidden] { display: none; }
+.spy-tag svg { display: block; height: 1.15em; width: auto; }
+.spy-tag b { font: 800 .75em/1 system-ui, sans-serif; }
+.spy-tag.ctl { color: var(--amber); filter: drop-shadow(0 0 3px rgba(255, 181, 71, .8)); }
+.spy-tag:hover { filter: brightness(1.35); }
+
+/* ---------- MULTIWATCH: SETTINGS › VFO › AUDIO (multiwatch.js) ---------- */
+.set-audio .set-chain > .set-mw { flex-basis: 300px; }
+.mw-list { height: 176px; overflow-y: auto; margin: 4px 0 6px; }   /* 8 rows, more scroll: the block does not grow */
+.mw-tab { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.mw-tab td { padding: 1px 3px; height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mw-tab td:nth-child(1) { width: 20px; font-weight: 700; }
+.mw-tab td:nth-child(3) { width: 54px; text-align: right; color: var(--muted); }
+.mw-tab td:nth-child(4) { width: 34px; text-align: right; color: var(--dim); }
+.mw-tab td:nth-child(n+5) { width: 28px; text-align: center; padding: 1px; }
+.mw-tab .key.small { min-width: 0; width: 24px; height: 18px; padding: 0; line-height: 16px; font-size: 11px; }
+.mw-tab tr.mw-open .mw-db { color: var(--ok); }
+
+/* ---------- colour editor of the spectrum / waterfall schemes (colorsedit.js), styled as the settings panel ---------- */
+.ce-pop { position: fixed; z-index: 60; width: 232px; padding: 8px 10px; box-sizing: border-box; border-radius: 6px;
+  background: rgba(8, 12, 16, .94); border: 1px solid rgba(255, 181, 71, .7); box-shadow: 0 2px 10px rgba(0, 0, 0, .7);
+  color: #cfd6df; font: 11px system-ui, sans-serif; user-select: none; }
+.ce-pop[hidden] { display: none; }
+.ce-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.ce-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 700 10px system-ui, sans-serif; letter-spacing: .12em; color: var(--yellow); }
+.ce-close { flex: none; width: 20px; height: 18px; padding: 0; border-radius: 3px; cursor: pointer; background: transparent;
+  border: 1px solid #44474d; color: #8b95a1; font-size: 10px; line-height: 16px; }
+.ce-close:hover { border-color: var(--yellow); color: var(--yellow); }
+.ce-grad { position: relative; height: 14px; border-radius: 2px; margin-bottom: 6px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15); }
+.ce-grad.ce-spec { height: 28px; }
+.ce-grad svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ce-lbl { color: #8b95a1; margin-bottom: 3px; }
+.ce-stops { max-height: 240px; overflow-y: auto; }
+.ce-row { display: flex; align-items: center; gap: 4px; height: 22px; }
+.ce-row input[type=color] { flex: none; width: 34px; height: 18px; padding: 0; border: 1px solid #44474d; border-radius: 3px;
+  background: transparent; cursor: pointer; }
+.ce-pos { width: 44px; height: 16px; padding: 0 3px; box-sizing: border-box; border: 1px solid #44474d; border-radius: 3px;
+  background: #0d1116; color: #cfd6df; font: 11px ui-monospace, Consolas, monospace; text-align: right; }
+.ce-pos:disabled { color: #5d646d; }
+.ce-u { color: #8b95a1; margin-right: auto; }
+.ce-row .ce-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ce-x, .ce-add { flex: none; width: 20px; height: 18px; padding: 0; border-radius: 3px; cursor: pointer; background: transparent;
+  border: 1px solid #44474d; color: #cfd6df; font-size: 11px; line-height: 16px; }
+.ce-x:hover:not(:disabled), .ce-add:hover:not(:disabled) { border-color: var(--yellow); color: var(--yellow); }
+.ce-x:disabled, .ce-add:disabled { opacity: .3; cursor: default; }
+.ce-bgrow { margin-top: 4px; border-top: 1px solid #2a2e34; padding-top: 4px; height: 24px; }
+.ce-foot { display: flex; justify-content: flex-end; margin-top: 6px; }
+.ce-foot .key { height: 20px; padding: 0 10px; font-size: 10px; }
+
+/* ===== Compact keys (1.2): the function keys and the BANK / VFO / MUTE / CUE keys 22 px high, the legend 700 10px .04em ===== */
+.r-keys .keys { grid-template-rows: repeat(2, 22px); }
+.r-keys .kgroup[data-g="AUDIO"] .keys { grid-template-rows: repeat(3, 22px); }
+.r-keys .keys:has(> #atuKey), .r-keys .keys:has(> #decKey), .r-keys .keys:has(> #propKey) { grid-template-rows: 22px; }
+.r-keys .kgroup[data-g="DECODE"] .keys:has(> #decKey) { grid-template-rows: none; grid-auto-rows: 22px; }
+.r-keys .keys button, html.compact .r-keys .keys button, html.compact .r-keys .key {
+  min-width: 40px; height: 22px; padding: 4px 4px 0; font: 700 10px/1.2 system-ui, sans-serif; letter-spacing: .04em; }
+.r-keys #atuKey, .r-keys #decKey, .r-keys #propKey { height: 22px; }
+.r-keys .keys button.pass-key, html.compact .r-keys .keys button.pass-key { padding-top: 5px; padding-bottom: 0; }
+.r-keys .pass-icon { height: 7px; }
+.r-keys .pass-val { line-height: 8px; font-size: 8px; }
+/* the BANK, VFO, MUTE and CUE keys under the VFO windows: the same height and legend, their widths as they were */
+.vfo-keys .vfo-sel, .vfo-keys .vfo-cuekey, .vfo-keys .vfo-mutekey, .vfo-banks .vfo-bank {
+  height: 22px; padding-top: 4px; font: 700 10px/1.2 system-ui, sans-serif; }

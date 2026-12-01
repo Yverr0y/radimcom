@@ -16,6 +16,7 @@ import scipy.fft as scipy_fft
 from collections import deque
 
 import audiofx
+import multiwatch
 import nrx
 import wfcomp
 from autotune import AutoTune
@@ -31,19 +32,26 @@ DECIM = 64            # input rate / DECIM = channel and audio rate
 READ_SAMPLES = 131072  # samples per read (~85 ms at 1.536 MS/s)
 WIDE_EDGE = 0.1        # wide noise: this part of the band at each edge is left out (the roll-off of the SDR's filter)
 WIDE_DC = 0.005        # ... and this part around the centre (what is left of the DC spike)
-WF_BINS = 1024        # points in the waterfall line sent to the browser
+WF_BINS = 2048        # points in the waterfall line sent to the browser (about the width of the window, as SDR#)
 WF_FFT = 32768        # fine FFT (47 Hz/point at 1.536 MS/s); the zoom takes a section of it
-WF_SEGMENTS = READ_SAMPLES // WF_FFT
-ZOOMS = (1, 2, 4, 8, 16, 32, 64)   # at 32× the section has exactly WF_BINS points of the fine FFT
+UPSAMPLED_KEEP = 0.85 # an upsampled band (a narrow SpyServer): the part of it shown, the filter skirts beyond are filled
+# SpyServer FFT (Full IQ off): own dB (WF_FFT bins) = byte x range / 255 + this, until it is matched to the narrow I/Q
+# (measured on an Airspy HF+ server at FFT_DB_OFFSET -40 and 23 Hz bins: noise byte ~79 = -90 dB)
+SPY_FFT_CAL = -137.0
+WF_SEGMENTS = READ_SAMPLES // WF_FFT   # = waterfall rows per block: one row per FFT, not their average (as SDR#)
+ZOOMS = (1, 2, 4, 8, 16, 32, 64)   # at 16× the section has exactly WF_BINS points of the fine FFT (32×: doubled)
 WF_FFT2 = 2 * WF_FFT  # 64×: a finer FFT (23 Hz/point at 1.536 MS/s, 3 segments with 50 % overlap), only when needed
 WF_DB_MIN = -130.0
 WF_DB_STEP = 0.5
-MODES = ("AM", "FM", "WFM", "LSB", "USB", "CW", "DSD")
+MODES = ("AM", "FM", "WFM", "LSB", "USB", "CW", "DSD", "DRM")
+TNF_MODES = ("AM", "LSB", "USB", "CW")      # the tracking notches act only in these (static/app.js renderAudioFx)
 DSD_MODE = "DSD"       # digital voice (dsd.py): FM discriminator to the decoder, its voice to the audio output
 DSD_BW = 12500.0       # channel width of the DSD mode; fixed, 12.5 kHz covers the protocols it decodes
 # FILTER of the DSD tab: the filter before the discriminator can be narrower than the channel (DMR occupies about
 # ±4.5 kHz: less noise into the decoder on a weak signal); the scale of the discriminator stays that of DSD_BW
 DSD_FILTERS = (12500.0, 11000.0, 10000.0, 9000.0, 8000.0)
+DRM_MODE = "DRM"       # digital broadcasting (drm.py): the channel baseband to Dream, its audio to the output
+DRM_BW = 10000.0       # channel width of the DRM mode; fixed (S-meter, the channel on the waterfall)
 UPCONV_MAX_HZ = 30e6   # in auto mode only HF (below 30 MHz) goes through the upconverter
 TUNER_MIN_HZ = 24e6    # R820T tuner range without a converter
 V4_MIN_HZ = 0.5e6      # RTL-SDR Blog V4: HF direct (its driver switches on the built-in upconverter below 28.8 MHz)
@@ -1681,7 +1689,8 @@ def channel_setup(chan, c, mode, bw, dsd=False):
     chan.sam_sb = c.get("sam_sb", "dsb") if c.get("sam_sb") in SAM_SIDEBANDS else "dsb"
     chan.nr.level = chan.nr4.level = int(c.get("dnr_level", DNR_LEVEL_DEFAULT))
     chan.nr_algo = c.get("dnr_algo", nrx.ALGO_DEFAULT) if c.get("dnr_algo") in nrx.ALGOS else nrx.ALGO_DEFAULT
-    chan.tnf_offsets = [n - c["tune_hz"] for n in c.get("tnf_hz", [])] if c.get("tnf") else []
+    # TNF only in AM, SSB and CW (the key is dimmed in the other modes; the notches are kept for them)
+    chan.tnf_offsets = [n - c["tune_hz"] for n in c.get("tnf_hz", [])] if c.get("tnf") and mode in TNF_MODES and not dsd else []
     chan.tnf_width = float(c.get("tnf_width", audiofx.TNF_WIDTH_DEFAULT_HZ))
     chan.apf_on = bool(c.get("apf", False))
     chan.apf_width = int(c.get("apf_width", audiofx.APF_WIDTH_DEFAULT))
@@ -1713,11 +1722,13 @@ def wide_noise_db(power):
 class Receiver:
     """Thread that reads from the dongle and produces waterfall lines and audio."""
 
-    def __init__(self, cfg, on_row, on_audio, on_status, on_baseband=None, on_demod=None, on_meter=None, on_dsd=None):
+    def __init__(self, cfg, on_row, on_audio, on_status, on_baseband=None, on_demod=None, on_meter=None, on_dsd=None,
+                 on_drm=None):
         self.cfg = cfg
         cfg.setdefault("bandwidth", {}).setdefault("CW", 500)
         cfg["bandwidth"].setdefault("WFM", 200000)
         cfg["bandwidth"][DSD_MODE] = DSD_BW
+        cfg["bandwidth"][DRM_MODE] = DRM_BW
         sq = cfg.get("squelch")
         if not isinstance(sq, dict):               # older version: one level for FM and WFM
             cfg["squelch"] = {} if sq is None else {"FM": float(sq), "WFM": float(sq)}
@@ -1728,6 +1739,9 @@ class Receiver:
         self.on_baseband = on_baseband
         self.on_demod = on_demod
         self.on_dsd = on_dsd      # DSD mode: gets the discriminator, returns the voice
+        self.on_drm = on_drm      # DRM mode: gets the channel baseband, returns the decoded audio
+        self.on_voice = None      # (audio float, squelch envelope or None = open, rate): app.py sets it (ATC)
+        self.sq_env = None
         self.on_raw = None        # raw dongle samples (VDL2), set by app.py
         self.want_rows = None     # () -> bool, set by app.py: False = no browser takes the waterfall rows (all paused / none)
         self.on_spurs = None      # LEARN finished: the settings have to be saved, set by app.py
@@ -1766,10 +1780,16 @@ class Receiver:
         # VFO chaining (iqshare.py): the owner of the dongle sends its blocks to iq_server (set by app.py);
         # a chained VFO (cfg["chain"]) follows the owner's centre, LO and sample rate.
         self.iq_server = None
+        self.spy_server = None      # SpyServer of this VFO for SDR# / SDR++ (spyshare.py, set by app.py)
         self.shared_lo = None
         self.out_of_band = False
+        # IQ PLAYER (iqplay.py): a file played instead of the dongle; set by app.py, the VFO's own settings kept aside
+        self.player = None
+        self.iq_saved = None
+        self.iq_snapshot = None     # the whole setting before the file: BACK TO VFO puts it back (iqplay.py)
         self.atune = AutoTune(self._autotune_done)   # ATU: click -> exact carrier (autotune.py)
         self.scan = Scanner()                        # SCAN tab: memory scanner (scanner.py), runs in _loop
+        self.mw = multiwatch.MultiWatch(self)        # MULTIWATCH: more demodulators in the band (multiwatch.py)
 
     def _autotune_done(self, old_hz, new_hz):
         """Autotune result (from its thread): retune only if nobody has tuned elsewhere meanwhile."""
@@ -1779,6 +1799,11 @@ class Receiver:
     @property
     def chained(self):
         return bool(self.cfg.get("chain"))
+
+    @property
+    def follows(self):
+        """The centre and the sample rate come from elsewhere: the owner VFO (chained) or an IQ file (IQ PLAYER)."""
+        return self.chained or self.player is not None
 
     # --- control from the web page (applied in the receiver thread between reads) ---
 
@@ -1807,6 +1832,12 @@ class Receiver:
                 for k in ("lo_offset_hz", "upconv", "ppm"):
                     if k in changes:
                         self.cfg[k] = changes[k]
+                if self.pending.pop("iq_stop", None) and self.player is not None:
+                    # IQ PLAYER, BACK TO VFO while in error: no loop to take it, so at once
+                    self.player = None
+                    self.cfg.update(self.iq_saved or {})
+                    self.iq_saved = None
+                    self._wake.set()
 
     @property
     def fs(self):
@@ -1822,6 +1853,8 @@ class Receiver:
 
     @property
     def lo(self):
+        if self.player is not None:
+            return 0.0                              # IQ file: its centre is the real frequency
         if self.chained and self.shared_lo is not None:
             return self.shared_lo                   # the owner VFO decides the upconverter LO
         return self.lo_for(self.cfg["tune_hz"])
@@ -1892,7 +1925,7 @@ class Receiver:
         elif n % USB_RESET_EVERY == 0:
             self._log(f"error: {err} (still failing, attempt {n})")
         self.fail_last = err
-        if self.cfg.get("driver", "rtl") == "rtl" and not self.chained and (
+        if self.cfg.get("driver", "rtl") == "rtl" and not self.chained and self.player is None and (
                 n == USB_RESET_AFTER or (n > USB_RESET_AFTER and (n - USB_RESET_AFTER) % USB_RESET_EVERY == 0)):
             ok, how = reset_usb(self.cfg.get("serial"))
             self._log(f"USB reset {'done' if ok else 'failed'}: {how}")
@@ -1902,18 +1935,17 @@ class Receiver:
 
     def _run(self):
         self.fail_streak, self.fail_last, self.fail_hint = 0, None, False
-        if self.cfg.get("driver") == "none" and not self.chained:
-            # no SDR assigned (paths.no_source_setup): no device, no samples – silent, an empty waterfall
-            self.sdr = None
-            self.error = None
-            self.status = "no source"
-            self.on_status()
-            while not self._stop.is_set():
+        while not self._stop.is_set():
+            if self.player is None and self.cfg.get("driver") == "none" and not self.chained:
+                # no SDR assigned (paths.no_source_setup): no device, no samples – silent, an empty waterfall
+                # (an IQ file can still be played: IQ PLAYER)
+                if self.status != "no source":
+                    self.sdr, self.error, self.status = None, None, "no source"
+                    self.on_status()
                 self._wake.wait(1)
                 self._wake.clear()
-            return
-        while not self._stop.is_set():
-            if self.cfg.get("net_pause") and self.net_pausable():
+                continue
+            if self.cfg.get("net_pause") and self.net_pausable() and self.player is None:
                 # SpyServer paused: no connection until the network icon is clicked again
                 with self.lock:
                     self.pending.pop("reset", None)
@@ -1921,7 +1953,7 @@ class Receiver:
                 self.error = None
                 self.status = "paused"
                 self.on_status()
-                while self.cfg.get("net_pause") and not self._stop.is_set():
+                while self.cfg.get("net_pause") and not self._stop.is_set() and self.player is None:
                     self._wake.wait(1)
                     self._wake.clear()
                 continue
@@ -1930,7 +1962,7 @@ class Receiver:
             failed = None
             try:
                 self.status = "opening dongle"
-                sdr = open_device(self.cfg)
+                sdr = self.player or open_device(self.cfg)   # IQ PLAYER: the file is the dongle
                 self.sdr = sdr
                 self.opened += 1
                 self.gains = sdr.gains
@@ -1982,6 +2014,15 @@ class Receiver:
 
     def _configure(self, sdr):
         c = self.cfg
+        if hasattr(sdr, "set_full_iq"):             # SpyServer: FULL IQ, the narrow I/Q, bit depth (spyserver.py), before the rate
+            dev = sdr.shared_center(c["center_hz"] + self.lo)
+            if dev is not None:                     # another client controls it: into the band it receives now
+                self._log(f"shared SpyServer receives {dev / 1e6:.4f} MHz now: the VFO is tuned there")
+                c["center_hz"] = c["tune_hz"] = dev - self.lo
+            sdr.set_full_iq(c.get("spy_full_iq", False))
+            sdr.set_iq_bw(self._spy_iq_bw())
+            sdr.set_bits(c.get("spy_bits", 16))
+            sdr.set_channel(c["tune_hz"] + self.lo)
         sdr.set_sample_rate(c["sample_rate"])
         sdr.set_ppm(c.get("ppm", 0))
         sdr.set_gain(c.get("gain", "auto"))
@@ -2012,6 +2053,7 @@ class Receiver:
         self.dc_zi = None
         self.view_key = None
         self.view_req = None
+        self.spy_cal = None                     # SpyServer FFT: dB level matched to the narrow I/Q (_spy_fft)
 
     def _apply_pending(self, sdr):
         with self.lock:
@@ -2019,14 +2061,31 @@ class Receiver:
         if not changes:
             return
         c = self.cfg
-        if self.chained:
-            # the dongle belongs to the owner VFO: centre, sample rate and device are not ours to change
+        if "iq_stop" in changes:
+            # IQ PLAYER, BACK TO VFO: the own settings back, the dongle opened again (in this thread: no block of the
+            # file overwrites them any more)
+            self.player = None
+            c.update(self.iq_saved or {})
+            self.iq_saved = None
+            raise ResetRequested()
+        if self.follows:
+            # the dongle belongs to the owner VFO (or an IQ file plays): centre, sample rate and device are not ours to change
             for k in ("center_hz", "sample_rate", "device"):
                 changes.pop(k, None)
         if "sample_rate" in changes and changes["sample_rate"] != c["sample_rate"]:
             c["sample_rate"] = changes["sample_rate"]
             self._recenter(c["tune_hz"])
             self._configure(sdr)
+        if "spy_full_iq" in changes and hasattr(sdr, "set_full_iq"):
+            # SpyServer FULL IQ: the whole band as I/Q, or the narrow I/Q of the channel + the FFT of the server
+            c["spy_full_iq"] = changes["spy_full_iq"]
+            sdr.set_full_iq(c["spy_full_iq"])
+            if c["spy_full_iq"] and abs(c["tune_hz"] - c["center_hz"]) > self._usable() / 2 * 0.9:
+                self._recenter(c["tune_hz"])
+                sdr.set_center_freq(c["center_hz"] + self.lo)
+        if "spy_bits" in changes and hasattr(sdr, "set_bits"):
+            c["spy_bits"] = changes["spy_bits"]
+            sdr.set_bits(c["spy_bits"])
         if "tune_hz" in changes and changes["tune_hz"] != c["tune_hz"] and isinstance(self.wfm, Wfm):
             self.wfm.rds.reset()                    # another station: old RDS data is not valid
         if "tune_hz" in changes and getattr(self, "chan", None) is not None \
@@ -2050,6 +2109,9 @@ class Receiver:
         if {"center_hz", "tune_hz", "lo_offset_hz", "view_hz", "upconv"} & changes.keys():
             sdr.set_center_freq(c["center_hz"] + self.lo)
             self.sagc.reset(SAGC_SETTLE)            # another band: the peak window starts again
+        if hasattr(sdr, "set_channel"):             # SpyServer narrow I/Q: it follows the channel and its filter
+            sdr.set_iq_bw(self._spy_iq_bw())
+            sdr.set_channel(c["tune_hz"] + self.lo)
         if "sagc" in changes:
             c["sagc"] = changes["sagc"]
         if "smart_agc" in changes and not self.chained:
@@ -2084,6 +2146,7 @@ class Receiver:
                 c["tnf"] = True
         if changes.get("tnf_clear"):
             c["tnf_hz"] = []
+        self.mw.apply(changes)                      # MULTIWATCH: Ctrl+click, mute, solo (multiwatch.py)
         if "afi" in changes:
             c["afi"] = changes["afi"]
         if "autotune" in changes:
@@ -2092,7 +2155,7 @@ class Receiver:
                 self.atune.cancel()
         if changes.get("autotune_go"):
             # after the click's tune_hz above; ATU off or another mode: start() only clears the armed "listen"
-            self.atune.start(c["mode"] if c.get("autotune") else None, c["tune_hz"], c["center_hz"])
+            self.atune.start(c["mode"] if c.get("autotune") else None, c["tune_hz"], c["center_hz"], changes.get("autotune_from"))
         if "afi_hz" in changes:
             c["afi_hz"] = changes["afi_hz"]
         if "auto_sql" in changes:
@@ -2152,7 +2215,7 @@ class Receiver:
         if c["tune_hz"] != hz and isinstance(self.wfm, Wfm):
             self.wfm.rds.reset()
         c["tune_hz"], c["mode"] = float(hz), mode
-        if mode != DSD_MODE:
+        if mode not in (DSD_MODE, DRM_MODE):
             c.setdefault("bandwidth", {})[mode] = float(bw)
         old = c["center_hz"]
         self._recenter(c["tune_hz"], only_if_outside=True)
@@ -2162,7 +2225,7 @@ class Receiver:
 
     def scan_center(self, center, tune):
         """Scanner (receiver thread): the tuner to the next window; the VFO waits on its first channel (muted)."""
-        if self.chained:
+        if self.follows:
             return
         c = self.cfg
         c["center_hz"], c["tune_hz"] = float(center), float(tune)
@@ -2172,14 +2235,24 @@ class Receiver:
 
     def _usable(self):
         """Width of the band that really arrives: less than fs when the driver upsamples (a SpyServer that allows only
-        a narrow band, spyserver.py), the edges of the shown band are empty then."""
+        a narrow band, spyserver.py), the edges of the shown band are empty then. A SpyServer with Full IQ off: the band
+        of its FFT (the narrow I/Q follows the channel inside it)."""
+        if getattr(self.sdr, "narrow", False):
+            return min(self.fs, self.sdr.fft_span() or self.fs)
         return self.fs / max(1, getattr(self.sdr, "up", 1) or 1)
+
+    def _spy_iq_bw(self):
+        """SpyServer narrow I/Q: twice the filter of the mode (the channel and its neighbourhood for the DSP)."""
+        c = self.cfg
+        mode = c["mode"]
+        bw = DSD_BW if mode == DSD_MODE else DRM_BW if mode == DRM_MODE else float(c.get("bandwidth", {}).get(mode, 3000))
+        return 2 * bw
 
     def _recenter(self, tune, only_if_outside=False):
         """Tuned frequency outside the displayed band -> move the centre (away from the DC spike)."""
         c = self.cfg
-        if self.chained:
-            return                                  # the centre follows the owner VFO
+        if self.follows:
+            return                                  # the centre follows the owner VFO (or the IQ file)
         use = self._usable()
         half = use / 2 * 0.9
         if only_if_outside and abs(tune - c["center_hz"]) < half:
@@ -2192,8 +2265,8 @@ class Receiver:
         c = self.cfg
         span = self.fs / int(c.get("zoom", 1))
         self.view_req = view_hz
-        if self.chained:
-            return                                  # dragging stays inside the band of the shared dongle
+        if self.follows:
+            return                                  # dragging stays inside the band of the shared dongle (IQ file)
         if abs(view_hz - c["center_hz"]) + min(span, self._usable()) / 2 > self._usable() / 2 * 0.98:
             c["center_hz"] = max(view_hz, self.fs / 2)
 
@@ -2261,18 +2334,71 @@ class Receiver:
         out, self.dc_zi = lfilter(np.array([g, -g], np.float32), np.array([1, -p], np.float32), iq, zi=self.dc_zi)
         return (1 - k) * iq + k * out
 
+    def _spy_fft(self, own, srv):
+        """SpyServer with Full IQ off (spyserver.py): spectrum and waterfall rows from the FFT lines of the server
+        (bytes from the lowest frequency up, over its span around its centre) on the WF_FFT bins of the band of the VFO.
+        The level is matched to the own FFT of the narrow I/Q (median of the difference inside it, smoothed); outside
+        the FFT of the server the floor of the line. -> (power, rows) like the own FFT (linear, fftshifted)."""
+        new, last, span, fc = srv
+        c = self.cfg
+        lines = new or [last]                       # rows only from new lines: the waterfall runs with the FFT
+        n_pix = len(last)
+        bin_hz = self.fs / WF_FFT
+        f = (np.arange(WF_FFT) - WF_FFT // 2) * bin_hz + (c["center_hz"] + self.lo - fc)   # from the centre of the FFT
+        pos = (f / span + 0.5) * n_pix - 0.5
+        inside = (pos >= 0) & (pos <= n_pix - 1)
+        px = np.arange(n_pix)
+        step = np.float32(self.sdr.fft_db_step)
+        db = np.stack([np.interp(pos, px, ln.astype(np.float32)) for ln in lines]).astype(np.float32) * step
+        band = self.sdr.iq_band() if own is not None else None
+        if band is not None:
+            off, width = band
+            f_c = (np.arange(WF_FFT) - WF_FFT // 2) * bin_hz           # from the centre of the band of the VFO
+            sel = inside & (np.abs(f_c - off) < width / 2 * 0.8)
+            if np.count_nonzero(sel) > 16:
+                cal = float(np.median(10 * np.log10(own[sel] + 1e-20) - db[-1][sel]))
+                self.spy_cal = cal if self.spy_cal is None else 0.9 * self.spy_cal + 0.1 * cal
+        if self.spy_cal is None:
+            self.spy_cal = SPY_FFT_CAL
+        rows = np.power(np.float32(10), (db + np.float32(self.spy_cal)) / 10, dtype=np.float32)
+        if not inside.all() and inside.any():
+            rows[:, ~inside] = np.percentile(rows[:, inside], 20, axis=1, keepdims=True)
+        return rows.mean(axis=0), (rows if new else None)
+
     def _waterfall(self, iq):
         """Waterfall line: fine FFT of the whole band, from which a section is taken by zoom (WF_BINS points).
 
         The section moves only when the tuned frequency comes close to its edge, so the picture does not jump
-        on every tuning step.
-        """
-        segs = iq[:WF_SEGMENTS * WF_FFT].reshape(WF_SEGMENTS, WF_FFT) * self.win
-        spec = scipy_fft.fft(segs, axis=1, overwrite_x=True)     # complex64: ~3.5× faster than np.fft and np.abs
-        power = np.fft.fftshift(np.mean(spec.real ** 2 + spec.imag ** 2, axis=0)) * self.wf_norm
-        if self.cfg.get("dc_remove", True):
-            mid = WF_FFT // 2
-            power[mid] = (power[mid - 1] + power[mid + 1]) / 2  # what is left of the DC spike after _loop removed the mean
+        on every tuning step. iq None: a SpyServer with Full IQ off between I/Q blocks, the rows of the FFT lines of
+        the server that came (the waterfall runs with them, not with the narrow I/Q)."""
+        dc = self.cfg.get("dc_remove", True)
+        mid = WF_FFT // 2
+        power = p_segs = None
+        if iq is not None:
+            segs = iq[:WF_SEGMENTS * WF_FFT].reshape(WF_SEGMENTS, WF_FFT) * self.win
+            spec = scipy_fft.fft(segs, axis=1, overwrite_x=True)     # complex64: ~3.5× faster than np.fft and np.abs
+            p_segs = spec.real ** 2 + spec.imag ** 2                  # one spectrum per segment: the waterfall rows
+            power = np.fft.fftshift(np.mean(p_segs, axis=0)) * self.wf_norm
+            if dc:
+                power[mid] = (power[mid - 1] + power[mid + 1]) / 2  # what is left of the DC spike after _loop removed the mean
+        # A band upsampled by the driver (SpyServer NETWORK BAND, spyserver.py): outside what really arrives there is only
+        # nothing and the skirts / images of the filters; filled with the noise floor of the band (an empty band, not a
+        # black one that turned the band itself red and pulled the auto range down)
+        srv = self.sdr.take_fft() if getattr(self.sdr, "narrow", False) else None
+        srv_rows = None
+        if srv is not None:                         # SpyServer, Full IQ off: the spectrum from the FFT of the server
+            if iq is None and not srv[0]:
+                return                              # between I/Q blocks and no new FFT line
+            power, srv_rows = self._spy_fft(power, srv)
+        elif iq is None:
+            return
+        up = int(getattr(self.sdr, "up", 1) or 1)
+        oob = None
+        if up > 1 and srv is None:
+            half = int(WF_FFT / 2 * UPSAMPLED_KEEP / up)
+            oob = (mid - half, mid + half + 1, np.float32(np.percentile(power[mid - half:mid + half + 1], 20)))
+            power[:oob[0]] = oob[2]
+            power[oob[1]:] = oob[2]
         self.wf_power = power                       # for the auto squelch (before the spur mask)
         if self.on_wide:
             self.on_wide(wide_noise_db(power))
@@ -2301,66 +2427,109 @@ class Receiver:
         if self.spur_learning:
             self._learn_spurs(power, lo_edge, bin_hz)   # from the spectrum before the filter
         lines = c.get("spur_lines")
-        if c.get("spur_on") and lines:
+        spurs = bool(c.get("spur_on") and lines)
+        if spurs:
             self._track_spurs(power, lo_edge, bin_hz, lines)
             power = power * self.spur_mask
         else:
             self.spur_ema_key = None                # measured afresh when switched on again
         # The FFT above is needed anyway (auto squelch, AGC+, SP, scanner); the rows for the browsers (section, fine FFT
         # when zoomed in, encoding) only while a browser takes them: all paused (RUN / PAUSE) or none connected = skipped.
+        # SpyServer with Full IQ off: rows only from new FFT lines of the server (none new in this block = no row).
+        if srv is not None and srv_rows is None:
+            return
         if self.want_rows is not None and not self.want_rows():
             return
         comp = self.wf_comp.update(c, power, self.gain_glitch, getattr(self.sdr, "gain_db_per_unit", 1.0),
                                    max(self.gains) if self.gains else None)
 
-        def to_row(p):
-            db = 10 * np.log10(p.reshape(WF_BINS, -1).mean(axis=1) + 1e-20) - comp     # WF GAIN COMP (wfcomp.py)
+        def to_rows(p):
+            """(rows, points) power -> WF_BINS bytes per row; fewer points (64×) are repeated."""
+            n = p.shape[1]
+            if n < WF_BINS:
+                p = np.repeat(p, WF_BINS // n, axis=1)
+            db = 10 * np.log10(p.reshape(len(p), WF_BINS, -1).mean(axis=2) + 1e-20) - comp     # WF GAIN COMP (wfcomp.py)
             return np.clip((db - WF_DB_MIN) / WF_DB_STEP, 0, 255).astype(np.uint8).tobytes()
 
-        if span_bins < WF_BINS:
-            section = self._fine_section(iq, start, span_bins, lines if c.get("spur_on") and lines else None)
+        # One row per FFT segment (SDR# draws each FFT): WF_SEGMENTS rows a block, sent together.
+        if srv_rows is not None:
+            rows = srv_rows
         else:
-            section = power[start:start + span_bins]
+            rows = np.fft.fftshift(p_segs, axes=1)
+            rows *= self.wf_norm
+        if dc and srv_rows is None:
+            rows[:, mid] = (rows[:, mid - 1] + rows[:, mid + 1]) / 2
+        if oob:
+            rows[:, :oob[0]] = oob[2]
+            rows[:, oob[1]:] = oob[2]
+        if spurs:
+            rows *= self.spur_mask
+        if 2 * span_bins < WF_BINS and srv_rows is None:   # 64×: finer FFTs (at 32× the coarse points are doubled)
+            section = self._fine_section(iq, start, span_bins, spurs)
+        else:
+            section = rows[:, start:start + span_bins]
 
         view_center = lo_edge + (start + span_bins / 2) * bin_hz
-        # Zoomed in: also a coarse line of the whole band, so the browser can show the history of the parts hidden
+        # Zoomed in: also coarse lines of the whole band, so the browser can show the history of the parts hidden
         # by the zoom when zooming out. At 1× the line itself is the whole band.
-        full = to_row(power) if zoom > 1 else None
-        self.on_row(to_row(section), view_center, span_bins * bin_hz, full, c["center_hz"], self.fs)
+        full = to_rows(rows[:len(section)]) if zoom > 1 else None     # as many as the section (64×: 3)
+        self.on_row(to_rows(section), view_center, span_bins * bin_hz, full, c["center_hz"], self.fs, len(section))
 
     def _fine_section(self, iq, start, span_bins, spurs):
-        """64×: the section has fewer points of the WF_FFT spectrum than the waterfall line, so it is taken from
-        a WF_FFT2 spectrum (Hann, 50 % overlap) instead of stretching the coarse points. Sine-normalised like
-        the coarse one: a carrier keeps its level, the noise per point is 3 dB lower (half the bandwidth)."""
+        """64×: the section has fewer points of the WF_FFT spectrum than half the waterfall line, so it is taken
+        from WF_FFT2 spectra (Hann, 50 % overlap, one row each: 3 a block) instead of stretching the coarse points.
+        Sine-normalised like the coarse one: a carrier keeps its level, the noise per point is 3 dB lower."""
         k = WF_FFT2 // WF_FFT
         segs = np.stack([iq[i:i + WF_FFT2] for i in range(0, len(iq) - WF_FFT2 + 1, WF_FFT2 // 2)]) * self.win2
-        spec = scipy_fft.fft(segs, axis=1, overwrite_x=True)     # complex64: ~2.5× faster than np.fft
-        fine = np.fft.fftshift(np.mean(spec.real ** 2 + spec.imag ** 2, axis=0)) * self.wf_norm2
-        if self.cfg.get("dc_remove", True):
-            mid = WF_FFT2 // 2
-            fine[mid] = (fine[mid - 1] + fine[mid + 1]) / 2
         a, b = start * k, (start + span_bins) * k
-        out = fine[a:b]
+        spec = np.fft.fftshift(scipy_fft.fft(segs, axis=1, overwrite_x=True), axes=1)[:, a:b]   # complex64
+        out = (spec.real ** 2 + spec.imag ** 2) * self.wf_norm2
+        mid = WF_FFT2 // 2
+        if self.cfg.get("dc_remove", True) and a < mid < b - 1 and mid - 1 >= a:
+            out[:, mid - a] = (out[:, mid - a - 1] + out[:, mid - a + 1]) / 2
         if spurs and self.spur_mask is not None:
-            out = out * np.repeat(self.spur_mask[start:start + span_bins], k)
+            out *= np.repeat(self.spur_mask[start:start + span_bins], k)
         return out
 
     def _loop(self, sdr, blocks, reader):
         last_status = 0
         while not self._stop.is_set():
             self._apply_pending(sdr)
+            while getattr(sdr, "firsts", None):
+                self._log(sdr.firsts.pop(0))           # SpyServer: when the first FFT line / I/Q came (spyserver.py)
             try:
-                raw = blocks.get(timeout=2)
+                if getattr(sdr, "narrow", False):
+                    # SpyServer with Full IQ off: the waterfall runs with the FFT lines of the server, also while the
+                    # narrow I/Q is late; a gap of 8 s before the VFO reconnects (its socket gives up after 6 s)
+                    raw = None
+                    for _ in range(80):
+                        try:
+                            raw = blocks.get(timeout=0.1)
+                            break
+                        except queue.Empty:
+                            self._waterfall(None)
+                            self._apply_pending(sdr)
+                    if raw is None:
+                        raise queue.Empty
+                else:
+                    # a SpyServer over the internet has gaps: 8 s before the VFO reconnects
+                    raw = blocks.get(timeout=0.25 if self.player is not None else 8 if hasattr(sdr, "set_full_iq") else 2)
             except queue.Empty:
+                if self.player is not None and reader.is_alive():
+                    continue                        # IQ PLAYER paused or at the end: no blocks, not an error
                 raise RuntimeError("dongle is not sending data" if reader.is_alive() else "dongle reading stopped")
             if self.fail_streak:
                 self._log(f"sending data again (after {self.fail_streak} failed attempts)")
                 self.fail_streak, self.fail_last = 0, None
-            if isinstance(raw, tuple):              # chained VFO: (owner's metadata, samples)
+            if isinstance(raw, tuple):              # chained VFO: (owner's metadata, samples); IQ PLAYER the same
                 meta, raw = raw
                 self._follow(meta, sdr)
+                if self.player is not None and self.iq_server:
+                    self.iq_server.publish(raw, self._share_meta())   # the chained VFOs hear the file too
             elif self.iq_server:
                 self.iq_server.publish(raw, self._share_meta())
+            if self.spy_server is not None and not self.chained:
+                self.spy_server.publish(raw, self.fs, self.cfg["center_hz"])   # SETTINGS › SPYSERVER (spyshare.py)
             blk_s = len(raw) / (2 if raw.dtype == np.uint8 else 1) / self.fs
             self.sagc.measure(raw, blk_s)           # the A/D of every block: AGC+, the meters, the RF bar
             if self.cfg.get("gain", "auto") != "auto" and not self.cfg.get("smart_agc"):
@@ -2396,7 +2565,7 @@ class Receiver:
             c = self.cfg
             offset = c["tune_hz"] - c["center_hz"]
             n = len(iq)
-            self.out_of_band = self.chained and abs(offset) > self.fs / 2 * BAND_EDGE
+            self.out_of_band = self.follows and abs(offset) > self.fs / 2 * BAND_EDGE
             if self.out_of_band:
                 # the owner VFO moved the dongle away: this VFO is silent until it is tuned into the band again
                 self.smeter = -150.0
@@ -2431,7 +2600,8 @@ class Receiver:
                 self.atune.feed(base, self.fs / DECIM, c["tune_hz"], c["mode"])
             mode = c["mode"]
             dsd = mode == DSD_MODE
-            bw = DSD_BW if dsd else float(c.get("bandwidth", {}).get(mode, 3000))
+            drm = mode == DRM_MODE
+            bw = DSD_BW if dsd else DRM_BW if drm else float(c.get("bandwidth", {}).get(mode, 3000))
             if mode == "WFM" or (mode == "FM" and bw > FM_NARROW_MAX):
                 # Wide FM does not fit the narrow channel: it is demodulated from the input samples.
                 if self.wfm_key != (self.fs, mode, bw):
@@ -2442,7 +2612,7 @@ class Receiver:
                 audio, self.smeter = self.wfm.process(shifted)
                 sub_db = self.wfm.sub_db
             else:
-                channel_setup(self.chan, c, mode, bw, dsd)    # the keys of AUDIO (shared with RETRO)
+                channel_setup(self.chan, c, "AM" if drm else mode, bw, dsd)    # the keys of AUDIO (shared with RETRO)
                 audio, self.smeter = self.chan.process(base)
                 sub_db = self.chan.sub_db
             cal = getattr(self.sdr, "smeter_offset", 0.0)   # Lime: matched to RTL, RTL: 0
@@ -2453,12 +2623,15 @@ class Receiver:
                 self.on_meter(self.smeter)
             # tone squelch on the plain FM audio (before AFI, LPF and HPF would change the sub-audio band)
             self.tone_open = self._tone_squelch(audio, mode)
-            if c.get("afi") and mode not in ("WFM", DSD_MODE) and audio.ndim == 1:   # AFI: voice inversion (de)scrambler
+            if c.get("afi") and mode not in ("WFM", DSD_MODE, DRM_MODE) and audio.ndim == 1:   # AFI: voice inversion (de)scrambler
                 audio = self.afi.process(audio, self.fs / DECIM, float(c.get("afi_hz", AFI_DEFAULT_HZ)))
             if self.on_demod:                       # demodulated audio before the squelch (SSTV)
                 self.on_demod(audio if audio.ndim == 1 else audio.mean(axis=1), self.fs / DECIM)
             if dsd and self.on_dsd:                 # from here on the audio is the decoded voice
                 audio = self.on_dsd(audio, self.fs / DECIM, c["tune_hz"])
+            if drm and self.on_drm:                 # DRM: the audio is Dream's, decoded from the baseband
+                audio = self.on_drm(base, len(audio), self.fs / DECIM, c["tune_hz"])
+            voice = audio                           # on_voice (ATC speech to text): before LPF / HPF
             audio = self._audio_pass(audio)         # after the SSTV feed: LPF / HPF are for listening, not for decoders
             if self.tone_open is not None or self.tsq_hpf.key is not None:   # also the block after, for the crossfade
                 mono = audio.ndim == 1
@@ -2469,8 +2642,11 @@ class Receiver:
                 self.scan.audio(audio, self.fs / DECIM)   # scan: recording of each activity (before the squelch)
             self._noise_floor(mode, bw, sub_db, cal)
             audio = self._squelch(audio, mode, sub_db, self.tone_open)
+            if self.on_voice:                       # the voice without LPF / HPF, gated by the same squelch
+                self.on_voice(voice, self.sq_env, self.fs / DECIM)
             if audio.ndim == 1 and c.get("bin") and mode in audiofx.BIN_MODES:
                 audio = self.binaural.process(audio)    # BIN key: pseudo-stereo
+            audio = self.mw.process(iq, audio, mode, bw, cal, self.sq_open and self.tone_open is not False)   # MULTIWATCH
             if audio.ndim == 1:                     # the browser always gets stereo (L, R interleaved)
                 audio = np.repeat(audio[:, None], 2, axis=1)
             self.on_audio((audio * 32767).astype("<i2").tobytes())
@@ -2484,7 +2660,7 @@ class Receiver:
         """(fs, centre, tuned frequency, mode, bandwidth, A/D bits) for gainctl.analyse."""
         c = self.cfg
         mode = c["mode"]
-        bw = DSD_BW if mode == DSD_MODE else float(c.get("bandwidth", {}).get(mode, 3000))
+        bw = DSD_BW if mode == DSD_MODE else DRM_BW if mode == DRM_MODE else float(c.get("bandwidth", {}).get(mode, 3000))
         bits = 8 if c.get("driver", "rtl") in ("rtl", "rtltcp") else 12
         return (self.fs, c["center_hz"], c["tune_hz"], mode, bw, bits)
 
@@ -2492,7 +2668,7 @@ class Receiver:
         """What AGC+ aims at now: by the mode (or ADS-B / DAB), the band and the HEADROOM setting."""
         c = self.cfg
         mode = c["mode"]
-        bw = DSD_BW if mode == DSD_MODE else float(c.get("bandwidth", {}).get(mode, 3000))
+        bw = DSD_BW if mode == DSD_MODE else DRM_BW if mode == DRM_MODE else float(c.get("bandwidth", {}).get(mode, 3000))
         return Target(kind_for(mode, bool(c.get("adsb")), bool(c.get("dab"))), c["tune_hz"], self.fs > 50 * bw,
                       sagc_params(c)["headroom_adj"])
 
@@ -2642,16 +2818,18 @@ class Receiver:
         start = np.concatenate(([self.sq_gain], gains[:-1])).astype(np.float32)
         self.sq_gain = float(gains[-1])
         if start.min() == 1.0 and gains.min() == 1.0:
+            self.sq_env = None
             return audio
         t = np.arange(len(audio) // parts, dtype=np.float32) / (len(audio) // parts)
         env = (start[:, None] + (gains - start)[:, None] * t).ravel()
+        self.sq_env = env                  # the same gate for on_voice
         return audio * (env[:, None] if audio.ndim == 2 else env)
 
     def tune_range(self):
         """(from, to) Hz that can be tuned: by the converter and the optional limit max_hz (HF VFO)."""
         c = self.cfg
-        if self.chained:
-            # only the band the shared dongle receives right now
+        if self.follows:
+            # only the band the shared dongle (or the IQ file) receives right now
             half = self.fs / 2 * BAND_EDGE
             return c["center_hz"] - half, c["center_hz"] + half
         mode, lo = c.get("upconv", "auto"), float(c.get("lo_offset_hz", 0))
@@ -2762,7 +2940,12 @@ class Receiver:
         if not where:
             return None
         return {"addr": where, "device": getattr(s, "tuner_name", None), "up": getattr(s, "up", 1),
-                "can_control": bool(getattr(s, "can_control", True))}
+                "can_control": bool(getattr(s, "can_control", True)),
+                # SpyServer NETWORK BAND: the band set (0 = full), the one that comes now, the ones the server has
+                # SpyServer: FULL IQ, the I/Q rate that comes now, the bit depth
+                **({"full_iq": s.full_iq, "net_rate": s.net_rate, "bits": s.bits, "bits_forced": s.forced,
+                    "fft_fps": s.fft_fps, "iq_pct": s.iq_pct}
+                   if hasattr(s, "full_iq") else {})}
 
     def state(self):
         c = self.cfg
@@ -2830,6 +3013,7 @@ class Receiver:
             "auto_sql_level": self.auto_sql_level() if self.auto_sql_on(c["mode"]) else None,
             "squelch_open": self.sq_open and self.tone_open is not False,   # carrier and tone squelch together
             "scan": self.scan.info(),                              # SCAN tab (scanner.py)
+            "mw": self.mw.info(),                                  # MULTIWATCH (multiwatch.py)
             "ctcss": bool(c.get("ctcss", False)),                  # TSQ-C key
             "ctcss_hz": float(c.get("ctcss_hz", CTCSS_DEFAULT_HZ)),
             "dcs": bool(c.get("dcs", False)),                      # TSQ-D key
@@ -2843,6 +3027,7 @@ class Receiver:
             "vfo": c.get("vfo"),
             "serial": c.get("serial"),
             "chain_owner": (c.get("chain") or {}).get("owner"),   # chained VFO: name of the VFO with the dongle
+            "iq_play": self.player.state() if self.player is not None else None,   # IQ PLAYER (iqplay.py)
             "out_of_band": self.out_of_band,
             "chained_vfos": self.iq_server.count if self.iq_server else 0,
             "driver": c.get("driver", "rtl"),

@@ -12,7 +12,14 @@ Detection on the complex baseband of the VFO (dial = 0 Hz), only around the carr
   - an echo starts when the strongest bin is THRESHOLD_DB above its floor, lasts while it stays 3 dB lower than that,
     and ends after GAP_S below; frames where more than WIDE_FRAC of the band is up at once (broadband) are left out;
   - echoes of aircraft are long and their Doppler drifts: longer than PLANE_S, or longer than 2 s with a drift over
-    PLANE_DRIFT Hz/s, or at the Doppler of an aircraft echo seen a little earlier, are aircraft and are not counted.
+    PLANE_DRIFT Hz/s, or at the Doppler of an aircraft echo seen a little earlier, are aircraft and are not counted;
+  - a meteor trail drifts only a few Hz/s with the wind: an echo drifting straight at SLOW_SAT_HZ_S or more for
+    SLOW_SAT_S (all its points, a weak one has few over the threshold) is a satellite, and the echoes that start on its
+    line within SWEEP_JOIN_S after it (it fades in and out) are its pieces; none of them is counted.
+  - the bounds and the weighing of the evidence come from the physics of each target (meteor_phys.py): a drift is a
+    class only when it is beyond the bound by two standard errors; an echo on a satellite's line (or on its track in the
+    wide spectrum) is its piece only when its own drift and the chance of a meteor there (the station's own meteor
+    rate and Doppler, learnt live) say so (Bayes factor); an aircraft is never further than AIR_DOP_MAX off the carrier.
 
 Counts per UTC hour (underdense, overdense, seconds monitored) are kept in data/meteors_<VFO>.json for LONG_DAYS.
 
@@ -53,10 +60,13 @@ import numpy as np
 import meteor_air
 import meteor_audio
 import meteor_fine
+import meteor_head
+import meteor_phys as mp
+import meteor_size
 import meteor_store
 import meteor_weak
 from meteor_store import log_name  # noqa: F401  (app.py: the log line of an echo)
-from meteor_sat import SAT_HZ, SAT_DIV, SAT_SMOOTH, SAT_THR_DB, SAT_RING_S, Spec, SatTracker, identify, tle_state
+from meteor_sat import ID_OFFSET_HZ, LINK_DF, tle_evidence, SAT_HZ, SAT_DIV, SAT_SMOOTH, SAT_THR_DB, SAT_RING_S, Spec, SatTracker, identify, tle_state
 from paths import data
 
 GRAVES_HZ = 143050000.0
@@ -74,6 +84,8 @@ SMOOTH = 4                              # frames averaged per bin
 LEARN_S = 4.0                           # the first seconds only learn the floor (a plain average)
 TAU_S = 10.0                            # floor time constant (quiet bin)
 TAU_HOT_S = 120.0                       # floor time constant while the bin is up (a carrier is learned in ~minutes)
+FLOOR_UP_DB_S = 0.2                     # … but the floor rises at most this fast (a 30 dB echo of 10 s lifts it 2 dB;
+                                        # without it a 33 dB echo lifted it ~8 dB in 0.3 s: cut short, decay too fast)
 UNDER_S = 1.0                           # shorter = underdense
 PLANE_S = 20.0
 PLANE_DRIFT = 5.0                       # Hz/s
@@ -88,6 +100,12 @@ PLANE_MOVE_BINS = 3                     # drifting: its Doppler moves at least t
 SWEEP_PTS = 6                           # a short echo sweeping through (a satellite): at least this many points …
 SWEEP_HZ_S = 150.0                      # … moving at least this fast in both halves, the same way …
 SWEEP_RMS_HZ = 12.0                     # … and straight
+SLOW_SAT_HZ_S = 25.0                    # a trail drifting straight at least this fast (live: meteor trails up to ~17 Hz/s
+SLOW_SAT_S = 0.6                        # … with the wind, satellites -34…-59) for at least this long is a satellite
+SLOW_SAT_RMS_HZ = 25.0                  # … (straight within this)
+SWEEP_JOIN_S = 10.0                     # an echo starting this soon after a satellite piece of the detector …
+SWEEP_JOIN_HZ = 40.0                    # … on its line (within this + SWEEP_JOIN_HZ_S per second after it) is its
+SWEEP_JOIN_HZ_S = 6.0                   # … next piece: not a meteor, not reported again
 LONG_DAYS = 400
 SCOPE_S = 3600                          # the chart and the waterfall keep an hour; the page asks for 30 s … 1 h
 SCOPE_RATE = 4                          # points per second
@@ -112,6 +130,10 @@ SAT_PRE_S = 2.0                         # the detail of a satellite: from this b
 SAT_COLS = 600                          # … in at most this many columns
 OFFSET_RMS_HZ = 20.0                    # a satellite fit this good measures the receiver offset …
 OFFSET_N = 10                           # … the median of the last this many is used for the aircraft
+TLE_OFFSET_SD_HZ = 15.0                 # … and is known within this (the orbital elements as evidence, _tle_lbf)
+TLE_Q_PRIOR = 0.3                       # satellites seen without public elements (debris, classified): before any …
+TLE_Q_W = 10                            # … counted as this many, then learnt from the last TLE_Q_N identifications
+TLE_Q_N = 100
 SAT_DETAIL_N = 30                      # (~0.6 MB each) the details of the last this many satellites are kept
 SAT_AUDIO_S = 60.0                      # the sound of a satellite: at most this long (around its strongest point)
 AFC_STEP_HZ = 8.0                      # AFC: a smaller correction of the carrier is not made (the floor is learned again)
@@ -246,6 +268,9 @@ class MeteorCounter:
         self._weak_wait = []            # [t_in, item, pts]: what it found, waiting for the tracker (_weak_step)
         self._sat_recent = collections.deque(maxlen=WEAK_RECENT_N)    # {"pts"}: the satellites reported last
         self._plane_recent = collections.deque(maxlen=WEAK_RECENT_N)  # … and the aircraft of the meteor detector
+        self._prior = mp.DopplerPrior()  # the station's own meteors: their rate and Doppler (meteor_phys.py)
+        self._size = meteor_size.SizeEstimator()     # the estimated size of each meteoroid (meteor_size.py)
+        self._sat_known = collections.deque(maxlen=TLE_Q_N)    # satellites seen: identified from TLE or not
         self._fast = None               # meteor_weak.Fast
         self._fast_wait = []            # its pings waiting for the meteor detector (_fast_step)
         self._recent_ev = collections.deque(maxlen=100)               # (t0, t1) of the last echoes of the detector
@@ -377,6 +402,7 @@ class MeteorCounter:
         self.idx = ks % self.n
         self.bin_hz = ks * bw - self.f_off              # Doppler of each watched bin
         self.dt = self.hop / fs
+        self._floor_up = 10 ** (FLOOR_UP_DB_S * self.dt / 10)
         self._hist = collections.deque(maxlen=SMOOTH)
         self.floor = None
         self.t_learn = 0.0
@@ -391,6 +417,7 @@ class MeteorCounter:
             self.floor, self.t_learn = f, old[2]
         self._ev = None
         self._last_hot = None
+        self._sweep_last = None         # (t, Hz, Hz/s) the end of the last satellite piece of the detector (_on_sweep)
         self._scope_t = 0.0
         self._scope_max = -99.0
         self.wf_sel = np.arange(len(self.idx))          # WF_HZ = BAND_HZ: all of them, always as many
@@ -451,6 +478,7 @@ class MeteorCounter:
             self._setup(fs, dial_hz, keep)
         if self._afc_met is None:
             self._afc_met = now
+        self._prior.start(now)
         if not len(self.idx):
             return
         base = np.asarray(base, np.complex64)
@@ -498,7 +526,12 @@ class MeteorCounter:
             if tr is not None and self._trk.is_open(tr) and t < ev["t1"] + SAT_WAIT_S:
                 break                   # part of a track still going on: a satellite or not is told when it ends
             self._finish(*self._pending.pop(0), tr)
-        self.floor += (s - self.floor) * (self.dt / tau)
+        new = self.floor + (s - self.floor) * (self.dt / tau)
+        if not learning:                # a strong echo must not lift its own floor (it would end early, its decay
+            # would look faster): under an echo the floor rises at most FLOOR_UP_DB_S (a steady carrier is still
+            # learned in minutes); not in the noise, its ups and downs would bias the floor low (false pings)
+            new = np.where(hot, np.minimum(new, self.floor * self._floor_up), new)
+        self.floor = new
         if learning:
             return
         if self.status.startswith("learning"):
@@ -513,7 +546,7 @@ class MeteorCounter:
         if ev is None:
             if snr >= self.threshold_db:
                 self._ev = {"t0": t, "t1": t, "peak": snr, "dop": float(self.bin_hz[k]), "k": k, "track": [(t, float(self.bin_hz[k]))],
-                            "afc": self.afc_hz}
+                            "trace": [(t, float(self.bin_hz[k]), snr)], "afc": self.afc_hz}
             return
         a = max(0, ev["k"] - TRACK_BINS)
         j = a + int(np.argmax(ratio[a:ev["k"] + TRACK_BINS + 1]))        # the echo's own bins (its Doppler moves)
@@ -524,6 +557,7 @@ class MeteorCounter:
         if snr_j >= self.threshold_db - HYST_DB:
             ev["t1"] = t
             ev["k"] = j
+            ev["trace"].append((t, float(self.bin_hz[j]), snr_j))     # all its points (a weak one: its drift)
             if snr_j >= self.threshold_db:
                 ev["track"].append((t, float(self.bin_hz[j])))
             if snr_j > ev["peak"]:
@@ -545,20 +579,41 @@ class MeteorCounter:
             return
         dur = ev["t1"] - ev["t0"] + self.dt
         tr = ev["track"]
-        drift = 0.0
-        # the drift of the trail itself: without a head echo coming onto it at the start of the track
-        bw0 = abs(float(self.bin_hz[1] - self.bin_hz[0])) if len(self.bin_hz) > 1 else 8.0
-        i0 = next((i for i, p in enumerate(tr) if abs(p[1] - ev["dop"]) <= 2.5 * bw0), 0)
-        trl = tr[i0:]
-        if len(trl) >= 4 and trl[-1][0] - trl[0][0] > 0.5:
-            tt = np.array([x[0] for x in trl]) - trl[0][0]
-            ff = np.array([x[1] for x in trl])
-            drift = float(np.polyfit(tt, ff, 1)[0])
+        trace = ev.get("trace") or [(p[0], p[1], ev["peak"]) for p in tr]
         bw = abs(float(self.bin_hz[1] - self.bin_hz[0])) if len(self.bin_hz) > 1 else 8.0
+        # the drift of the trail itself (without a head echo coming onto it at the start); a weak echo has too few
+        # points over the threshold: then all its points
+        corr = (self.n // self.hop + SMOOTH - 1) * self.dt      # the detector's correlation time (frame + smoothing)
+        fit = self._drift(tr, ev["dop"], bw, corr) or self._drift(trace, ev["dop"], bw, corr)
+        drift, rms, half, se = fit if fit else (0.0, 0.0, 0.0, 0.0)
+        ev["fit"] = fit
         pre = self._pre_level(ev)       # an aircraft is there (weak) before its strong part, a meteor starts at once
         sweep = self._sweep(tr)
-        if dur > PLANE_S or (dur > 2.0 and abs(drift) > PLANE_DRIFT and abs(drift) * dur >= PLANE_MOVE_BINS * bw):
-            kind = "plane"              # long, or drifting by more than a bin or two (a jump of one bin is not drift)
+        # faster than any trail in the wind or aircraft can drift, by two standard errors (meteor_phys.SAT_RATE_MIN)
+        slow = (fit is not None and dur >= SLOW_SAT_S and abs(drift) >= SLOW_SAT_HZ_S and rms <= SLOW_SAT_RMS_HZ
+                and half >= SLOW_SAT_HZ_S / 2 and abs(drift) * dur >= PLANE_MOVE_BINS * bw
+                and mp.faster_than(drift, se, mp.SAT_RATE_MIN))
+        # a head echo onto it (kHz/s, ending on the trail's Doppler): only a meteoroid does that, no satellite (<= ~100
+        # Hz/s) or aircraft (meteor_phys.py): a meteor, whatever its line or track says
+        head = self._head_now(ev)
+        if head:
+            ev["head_now"] = head
+            kind = "under" if dur < UNDER_S else "over"
+        elif dur > PLANE_S and not slow:
+            kind = "plane"
+        elif self._on_sweep(trace, fit, bw, corr, ev["dop"]):
+            kind = "sat"                # the next piece of a satellite the detector just had: not a meteor
+            ev["sat_piece"] = True
+        elif slow:
+            kind = "sat"                # drifting straight much faster than a trail in the wind: a satellite
+            if self._ws is not None:
+                ev["sweep"] = drift
+            else:
+                ev["sat_piece"] = True
+        elif (dur > 2.0 and abs(drift) > PLANE_DRIFT and abs(drift) * dur >= PLANE_MOVE_BINS * bw
+              and mp.faster_than(drift, se, PLANE_DRIFT) and abs(ev["dop"]) <= mp.AIR_DOP_MAX + 2 * bw):
+            kind = "plane"              # drifting by more than a bin or two, surely (a jump of one bin is not drift),
+                                        # and within the Doppler an aircraft can have
         elif (self._last_hot and ev["t0"] - self._last_hot[0] < PLANE_MEMORY_S and pre >= PLANE_PRE_MEM
               and abs(ev["dop"] - self._last_hot[1]) < PLANE_DOPPLER_HZ + PLANE_DRIFT * (ev["t0"] - self._last_hot[0])):
             kind = "plane"              # the next piece of the aircraft just heard (still there between the pieces)
@@ -569,12 +624,25 @@ class MeteorCounter:
             ev["sweep"] = sweep
         else:
             kind = "under" if dur < UNDER_S else "over"
+        if kind == "sat":               # where its line goes on (the next piece after a fade)
+            s = self._sweep_last
+            slope = drift if fit is not None and abs(drift) >= SLOW_SAT_HZ_S / 2 else (s[2] if s else ev.get("sweep", 0.0))
+            if slope:
+                self._sweep_last = (trace[-1][0], trace[-1][1], slope)
         if kind == "plane":
             self._last_hot = (ev["t1"], ev["dop"])
             self._plane_recent.append({"pts": sorted(tuple(p) for p in tr)})     # SAT·LINES does not report it again
         e = {"ts": round(ev["t0"], 2), "time": time.strftime("%H:%M:%S", time.gmtime(ev["t0"])), "dur": round(dur, 2),
              "snr": round(ev["peak"], 1), "doppler": round(ev["dop"]), "drift": round(drift, 1), "kind": kind,
              "freq_hz": round(GRAVES_HZ + ev["dop"]), "det": False, "head": None}
+        dec = mp.decay(trace)           # the exponential decay of the trail (meteor_phys.decay): tau, how straight in dB
+        if dec:
+            e["tau"], e["tau_r2"] = round(dec[0], 3), round(dec[1], 2)
+            if kind == "under":
+                self._size.add_tau(*dec)
+        est = self._size.estimate(kind, ev["peak"], dur, self.threshold_db)      # meteor_size.py: an estimate only
+        if est:
+            e["est"] = est
         self._recent_ev.append((ev["t0"], ev["t1"]))                   # a FAST ping at that time is this echo
         self._recent_det.append((ev["t0"], ev["t1"], ev["dop"]))       # … and a SAT·LINES aircraft there too
         self._pending.append((ev, e))   # reported when its detail is complete (DETAIL_POST_S later)
@@ -595,6 +663,129 @@ class MeteorCounter:
         # seconds, one gone leaves it lifted for a while): noise ~1.35, an aircraft much more
         arr = np.stack(rows).astype(np.float32)
         return float(np.median(np.mean(arr[:, max(0, k - 1):k + 2], axis=1)))
+
+    @staticmethod
+    def _drift(pts, dop, bw, corr):
+        """The straight fit (Theil-Sen, meteor_phys.slope: robust to odd points) of the trail from the first point near
+        its peak Doppler on: (Hz/s, rms Hz around it, the slower of its two halves in Hz/s, 0 if they go opposite ways,
+        the standard error of the Hz/s), None if too short (fewer than 4 points or 0.5 s). A meteor fading out wanders
+        over the noise at its end: its first half stays flat."""
+        i0 = next((i for i, p in enumerate(pts) if abs(p[1] - dop) <= 2.5 * bw), 0)
+        trl = pts[i0:]
+        if len(trl) < 4 or trl[-1][0] - trl[0][0] <= 0.5:
+            return None
+        r = mp.slope(trl, corr, bw)
+        if r is None:
+            return None
+        s, se, _, rms = r
+        h = len(trl) // 2
+        half = 0.0
+        a, b = (mp.slope(trl[:h], corr, bw), mp.slope(trl[h:], corr, bw)) if h >= 3 and len(trl) - h >= 3 else (None, None)
+        if a and b:
+            half = min(abs(a[0]), abs(b[0])) if a[0] * s > 0 and b[0] * s > 0 else 0.0
+        return s, rms, half, se
+
+    @staticmethod
+    def _trail(pts, dop, bw):
+        """The points of the trail itself: from the first one near its peak Doppler on (a head echo coming onto it at
+        the start is not its drift; as _drift)."""
+        i0 = next((i for i, p in enumerate(pts) if abs(p[1] - dop) <= 2.5 * bw), 0)
+        return pts[i0:]
+
+    def _head_now(self, ev):
+        """The head echo of the echo just closed: from the detector's own track (_head_track) or, with HEAD on, from
+        the head echo spectrum before it (_head_find, as the detail does later; a faint one too weak for its points:
+        meteor_head.weak, the power along the lines ending at the trail) -> head dict or None."""
+        h = self._head_track(ev)
+        hs = self._hs
+        if h is None and self.head and hs and hs.ring:
+            a, b = ev["t0"] - HEAD_PRE_S, ev["t0"] + HEAD_POST_S
+            hrows = [(t, c) for t, c in hs.ring if a <= t <= b and len(c) == len(hs.hz)]
+            if hrows:
+                h = self._head_find(hrows, hs, ev["t0"], ev["dop"])
+            if h is None and hs.raw:
+                raw = [(t, r) for t, r in hs.raw if a <= t <= b]
+                h = meteor_head.weak(raw, hs.hz, hs.dt, hs.bin, ev["t0"], ev["dop"], HEAD_SKIP_HZ)
+        return h
+
+    def _on_sweep(self, trace, fit, bw, corr, dop):
+        """Is the echo the next piece of the satellite piece just before? It must start on its line (SWEEP_JOIN_*);
+        then the evidence is weighed (meteor_phys.py, log Bayes factors added up): its own drift, like the line's or like
+        a trail's in the wind (measured, or roughly from its few points when it is short), and the chance that one of
+        the station's meteors falls there by accident (their rate and Doppler, learnt live)."""
+        s = self._sweep_last
+        if not s:
+            return False
+        t, f = trace[0][0], trace[0][1]
+        dt = t - s[0]
+        if not -0.5 <= dt <= SWEEP_JOIN_S:
+            return False
+        win = SWEEP_JOIN_HZ + SWEEP_JOIN_HZ_S * abs(dt)
+        if abs(f - (s[1] + s[2] * dt)) > win:
+            return False
+        if fit is not None:
+            sl, se = fit[0], fit[3]
+        else:
+            r = mp.slope(self._trail(trace, dop, bw), corr, bw)
+            sl, se = (r[0], r[1]) if r else (None, None)
+        lbf = -self._prior.chance_log_bf(f, t, 2 * win, bw)            # > 0: rather the satellite
+        if sl is not None:
+            if fit is not None and sl * s[2] <= 0:
+                return False            # measured drifting the other way
+            lbf += mp.same_line(sl, se, s[2])
+        lbf += self._tle_lbf(trace, bw)
+        return lbf > 0
+
+    def _q_unknown(self):
+        """The part of the satellites seen that have no public elements (debris, classified): learnt from the
+        identifications (TLE_Q_PRIOR counted as TLE_Q_W of them before)."""
+        k = list(self._sat_known)
+        return (TLE_Q_PRIOR * TLE_Q_W + k.count(False)) / (TLE_Q_W + len(k))
+
+    def _tle_lbf(self, pts, bw):
+        """The orbital elements as evidence (meteor_sat.tle_evidence): log Bayes factor > 0 for a satellite, 0 without
+        the station location or the elements. The receiver offset is known within ~15 Hz after a sure
+        identification, else only within ID_OFFSET_HZ (weak evidence then)."""
+        try:
+            qth = self.station() if self.station else None
+            with self.lock:
+                offs = [o for _, o in self.rx_offsets]
+            off, sd = (float(np.median(offs)), TLE_OFFSET_SD_HZ) if offs else (0.0, ID_OFFSET_HZ / 2)
+            return tle_evidence([(p[0], p[1]) for p in pts], qth, (GRAVES_LAT, GRAVES_LON), GRAVES_HZ, off, sd,
+                                self._q_unknown(), bw)[0]
+        except Exception as x:          # no evidence then, the echo is judged without it
+            self.error = f"meteor TLE: {x}"
+            return 0.0
+
+    def _judge_track(self, tr):
+        """A closed track of the wide spectrum in pieces: a satellite by the drift of its pieces (meteor_sat._stitched)
+        and the orbital elements together (log Bayes factors added). -> is it a satellite."""
+        if tr.get("shape") and tr.get("stitch_lbf") is not None and not tr.get("head") and not tr.get("dup"):
+            tr["sat"] = tr["stitch_lbf"] + self._tle_lbf(tr["pts"], self._ws.bin if self._ws else 16.0) >= 0
+            tr["stitched"] = not tr["sat"]
+        return tr["sat"]
+
+    def _part_of(self, ev, tr):
+        """Is the echo linked to the satellite track tr (its points lie on it) a piece of it, or a meteor that came
+        just where the satellite was? The log Bayes factors of its own drift against the track's there and of the
+        chance of a meteor at that Doppler (meteor_phys.py): a trail does not drift with the satellite."""
+        bw = abs(float(self.bin_hz[1] - self.bin_hz[0])) if len(self.bin_hz) > 1 else 8.0
+        corr = (self.n // self.hop + SMOOTH - 1) * self.dt
+        fit = ev.get("fit")
+        trace = ev.get("trace") or ev["track"]
+        if fit is not None:
+            sl, se = fit[0], fit[3]
+        else:
+            r = mp.slope(self._trail(trace, ev["dop"], bw), corr, bw)
+            sl, se = (r[0], r[1]) if r else (None, None)
+        near =[p for p in tr["pts"] if ev["t0"] - 1.0 <= p[0] <= ev["t1"] + 1.0]
+        r = mp.slope(near, corr, bw) if len(near) >= 3 else None
+        s_tr = r[0] if r else tr.get("slope", 0.0)
+        lbf = -self._prior.chance_log_bf(ev["dop"], ev["t0"], 2 * LINK_DF, bw)
+        if sl is not None:
+            lbf += mp.same_line(sl, se, s_tr)
+        lbf += self._tle_lbf(trace, bw)
+        return lbf > 0
 
     @staticmethod
     def _sweep(tr):
@@ -619,7 +810,7 @@ class MeteorCounter:
         """Reports the waiting echoes with the frames there are (stop, retune); the open tracks end."""
         if self._ws:
             for tr in self._trk.close_all(self._ws.bin):
-                if tr["sat"]:
+                if self._judge_track(tr):
                     self._sat_found(tr)
         while self._pending:
             ev = self._pending[0][0]
@@ -630,11 +821,14 @@ class MeteorCounter:
     def _finish(self, ev, e, tr=None):
         """An echo is complete: counted, or left out as a piece of a satellite track (that track is reported). A short
         one waits for its fine cells (~1.5 s): its detail and a slow head echo in them (_fine_cut), then reported."""
-        if tr is not None and tr.get("sat"):
+        if tr is not None and tr.get("sat") and not ev.get("head_now") and self._part_of(ev, tr):
             tr["pieces"] = tr.get("pieces", 0) + 1
             return
+        if ev.get("sat_piece"):         # the next piece of the satellite just reported: not a meteor, not again
+            return
         if ev.get("sweep"):             # a satellite the tracker did not report: reported as one (identified)
-            pts = [(p[0], p[1], ev["peak"]) for p in ev["track"]]
+            tp = ev.get("trace") if len(ev.get("trace") or []) > len(ev["track"]) else None
+            pts = [(p[0], p[1], p[2]) for p in tp] if tp else [(p[0], p[1], ev["peak"]) for p in ev["track"]]
             if self._ws is not None and not any(self._on_track(s, pts) for s in self._sat_recent):
                 self._sat_found({"pts": pts, "t0": pts[0][0], "t1": pts[-1][0], "slope": ev["sweep"]}, "sweep")
             return
@@ -666,6 +860,7 @@ class MeteorCounter:
                     self.fasts += 1
         if e["kind"] != "plane" and not e.get("fast"):     # a FAST ping does not move the carrier
             self._afc_meteor(e, ev["t1"], ev.get("afc", self.afc_hz))
+            self._prior.add(ev["t0"], ev["dop"])
         if self.on_echo:
             self.on_echo(e)
 
@@ -694,7 +889,7 @@ class MeteorCounter:
             if hrows:
                 det["head"] = {"t0": hrows[0][0], "dt": hs.dt, "hz": hs.hz_list, "rows": b"".join(c for _, c in hrows),
                                "n": len(hrows)}
-                e["head"] = self._head_find(hrows, hs, ev["t0"], ev["dop"])
+                e["head"] = self._head_find(hrows, hs, ev["t0"], ev["dop"]) or ev.get("head_now")
         e["det"] = True
         try:                            # its sound (▶ in the detail): as on 143.049 USB
             clip = self._aud.clip(t_start + DETAIL_PRE_S / 2, t_end - DETAIL_POST_S / 2) if self._aud else None
@@ -704,8 +899,7 @@ class MeteorCounter:
             self.error = f"meteor audio: {x}"
         with self.lock:
             self.details[e["ts"]] = det
-            while len(self.details) > DETAIL_N:
-                self.details.popitem(last=False)
+            self._trim_details()
         if self._fn is not None and ev["t1"] - ev["t0"] <= DETAIL_FINE_MAX_S and e["kind"] != "plane":
             # its fine cells come ~1 s later (from HEAD_PRE_S before it: a slow head echo is looked for there)
             self._fine_wait.append((e["ts"], min(t_start, ev["t0"] - HEAD_PRE_S), t_end))
@@ -720,6 +914,12 @@ class MeteorCounter:
                 near = [k for k in self.details if abs(k - ts) < 0.01]
                 d = self.details[near[0]] if near else None
         return d.get("wav") if d else None
+
+    def _trim_details(self):
+        """(under self.lock) Only the last DETAIL_N details; an echo whose detail goes says so ("det" False), so the
+        page does not step onto it with PREV / NEXT (the echo dict is the same one as in self.events)."""
+        while len(self.details) > DETAIL_N:
+            self.details.popitem(last=False)[1]["echo"]["det"] = False
 
     def detail(self, ts):
         """The detail of the echo ts (its "ts"), for the page: rows as base64 of uint8 (0..WF_DB dB), None if gone."""
@@ -795,7 +995,7 @@ class MeteorCounter:
         thr = 10 ** (SAT_THR_DB / 10)
         for t, ratio in ws.feed(base, now, thr):
             for tr in self._trk.frame(t, ratio, ws.hz, thr, ws.bin):
-                if tr["sat"]:
+                if self._judge_track(tr):
                     self._sat_found(tr)
                 else:
                     self._afc_wide(tr, t)
@@ -832,9 +1032,10 @@ class MeteorCounter:
             t_in, it, pts = w
             if any(self._on_track(s, pts) for s in self._sat_recent):
                 continue                # the tracker (or the other search) has it
-            # an aircraft: slow (a satellite crossing 0 Hz near its closest point may stay within ±PLANE_MAX_HZ too)
+            # an aircraft: slow (a satellite crossing 0 Hz near its closest point may stay within ±PLANE_MAX_HZ too;
+            # live, satellites near 0 Hz drift -34…-59 Hz/s, aircraft a few Hz/s: SLOW_SAT_HZ_S tells them apart)
             plane = (it["how"] == "lines" and max(abs(p[1]) for p in pts) <= PLANE_MAX_HZ
-                     and abs((pts[-1][1] - pts[0][1]) / max(pts[-1][0] - pts[0][0], 1e-3)) < meteor_weak.LINE_MIN_SLOPE)
+                     and abs((pts[-1][1] - pts[0][1]) / max(pts[-1][0] - pts[0][0], 1e-3)) < SLOW_SAT_HZ_S)
             if plane and (any(self._on_track(s, pts) for s in self._plane_recent) or self._det_has(pts)):
                 continue                # the meteor detector has this aircraft
             late = now - t_in
@@ -1093,9 +1294,13 @@ class MeteorCounter:
         pts = tr["pts"]
         self._sat_recent.append({"pts": sorted(tuple(p) for p in pts)})
         k = max(range(len(pts)), key=lambda i: pts[i][2])
+        snr = pts[k][2]
+        if how in ("tle", "lines"):     # a weak one: its median level along the track (noise ~ -0.5 dB), at its
+            k = len(pts) // 2           # middle; the strongest point is a meteor it crosses at the carrier or noise
+            snr = meteor_weak.level_db(pts)
         t0, t1 = tr["t0"], tr["t1"]
         e = {"ts": round(t0, 2), "time": time.strftime("%H:%M:%S", time.gmtime(t0)), "dur": round(t1 - t0, 2),
-             "snr": round(pts[k][2], 1), "doppler": round(pts[k][1]), "drift": round(tr["slope"], 1), "kind": "sat",
+             "snr": round(snr, 1), "doppler": round(pts[k][1]), "drift": round(tr["slope"], 1), "kind": "sat",
              "freq_hz": round(GRAVES_HZ + pts[k][1]), "det": False, "head": None,
              "f0": round(pts[0][1]), "f1": round(pts[-1][1]), "sat": None}
         if how:
@@ -1134,6 +1339,8 @@ class MeteorCounter:
         else:
             res.pop("curve", None)
         e["sat"] = res
+        if "candidates" in res:         # compared with the elements: identified or not (_q_unknown)
+            self._sat_known.append(bool(res.get("norad")))
         if res.get("norad") and not res.get("others") and res.get("rms", 99) <= OFFSET_RMS_HZ:
             with self.lock:             # a sure fit measures the receiver offset (for the aircraft)
                 self.rx_offsets = (self.rx_offsets + [[round(e["ts"]), res["offset"]]])[-OFFSET_N:]
@@ -1143,9 +1350,8 @@ class MeteorCounter:
                 self.details[e["ts"]] = det
                 sat = [k for k, v in self.details.items() if v["echo"]["kind"] == "sat"]
                 for k in sat[:-SAT_DETAIL_N]:           # the big ones: only the last few
-                    del self.details[k]
-                while len(self.details) > DETAIL_N:
-                    self.details.popitem(last=False)
+                    self.details.pop(k)["echo"]["det"] = False
+                self._trim_details()
             self.events.append(e)
         if self.on_echo:
             self.on_echo(e)
@@ -1187,7 +1393,8 @@ class MeteorCounter:
                 self.head_hz = 0.0
                 return
             n = 1 << int(round(math.log2(max(64.0, self._fs / 64.0))))
-            hs = self._hs = Spec(self._fs, self.f_off, n, n // 2, band, 1, RING_S, False, WF_DB)
+            hs = self._hs = Spec(self._fs, self.f_off, n, n // 2, band, 1, RING_S, False, WF_DB,
+                                 HEAD_PRE_S + HEAD_POST_S + 1.5)     # + the plain power for a weak head (meteor_head)
             self.head_hz = band
         hs.feed(base, now, 10 ** (self.threshold_db / 10))
 

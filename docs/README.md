@@ -9,7 +9,7 @@
 | [Shortwave (HF) with an upconverter](hf-upconverter.md) | LO of common upconverters, CONV / BYPASS, setup |
 | [Controls](controls.md) | tuning, VFO window, frequency display, function keys, SETTINGS, MEM |
 | [Configuration](configuration.md) | `vfos.json`, SDR SOURCES, network sources (rtl_tcp, SpyServer), VFO chaining, `setup_sdr.py`, TX with LimeSDR, `eeprom_tool.py`, import from SDR#, HTTP API |
-| [Propagation (PROP)](propagation.md) | space weather, HF bands at the station for the next 24 h, ionosondes, magnetogram, FT8 BAND TEST |
+| [Propagation (PROP)](propagation.md) | space weather, HF bands at the station for the next 24 h, ionosondes, magnetogram, aurora oval, FT8 BAND TEST |
 | [Satellite tracking](satellites.md) | passes, map, Doppler correction, K3NG rotor, rotor control map (RCTRL) |
 | [Development](development.md) | block diagram, files, the `data\` folder, backup and upgrade |
 
@@ -17,19 +17,21 @@ Decoders:
 
 | Page | Contents |
 |---|---|
-| [CW](decoders/cw.md) | Morse decoder and skimmer (up to 16 stations at once), soft decisions |
+| [CW](decoders/cw.md) | Morse decoder and skimmer (up to 16 stations at once, 64 in the whole visible spectrum), soft decisions |
 | [Aircraft data link](decoders/aircraft.md) | ACARS, VDL2, CPDLC, ADS-C |
 | [POCSAG](decoders/pocsag.md) | pager messages, 512 / 1200 / 2400 Bd, error correction |
 | [HFDL](decoders/hfdl.md) | aircraft data link on HF (2.9–22 MHz) via dumphfdl |
 | [SONDE](decoders/sonde.md) | radiosondes (weather balloons) on 400–406 MHz: RS41, DFM, M10, M20, MULTI, map, history |
 | [AIS](decoders/ais.md) | ships on 161.975 / 162.025 MHz, own GMSK decoder, map |
 | [ADS-B](decoders/adsb.md) | aircraft on 1090 MHz, own Mode S / ADS-B decoder, map |
+| [ATC speech to text](decoders/atc.md) | **experimental:** the airband voice written as text by a local Whisper model, callsigns matched to the aircraft, ADS-B prompt; heavy on the CPU |
 | [COMPOSITE map](composite.md) | positions from the decoders of all VFOs on one map, joined aircraft, history, feed format |
 | [DAB / DAB+](decoders/dab.md) | digital broadcast radio via welle-cli |
 | [DSD](decoders/dsd.md) | digital voice (DMR, P25, D-Star, YSF, NXDN, …) via DSD-FME |
 | [ISM](decoders/ism.md) | 433 / 868 MHz devices via rtl_433 |
 | [MSK144](decoders/msk144.md) | Meteor scatter (MSK144) on 6 m and 2 m, own decoder, no PC clock needed |
-| [GRAVES](decoders/meteors.md) | Echoes of the GRAVES radar (143.050 MHz): meteors per hour and day, head echoes, satellites and aircraft identified, fine waterfall, sound |
+| [GRAVES](decoders/meteors.md) | Echoes of the GRAVES radar (143.050 MHz): meteors per hour and day, head echoes (also faint ones), satellites and aircraft told apart by their physics and identified, fine waterfall, sound, recordings |
+| [NAVTEX](decoders/navtex.md) | Maritime safety information on 518 / 490 / 4209.5 kHz and HF MSI, own SITOR-B decoder |
 | [Q65 / JT65](decoders/q65.md) | The slow weak-signal modes of WSJT-X via jt9 (HF, scatter, EME) |
 | [BPSK](decoders/bpsk.md) | BPSK satellite telemetry 1200–9600 Bd (FUNcube family, AX.25) |
 | [WSPR](decoders/wspr.md) | WSPR beacons on HF and 6 m via wsprd (WSJT-X), map, PC clock sync |

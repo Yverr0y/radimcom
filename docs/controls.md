@@ -41,6 +41,13 @@ scanner go on, and its display shows the red struck-through speaker (the same as
 browser – and the **CUE** key of that VFO (orange LED): that VFO stays audible at CUE level while another VFO is selected
 (the same as CUE in the window). Neither switches the VFO.
 
+**Banks (VFO E–H):** with more than four VFOs in `vfos.json` (up to eight, A–H) the page shows them in two banks of four
+windows. The keys **BANK A–D** and **BANK E–H** under the S-meter switch which four windows (and their VFO / MUTE / CUE
+keys) are shown; the shown bank's key is lit (yellow LED), and a bank key gets a green LED when a VFO in that bank has an
+open squelch. Switching a bank selects the VFO last used in it. All eight VFOs keep running and are heard (MAIN / CUE)
+whichever bank is shown. A band key or memory outside the active VFO's range picks a VFO that can receive it, the owner of
+a chained VFO first, then one of the same bank.
+
 - **Top row:** VFO-x (boxed and yellow on the active VFO, green on an inactive one with an open squelch), the name of the
   memory / band plan / satellite transponder (lit on the active VFO; a memory with its own tag colour shows its name in that colour), a red struck-through speaker
   when a decoder (ACARS, VDL2, HFDL, AIS or ISM) has muted the audio of this VFO, and the connection state as a USB icon (a network icon for rtl_tcp
@@ -52,7 +59,7 @@ browser – and the **CUE** key of that VFO (orange LED): that VFO stays audible
   orange = on, lit orange box = the tone / code is received now.
 - **Info row** under that (each item has a fixed place): RX / TX (red while transmitting), the filter width, the audio
   **HPF** and **LPF** with their cutoffs (lit when on), **ST** (WFM: lit while stereo is decoded, grey without the 19 kHz pilot or with S/M set to mono),
-  **SQL** (squelch on: grey while closed, green while open) and **CONV / BYPASS**, the required position of the manual
+  **SQL** (green while the squelch is open, dark like the other inactive tags otherwise; the tooltip says set / off) and **CONV / BYPASS**, the required position of the manual
   upconverter switch (VFOs with upconverter mode auto; BYPASS in amber).
 - **Annunciators** under it, lit when on and dark when off or not used in the current mode: the mode, AGC / AGC+
   (red while AGC+ sees A/D clipping), NF, SP, ALC, NB, NTH, DNR, ASQ, AFI (blinking) and the satellite icon (frequency
@@ -78,7 +85,28 @@ browser – and the **CUE** key of that VFO (orange LED): that VFO stays audible
 - **MODE**: demodulation. In the 5th column **SAM** (synchronous AM, an option of AM: a click switches to AM with SAM, another click back to the plain envelope detector) and under it its sideband **DSB / SB-L / SB-U** (click: next): DSB both sidebands, SB-L / SB-U only the lower / upper one, so an interfering station on the other side stays out. SAM recovers the carrier (a narrow 30 Hz filter behind a frequency loop that follows a carrier up to ±400 Hz off) and demodulates coherently: in a selective fade, when the carrier gets weaker than its sidebands, AM does not distort. The VFO window shows SAM, SAM-L or SAM-U as the mode. SAM works with **AGC+** (a gain step costs it less than the envelope detector: back in 150–180 ms, AM 270–390 ms); on shortwave AGC+ learns the real size of each gain step, so it does not hunt. **With a manual RF GAIN watch it:** shortwave in the evening is full of strong broadcast stations; with the gain too high the A/D clips: the **RF bar of the VFO window and its dB value turn red** (held 1 s; also whistles, splatter and false signals all over the spectrum), with it too low weak stations sink into the noise. Set it as high as it goes without turning red, and lower it again when the band gets busier. **FILTER**: bandwidth for the current mode (WFM: 50, 75, 150 or 200 kHz, default 200 kHz = the full broadcast signal with the best stereo and RDS; 150 kHz is a compromise, 50–75 kHz help with a weak station next to a strong one but distort and usually lose stereo and RDS; any width up to 250 kHz by dragging the filter edge).
 - **GAIN**: AGC switches automatic tuner gain on/off (manual gain with the RF GAIN slider or in SET). **AGC+** (AUTO) sets the tuner gain from the A/D converter and the spectrum of the band: with **smart clipping** it drives the A/D to its top, judged by the mean clipping of the last second, probes the next tuner step and returns when it clips too much, and does not climb when more gain buys nothing (the tuner AGC of the R820T watches only its LNA and mixer, not the A/D). Its settings and meters are in SETTINGS › VFO › ADVANCED › AGC+. The gain flag under the display shows `+` and the gain; the AGC+ key gets a red underline while the A/D clips over the AGC+ limit. With the squelch set, AGC+ makes it work as auto squelch (ASQ lights up), because a fixed level would not fit the changing gain; the slider then only turns it on / off, and ASQ pressed in this state turns the squelch off.
 - **TUNE**: **ATU** (autotune) in USB, LSB, AM and CW (CW: the strongest tone within ±400 Hz of the pitch is moved onto the 700 Hz pitch, a max-hold of 0.2 s frames over 1–3 s with parabolic interpolation). With ATU on, a click on a signal in the spectrum or waterfall tunes to the clicked point (without the step grid), listens for a moment and moves the tuning onto the carrier; the key blinks while listening and the passband label shows the shift (e.g. *ATU +130 Hz*) or *no signal*. Tuning by the wheel, the arrow keys, dragging or the VFO display digits starts it too, 0.7 s after the tuning rests, when it moved by at least 150 Hz. Switching ATU on autotunes the frequency tuned now at once. AM: the carrier is found within a few Hz in under 1 s. SSB: the suppressed carrier goes onto the red line (the tuned frequency), snapped onto a whole kHz when it is within 300 Hz of one (SSB stations sit on whole kHz, e.g. 14.265 MHz), otherwise rounded to 100 Hz: the edge of the voice band on the carrier side (the lower one in USB, the upper one in LSB) is found in a held spectrum of the channel (a max-hold over 0.5 s windows, so the pauses of speech do not matter, smoothed over 250 Hz, the edge where the band falls to 40 % of its peak height in dB, walking down from its peak) and the carrier lies 120 Hz beyond it – after ~2 s of speech (up to 6.5 s while nobody speaks); on real 40 m / 20 m / 17 m stations about 60 Hz from the tuning by ear (median). The last 8 analysed blocks are kept in `data/logs/atu`. Tuning elsewhere while listening cancels it.
-- **STEP**: tuning step: 10 Hz, 100 Hz, 1 kHz, 10 kHz in every mode, WFM included. WFM remembers its own chosen step, the other modes share one (in the browser). **Zoom** (1×–64×; at 64× the section is 24 kHz wide at 1.536 MS/s, each point 23 Hz from its own finer FFT) is the bar in the top right corner of the frequency scale: − / +, a click on a cell, or the mouse wheel over it. **Waterfall speed** (WF, 1/8 – 4×) is the same bar in the top right corner of the waterfall: below 1× several rows are averaged into one line (slower, longer history), above 1× each row is drawn taller (faster); the setting is kept in the browser. **Waterfall settings**: the gear in a square above the speed bar; with the mouse over it a half transparent window opens with the **colour scheme** (Classic, Inferno, Viridis, Turbo, Ice, Matrix; only new rows take the new colours), **colour range** and **colour offset**, and **GAIN COMP** (WF GAIN COMP, `wfcomp.py`, on by default): the RF gain of the tuner is taken off the waterfall and the spectrum, so their colours do not jump when AGC+ or you change the gain (each row keeps the correction of its time; each real step measured on the noise floor of the band; not with the tuner AGC; the S-meter and squelch stay in dBFS). Kept in the browser. **Spectrum settings**: the same gear and bar in the top right corner of the spectrum; the bar (dB) moves the **zero** (bottom edge of the spectrum) against the noise floor, −20 … +20 dB in 5 dB steps, the gear opens the **colour schemes** of the spectrum (background gradient / curve: Graphite, Waterfall, Night blue, Phosphor, Amber, Dusk, Ember, Steel). Kept in the browser.
+  **MW** (MULTIWATCH) in FM (narrow, up to 18 kHz), AM, LSB, USB and CW: more demodulators in the band of the VFO.
+  **Ctrl+click** (**⌘+click** on a Mac, where Ctrl+click is the right click) in the spectrum or waterfall adds one on that frequency (snapped to the STEP; up to 32, not on the first
+  demodulator), Ctrl+click within half the bandwidth of one removes it, **Alt+click** on one in the spectrum mutes it,
+  **dragging** it in the spectrum moves it inside the shown section (heard on the way). A plain click on one tunes the
+  VFO there. They all use the mode and bandwidth of the VFO and follow them; each has its own channel filter, ALC / LIM
+  and squelch with the level of the VFO (ASQ included); decoders, scanner, DNR, NF, HUM and NTH EXP stay on the
+  first demodulator, the added ones have no LPF / HPF. **ATU** works on them too (AM, LSB, USB, CW, with the ATU key
+  on): a demodulator added or dragged listens to its own channel as the first one does (AM < 1 s, CW 1–3 s, SSB 2–6.5 s)
+  and moves onto the carrier; its tag shows *ATU* meanwhile, the list *ATU…*, and the tooltip of its frequency in the
+  list the result (e.g. *ATU +130 Hz*, *no signal*). A carrier on the first or another demodulator is not taken. The audio of all, the first one included, is spread from left
+  to right by frequency (the lowest left) and mixed into the stereo audio of the VFO; the first one is mixed mono then
+  (no BIN). The marks: the first demodulator amber, the added ones alternately light green / light blue with their
+  number, the tag filled while the squelch is open, dimmed when muted. The MW key switches them all on / off (they are
+  kept); WFM, wide FM, DSD, DRM and the scanner stop them. SETTINGS › VFO › AUDIO › **MULTIWATCH**: the list with
+  number, frequency, level, place in the stereo field, **M** (mute), **S** (solo, also for the first one) and ✕,
+  **CLEAR ALL**, and *Now* with the measured time per block and CPU. **REC SQ** records each demodulator into its own
+  file while its squelch is open, named by its frequency (`<MHz>MHz_<mode>_<start>_SQ.mp3`, a new file when it is
+  dragged elsewhere; also a muted one), the first demodulator alone in its file; a file shorter than 1.5 s is dropped
+  (it would show 0 s in RECORDINGS); **REC** records the stereo mix you
+  hear. Cost: one FFT of the dongle block for all of them
+  and a small inverse FFT per demodulator; measured 6.2 % of a core for one, 15–17 % for 16 (1.536 MS/s); ~23 % for 32 (synthetic FM test).
+- **STEP**: tuning step: 10 Hz, 100 Hz, 1 kHz, 10 kHz in every mode, WFM included. WFM remembers its own chosen step, the other modes share one (in the browser). **Zoom** (1×–64×; at 64× the section is 24 kHz wide at 1.536 MS/s, each point 23 Hz from its own finer FFT) is the bar in the top right corner of the frequency scale: − / +, a click on a cell, or the mouse wheel over it. **Waterfall speed** (WF, 1/8 – 4×) is the same bar in the top right corner of the waterfall: below 1× several rows are averaged into one line (slower, longer history), above 1× each row is drawn taller (faster); the setting is kept in the browser. **Waterfall settings**: the gear in a square above the speed bar; with the mouse over it a half transparent window opens with the **colour scheme** (Classic, Inferno, Viridis, Turbo, Ice, Matrix; only new rows take the new colours), **colour range** and **colour offset**, and **GAIN COMP** (WF GAIN COMP, `wfcomp.py`, on by default): the RF gain of the tuner is taken off the waterfall and the spectrum, so their colours do not jump when AGC+ or you change the gain (each row keeps the correction of its time; each real step measured on the noise floor of the band; not with the tuner AGC; the S-meter and squelch stay in dBFS). Kept in the browser. **Spectrum settings**: the same gear and bar in the top right corner of the spectrum; the bar (dB) moves the **zero** (bottom edge of the spectrum) against the noise floor, −20 … +20 dB in 5 dB steps, the gear opens the **colour schemes** of the spectrum (background gradient / curve: Graphite, Waterfall, Night blue, Phosphor, Amber, Dusk, Ember, Steel). Kept in the browser. **Own colours:** a double click (or right click) on a scheme in SPECTRUM SETTINGS, WATERFALL SETTINGS or the GRAVES waterfall settings opens a bubble beside it: for the waterfall the colour stops from weak to strong signal (colour and position in %, the ends fixed at 0 / 100 %, **+** adds a stop after this one, **✕** removes one) and the background, for the spectrum the background top / middle / bottom and the curve (not *Waterfall*, which takes the waterfall's colours). Changes show at once (the waterfall in its new rows; also the spectrum *Waterfall* scheme and GRAVES when they use that scheme), are kept in the browser per scheme, and **RESET** brings back the built-in colours; ✕, Esc or a click outside closes it.
 - **DEC** (group DECODE): turns on the CW, FT8, PACKET, RTTY, SSTV, WEFAX, ACARS, ADS-B, HFDL, VDL2, AIS or ISM decoder (DAB and DSD are keys in MODE with their own tabs). The panels are in the
   **DECODERS** tab next to SPECTRUM; turning a decoder on opens it, a green dot signals a new message/image.
   **One decoder at a time** on a VFO: switching one on (its ON key, a band key, a memory, the ISM key) switches the running
@@ -86,6 +114,9 @@ browser – and the **CUE** key of that VFO (orange LED): that VFO stays audible
   page is open, and the tab opens on the page of the running decoder (with none, on the page last chosen on this VFO).
 - **COM** (group DECODE, under DEC): shows / hides the **COMPOSITE** tab – one map with the positions from the decoders of all
   VFOs (ADS-B, ACARS / VDL2, HFDL, AIS, SONDE), the same aircraft joined, details on the right. See [COMPOSITE map](composite.md).
+- **ATC** (group DECODE, under COM; **experimental, heavy on the CPU**): speech to text of the airband (AM 118–137 MHz)
+  by a local Whisper model, the callsigns matched to the aircraft of ADS-B / FR24 on the COMPOSITE map. See
+  [ATC speech to text](decoders/atc.md).
   Every panel has a LOG checkbox for the daily log:
   - FT8: band buttons (160 m – 10 m) and CLR. The station map has a faint WW locator (Maidenhead) grid: fields
     (JN) always, squares (JN88) from zoom 5, subsquares (JN88wq) from zoom 10.
@@ -104,8 +135,9 @@ browser – and the **CUE** key of that VFO (orange LED): that VFO stays audible
 
     ![WEFAX decoder: the stations of DWD and Northwood, LPM, IOC, SLANT with ALIGN, AFC VFO, and the gallery of the last saved weather charts](images/decoders_wefax.png)
 
-  - CW: a skimmer – a table of up to 16 stations decoded at once (frequency, call, WPM, SNR and as much of the text
-    as the width takes); SPAN = filter passband or Wide ±3.4 kHz. A click opens a row: the whole text of the station,
+  - CW: a skimmer – a table of up to 16 stations decoded at once (frequency, call, country, WPM, SNR and as much of the
+    text as the width takes); SPAN = filter passband, Wide ±3.4 kHz or Visible (the whole spectrum shown on the
+    waterfall, up to 64 stations). A click opens a row: the whole text of the station,
     its operator profile and TUNE; the opened station is the followed one (LOG, audio spectrum bubble, TUNE in the
     header), AUTO follows the strongest again, CLR empties the table (stations on the air come back with empty text). The decoder measures the noise and the mark level
     itself, so it does not depend on the ALC or the volume.
@@ -239,7 +271,7 @@ browser – and the **CUE** key of that VFO (orange LED): that VFO stays audible
     measured on 6050 kHz): the filter follows it within ±1 Hz, from the phase of the harmonics. SETTINGS › VFO › AUDIO:
     **Mains** 50 / 60 Hz (the Americas), **Width** 1–8 Hz (wider takes more of a hum that fades with the station),
     *Now* the mains found and how much is taken out. First in the audio chain, before NF, DNR and the ALC.
-  - TNF – tracking notch filters (after HUM; all modes but WFM, DAB and the raw-IQ decoders): **Shift+click** on the
+  - TNF – tracking notch filters (after HUM; AM, SSB and CW; dimmed in the other modes and while there is no notch yet): **Shift+click** on the
     spectrum or waterfall sets a notch on a carrier there, a Shift+click within 150 Hz of one removes it (up to 16). The
     notches sit on the RF frequency in the complex baseband, before the demodulator, so they stay on the carriers when
     the VFO is retuned or the mode changes, and they are drawn as faint red bands in the spectrum and waterfall. SETTINGS › VFO › AUDIO:
@@ -465,14 +497,20 @@ browser – and the **CUE** key of that VFO (orange LED): that VFO stays audible
     With the **RX Doppler** of a satellite on, its orange chip in DECODERS leads an orange line **DOPPLER → VFO** along the bottom
     of the row back into the VFO block: the correction retunes the VFO frequency. Lit = on, faint = off. It is
     read-only (a click on a row does nothing). The open page is remembered in the browser.
-  - <a id="debug"></a>**DEBUG** (`static/debug.js`, `dbgstats.py`): where RADIMCOM spends its time, as text to copy into a
-    report. **START** / **STOP** / **RESET** / **COPY**; it keeps measuring while other tabs are open.
+  - <a id="debug"></a>**DEBUG**, two sub-tabs over the whole width. **GLOBAL** (`static/debug.js`, `dbgstats.py`): where
+    RADIMCOM spends its time, as text to copy into a report. **START** / **STOP** / **RESET** / **COPY**; it keeps
+    measuring while other tabs are open.
     - **Page:** frames (how many came late, the worst), the busy share of the main thread, long tasks, everything that ran
       with its own and total time (every global function, the events of the servers by kind, clicks, timers, animation
       frames, each with its place in the code), slow frames as the browser reports them (with forced layout), requests
       by VFO and path, JS heap and the size of the DOM.
     - **Servers:** CPU and memory of every process (launcher, each VFO, the window) and of every thread of each VFO, with
       the lines of Python where it works (sampled 50 times a second, `/api/debug/threads`).
+
+    **ATC-AI** (`static/atc.js`, `atc.py`): the ATC speech to text of the VFO shown (experimental): START / STOP, LOG,
+    the Whisper settings for the whole station (BEAM, THREADS, FALLBACK, NO TIMESTAMPS, ADS-B PROMPT, GAP, PROMPT,
+    HOTWORDS), the transcripts with the callsign, navpoint or *map yes / no*, and the prompt each transcript got. See
+    [ATC speech to text](decoders/atc.md#settings--debug--atc-ai).
 
 - **MENU → MEM**: frequency memories. While the MEM key is lit, the bottom part has a **MEMORIES** tab (beside DECODERS,
   SATELLITES and SETTINGS) that covers the spectrum and waterfall like the other tabs; the MEM key is one switch for all VFOs,
@@ -569,6 +607,9 @@ The memory editor was written by **Brano ([brjanicek](https://github.com/brjanic
   by **Groups** the table has a section per group, a channel in two groups is listed under both, with the note of the
   group). The columns have fixed widths; a text that does not fit is cut and shown whole as the tooltip. **⧉ duplicates** shows only the channels on the same
   frequency (within 50 Hz) and mode as another one; ⧉ marks them in the list too.
+  More than 200 rows are shown in **pages** (◀ / ▶ with `1–200 / 3456` at the right of the top bar); a group cut by the
+  page gets its title again (`continued`), the page of the tuned channel is shown when it changes or the tab opens, and
+  the tick box in the header selects the channels of all pages.
   A click on a row selects it (Ctrl+click adds or removes more rows), a double click recalls the channel, and ✎ at the start of the row opens it in the form on the right (✎ is hidden while more rows are selected; while the form is open the tick boxes are hidden and a click on a row opens that channel in the form; with unsaved changes in the form it asks first). **★ only** shows only the starred channels;
   **＋ SAVE CURRENT** fills a new channel with the tuned frequency, mode and width (and DAB channel), **＋ NEW** an empty one. The form shows the basics: the **name**, the **mode** (AM, FM, WFM, LSB,
   USB, CW, DAB, DSD), the **frequency** – or for the mode **DAB** a dropdown of the **DAB channels** in its place (the

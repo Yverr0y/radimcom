@@ -56,6 +56,12 @@ def png_gray(rows, width):
             + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
 
 
+def rotate_right(rows, width):
+    """Image turned 90° to the right: column j read from the last line up becomes row j (one pass, no numpy)."""
+    flat = b"".join(bytes(r[:width]).ljust(width, b"\x00") for r in reversed(rows))
+    return [flat[j::width] for j in range(width)]
+
+
 class WefaxDecoder:
     def __init__(self, on_event, save_dir=SAVE_DIR, on_retune=None):
         self.on_event = on_event
@@ -198,7 +204,7 @@ class WefaxDecoder:
         if self._saved_id == self.image_id and self.saved and self.rows:
             try:
                 with open(os.path.join(self.save_dir, self.saved), "wb") as f:
-                    f.write(png_gray(self.rows, len(self.rows[0])))
+                    f.write(png_gray(rotate_right(self.rows, len(self.rows[0])), len(self.rows)))
             except OSError:
                 pass
 
@@ -522,13 +528,13 @@ class WefaxDecoder:
         self._emit_state()
 
     def _finish(self):
-        """Saves the finished image (at least 30 lines) to the wefax/ folder."""
+        """Saves the finished image (at least 30 lines) to the wefax/ folder, turned 90° to the right."""
         if len(self.rows) < 30 or self._saved_id == self.image_id:
             return
         os.makedirs(self.save_dir, exist_ok=True)
         name = time.strftime("wefax_%Y%m%d_%H%M%S.png")
         with open(os.path.join(self.save_dir, name), "wb") as f:
-            f.write(png_gray(self.rows, len(self.rows[0])))
+            f.write(png_gray(rotate_right(self.rows, len(self.rows[0])), len(self.rows)))
         self.saved = name
         self._saved_id = self.image_id
 
