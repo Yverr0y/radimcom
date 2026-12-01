@@ -80,6 +80,9 @@ Change log
 ----------
 (also in CHANGELOG.md)
 
+Ver. 1.2rc1
+(release candidate, GitHub branch 1.2rc1; continues 1.2beta6)
+
 Ver. 1.2beta6
 (test beta, GitHub branch 1.2beta6; continues 1.2beta5)
 - MULTIWATCH: Cmd+click on a Mac works like Ctrl+click.
