@@ -3205,6 +3205,10 @@ def api_set():
                 changes[key] = True
         if "ppm" in body:
             changes["ppm"] = int(body["ppm"])
+        if "spy_full_iq" in body:             # SpyServer FULL IQ (off = narrow I/Q + the FFT of the server)
+            changes["spy_full_iq"] = bool(body["spy_full_iq"])
+        if "spy_bits" in body:                # SpyServer sample bit depth: 8 or 16
+            changes["spy_bits"] = 8 if int(body["spy_bits"]) == 8 else 16
         if "zoom" in body:
             z = int(body["zoom"])
             if z not in ZOOMS:

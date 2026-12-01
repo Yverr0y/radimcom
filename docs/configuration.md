@@ -40,7 +40,8 @@
 - **DIRECTORY:** the public SpyServers of the Airspy directory (<https://airspy.com/directory/>), sorted by the distance from
   the QTH, with device, range, IQ rate, clients, full control and antenna; filters for text, device, band, a free slot and full
   control. A click on a row adds it to the servers and FINDs it.
-- **VFO A–D:** drag a source onto a VFO (or click it, then the VFO); onto a VFO that has one, the two swap; ✕ takes it off.
+- **VFO A–H:** (eight VFOs; more than four are shown on the page in two banks, see
+  [VFO window](controls.md#vfo-window)) drag a source onto a VFO (or click it, then the VFO); onto a VFO that has one, the two swap; ✕ takes it off.
   An empty VFO can *share* the dongle of an earlier VFO (chaining) or IDENTIFY a USB dongle by unplugging it. Per VFO:
   ppm, HF upconverter with its LO (not for a network source) and the name on the VFO key. Each VFO shows RUNNING, STOPPED or
   CHANGED.
@@ -59,9 +60,21 @@
 - **SpyServer** (`driver: "spyserver"`, spyserver.py, own client of the SpyServer protocol): an Airspy SpyServer (Airspy
   R2 / Mini / HF+ or an RTL-SDR behind it). The VFO uses the rates the server offers; a server with a narrow band (e.g. an
   HF+ with 228 kHz) is upsampled to at least 0.5 MS/s, and the VFO keeps its tuning inside the real band. On a shared server
-  (no full control) the gain is set by the server and the frequency only inside the band of its owner.
+  (no full control) the gain is set by the server and the frequency only inside the band of its owner; when the VFO's
+  frequency is outside that band, the VFO is tuned into it (the log says where) instead of failing.
+- **Narrow I/Q + the server's FFT (as SDR# with Full IQ off):** a SpyServer VFO asks the server only for the I/Q of the
+  channel (about twice the bandwidth of the mode filter, at least 12 kHz, the next decimation step of the server) and for
+  the server's own FFT lines (2048 pixels, the whole band of the device) for the spectrum and waterfall; the I/Q follows the
+  tuning, re-tuned at the server only when the channel leaves 30 % of its band. The FFT is calibrated against the own FFT of
+  the narrow I/Q, so both are on one dB scale. Measured on an Airspy HF+ server: ~83 kB/s for USB with the FFT (full I/Q at
+  768 kS/s: ~3 MB/s, which most public servers cannot send without gaps); the first FFT line and I/Q come 0.0–1.0 s after
+  connecting. The browser plays the audio through an adaptive buffer (0.15 s, growing up to 2 s while the network stutters,
+  shrinking back after 30 s without a gap).
 - In SETTINGS › VFO › RX CHAIN the **Source** card (after the bias-tee) shows the kind, address and device; with a network
   source the antenna, upconverter LO and bias-tee are greyed (they are at the server), with a shared SpyServer the gain too.
+  For a SpyServer: **Full IQ** (the whole band as I/Q, as SDR#'s Full IQ: the own spectrum, but MB/s) with the live state
+  *I/Q 24 kHz · 100 % · FFT 15/s* (the share of the I/Q samples that arrive, amber under 95 % = the link does not keep up,
+  the audio has gaps), and **Sample bit depth** 16 / 8 bit (8 bit halves the data; greyed when the server forces one).
 - **VFO window:** a network icon instead of the USB one. On a SpyServer VFO a **click on the icon pauses** it: RADIMCOM
   disconnects from the server (no data, the client slot is free for others), the icon turns amber with ⏸; another click
   connects again with the same settings. The pause is kept over a restart. The tooltip shows the data rate.

@@ -6,6 +6,45 @@ Test beta (GitHub branch `1.2beta6`; continues 1.2beta5).
 
 ### Changes
 
+- MULTIWATCH: **⌘+click** on a Mac works like Ctrl+click (in Chrome on a Mac, Ctrl+click is the right click and opens the
+  context menu).
+- MULTIWATCH: **ATU on the added demodulators** (AM, LSB, USB, CW, with the ATU key on): one added or dragged listens to
+  its own channel with the estimators of the first one (`autotune.py`) and moves onto the carrier; *ATU* on its tag
+  while listening, the result in the tooltip of its frequency in SETTINGS › VFO › AUDIO › MULTIWATCH. Cost: one short
+  analysis per added / moved demodulator, nothing otherwise. Tested on a simulated AM signal; SSB and CW not yet on air.
+- **The waterfall scrolls evenly:** its rows are played out like the GRAVES fine waterfall, on an even timeline (one
+  row every 1 / row rate) ~60–150 ms behind their arrival, so events that come early or late (the server's blocks, the
+  network, a busy page) no longer stop it for a moment or make it jump several lines at once. The lag follows how
+  unevenly the events come (at most 0.4 s).
+- **Eight VFOs in two banks (A–D, E–H):** SETTINGS › SDR SOURCES and the SDR setup take up to eight VFOs (ports 8441–8448);
+  with more than four the page shows four windows at a time, switched by **BANK A–D / BANK E–H** under the S-meter
+  (yellow LED = the shown bank, green LED = an open squelch in that bank; a bank opens on the VFO last used in it). All
+  VFOs keep running and are heard whichever bank is shown. A band key or memory out of the active VFO's range picks the
+  owner of a chained VFO first, then a VFO of the same bank. Cost: each VFO is its own process as before (no new work per
+  VFO); the banks are only a page switch.
+- **SpyServer like SDR# (Full IQ off): narrow I/Q of the channel + the server's FFT.** A SpyServer VFO no longer pulls the
+  whole band as I/Q (768 kS/s from an HF+ = ~3 MB/s, which public servers mostly cannot send, so the audio stuttered): it
+  asks for the I/Q of the channel only (2× the mode filter, at least 12 kHz, following the tuning) and draws the spectrum
+  and waterfall from the server's FFT lines (2048 pixels, calibrated against the own FFT of the narrow I/Q). Measured on
+  an HF+ server: ~83 kB/s in USB with the FFT; the first FFT line and I/Q 0.0–1.0 s after connecting. CPU: not measured
+  yet (the VFO was paused); estimate below 1 % of one core more than an RTL VFO's DSP, as only the narrow I/Q is processed.
+  SETTINGS › VFO › RX CHAIN › Source: **Full IQ** (the old whole-band I/Q) with the live *I/Q kHz · % arrived · FFT/s*
+  (amber under 95 % = the link does not keep up), **Sample bit depth** 16 / 8 bit; the samples are scaled by the server's
+  digital gain as SDR++ does.
+- **The browser audio of a VFO has an adaptive buffer:** 0.15 s, growing by 0.25 s (up to 2 s) after each gap of the
+  stream and shrinking back after 30 s without one, so a network source with an uneven link plays without stutter.
+- MULTIWATCH REC SQ: a file shorter than 1.5 s is no longer kept (it was listed as 0 s).
+- WEFAX: the saved images are turned 90° to the right.
+
+### Fixes
+
+- A shared SpyServer (another client controls it) whose band does not contain the VFO's frequency: the VFO is tuned into
+  that band (the log says where) instead of retrying the connection every few seconds with *is shared: it tunes only…*.
+- Chained VFOs: a VFO that becomes the owner of a chained VFO by APPLY in SDR SOURCES is restarted too, so it starts its
+  sample server (the chained VFOs got nothing until a full restart).
+- SpyServer with a narrow network band: the red band / filter artifacts outside the received band are gone (filled with
+  the noise floor), and the upsampling factor changes only in the reading thread.
+
 ## Ver. 1.2beta5
 
 Test beta (GitHub branch `1.2beta5`; continues 1.2beta4).

@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/github/license/om2amr/RADIMCOM)](LICENSE)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6)
 
-A Windows receiver for RTL-SDR, LimeSDR Mini and Airspy R2, controlled from a web browser: up to four SDRs as four VFOs,
+A Windows receiver for RTL-SDR, LimeSDR Mini and Airspy R2, controlled from a web browser: up to eight SDRs as eight VFOs,
 with a transceiver-style screen (S-meter, 7-segment displays, spectrum, waterfall, function keys) and built-in decoders.
 
 ![RADIMCOM main screen: four VFOs, function keys, band buttons, spectrum and waterfall](docs/images/main.png)
@@ -99,7 +99,7 @@ Up to four SDRs at once, each assigned to a VFO by its serial number; one dongle
 
 ### Receiver
 
-- **Up to four SDRs as four VFOs (A–D)**, or one dongle shared by several VFOs (chaining). → [Configuration](docs/configuration.md)
+- **Up to eight SDRs as eight VFOs (A–H, two banks of four windows)**, or one dongle shared by several VFOs (chaining). → [Configuration](docs/configuration.md)
 - **Modes** AM (and SAM, synchronous AM), FM, WFM (stereo + RDS), LSB, USB, CW, DAB and DSD, with notch, ALC, NB (noise blanker), HUM (mains hum filter), DNR (spectral noise reduction: WIENER or NR4, also under speech), NTH (quiet between words), TNF (tracking notches), APF (CW audio peak filter), BIN (binaural), audio LPF / HPF and AFI (voice inversion); automatic LSB / USB on ham bands, AM on shortwave broadcast bands. → [Function keys](docs/controls.md#function-keys)
 - **Squelch with ASQ (auto squelch)**: the level follows the measured noise floor plus a margin; **CTCSS / DCS tone squelch** (TSQ-C / TSQ-D) in FM. → [AUDIO keys](docs/controls.md#function-keys)
 - **AGC+**: tuner gain from the A/D and the band's noise floor (inspired by the auto gain of OnAir): **smart clipping** drives the A/D to its top by the mean clipping of 1 s, probes the next tuner step and returns at once when it clips too much, stops when more gain buys nothing, shows *why this gain*; tuned on real short-wave signals, better also on FM, DAB and airband AM. → [GAIN keys](docs/controls.md#function-keys)

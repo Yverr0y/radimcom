@@ -14,6 +14,7 @@ Protocol (little endian), as published by Airspy and implemented by SDR# / SDR++
   server -> client  message: u32 protocol id, u32 type (low 16 bits), u32 stream type, u32 sequence, u32 body size,
                     body (DEVICE_INFO, CLIENT_SYNC, then I/Q blocks while streaming is on)
 """
+import math
 import socket
 import struct
 import threading
@@ -29,6 +30,23 @@ READ_TIMEOUT_S = 6.0
 RCVBUF = 4 << 20
 MIN_RATE = 500000            # lower rates are not offered: the audio is rate / 64 (sdr.DECIM)
 MAX_RATE = 2600000           # the DSP is made for up to ~2.5 MS/s (an Airspy R2 at 10 MS/s is divided down)
+# FULL IQ off (SETTINGS › VFO › Source; the default, as the "Full IQ" option of SDR# unticked): the server sends only a
+# narrow I/Q around the tuned channel (decoding one VFO) and its own FFT of the whole band for the spectrum display
+# (airspy.com/quickstart). The I/Q is upsampled here to the sample rate of the VFO and shifted to its place in the band,
+# so the DSP of RADIMCOM stays as it is; the spectrum / waterfall come from the FFT stream (sdr.py _waterfall).
+IQ_MIN_BW = 12000            # narrow I/Q: at least this, else twice the filter of the mode (the server has rate / 2^n)
+IQ_RETUNE = 0.3              # the I/Q centre follows the channel once it is more than this x the I/Q rate away
+STREAM_FFT_IQ = 5            # streaming mode FFT + IQ
+SET_FFT_FORMAT, SET_FFT_FREQUENCY, SET_FFT_DECIMATION = 200, 201, 202
+SET_FFT_DB_OFFSET, SET_FFT_DB_RANGE, SET_FFT_DISPLAY_PIXELS = 203, 204, 205
+MSG_UINT8_FFT = 301
+# The FFT stream, measured on an Airspy HF+ server (2026-11-30, against the FFT of its own I/Q): a line of DISPLAY_PIXELS
+# bytes from the lowest frequency up, over MaximumBandwidth / 2^FFT_DECIMATION around FFT_FREQUENCY (correlation 0.96;
+# 0.5–0.6 for the full rate or 0.8 of it); a byte is linear in dB, range / 255 dB a step; a positive DB_OFFSET raises the
+# values (+40 moved the noise from 147 to 218). The absolute level is matched to the own FFT of the narrow I/Q (sdr.py).
+FFT_PIXELS = 2048            # = WF_BINS of sdr.py, the width of the waterfall line in the browser
+FFT_DB_RANGE = 150
+FFT_DB_OFFSET = -40          # the noise near byte 80, strong signals ~100 dB above it under 255
 
 CMD_HELLO, CMD_GET_SETTING, CMD_SET_SETTING, CMD_PING = 0, 1, 2, 3
 SET_STREAMING_MODE, SET_STREAMING_ENABLED, SET_GAIN = 0, 1, 2
@@ -83,6 +101,7 @@ class _Conn:
         except OSError:
             pass
         self.lock = threading.Lock()
+        self.flags = 0
         self.info = None
         self.sync = None
         self.command(CMD_HELLO, struct.pack("<I", PROTOCOL_VERSION) + CLIENT_NAME)
@@ -106,6 +125,7 @@ class _Conn:
         if size > MAX_BODY:
             raise RuntimeError(f"SpyServer {self.where}: a message of {size} bytes, the stream is broken")
         body = _recv_exact(self.sock, size) if size else bytearray()
+        self.flags = mtype >> 16              # IQ: the digital gain the server applied, in dB (as SDR++ reads it)
         mtype &= 0xFFFF
         if mtype == MSG_DEVICE_INFO and len(body) >= 48:
             f = struct.unpack("<12I", body[:48])
@@ -141,6 +161,19 @@ def rates(info):
         if r and r * up <= MAX_RATE:
             out.append((r * up, info["min_decim"], up))
     return out
+
+
+def net_bands(info, d0):
+    """[(rate, decimation)] the server sends from decimation d0 down: the network bands a VFO at d0 can ask for."""
+    return [(info["max_rate"] >> d, d) for d in range(d0, info["decim_stages"] + 1) if info["max_rate"] >> d]
+
+
+def pick_band(bands, bw):
+    """The narrowest (rate, decimation) of bands whose usable part (0.8 of the rate) holds bw Hz; bw 0 = the widest."""
+    if not bw:
+        return bands[0]
+    fit = [b for b in bands if b[0] * 0.8 >= bw]
+    return fit[-1] if fit else bands[0]
 
 
 def device_name(info):
@@ -190,6 +223,7 @@ class SpyServerSdr:
 
     has_bias_tee = False
     has_rtl_agc = False
+    fft_db_step = FFT_DB_RANGE / 255         # dB per step of an FFT byte
 
     def __init__(self, block, addr):
         self.block = block
@@ -204,16 +238,63 @@ class SpyServerSdr:
         self.rates = rates(i)
         self.rate = None
         self.up = 1
+        self._next_up = None       # new upsampling, taken over by the reading thread (its FIR state is not shared)
+        self.base = None           # (decimation, upsampling) of the VFO sample rate at the full band
+        self.bands = []            # [(rate, decimation)] the I/Q bands the server has at that sample rate
+        self.full_iq = False       # FULL IQ off = narrow I/Q around the channel + the FFT of the server (as SDR#)
+        self.iq_bw = IQ_MIN_BW     # narrow I/Q: the band the channel needs (sdr.py, by the filter of the mode)
+        self.net_rate = None       # rate of the I/Q that comes over the network now
+        self.mode = None           # streaming mode sent
+        self.chan = None           # tuned channel (device Hz), the narrow I/Q follows it
+        self.iq_hz = None          # I/Q centre asked (device Hz, before ppm)
+        self.shift = 0.0           # iq_hz - centre: the I/Q shifted by it to its place in the band (reading thread)
+        self._next_shift = None
+        self._phase = 0.0
+        self._fft_hz = None        # FFT centre sent (server Hz)
+        # what really comes (SETTINGS › VFO › Source, the log): FFT lines a second, the share of the I/Q samples
+        self.fft_fps = None
+        self.iq_pct = None
+        self.firsts = []           # "FFT after 0.4 s", "I/Q after 0.3 s" once after the connection (sdr.py logs them)
+        self._t0 = None
+        self._win = [0.0, 0, 0]    # window start, FFT lines, I/Q samples
+        self.fft_lock = threading.Lock()
+        self.fft_new = []          # FFT lines (uint8) since sdr.py took them last
+        self.fft_last = None
         self.freq = None
         self.ppm = 0
         self.lost = 0
         self.rx_bytes = 0          # received over the network (the data rate in the tooltip of the network icon)
         self._stop = False
         self._seq = None
-        fmt = i["forced_format"] or FORMAT_INT16
-        self.fmt = fmt if fmt in (FORMAT_UINT8, FORMAT_INT16, FORMAT_FLOAT) else FORMAT_INT16
+        self.dec = None            # decimation asked now (IQ_DIGITAL_GAIN depends on it)
+        self.gain_idx = None       # gain index set by us (Airspy R2 / Mini: IQ_DIGITAL_GAIN depends on it)
+        self.forced = i["forced_format"] in (FORMAT_UINT8, FORMAT_INT16, FORMAT_FLOAT)   # the server allows only one
+        self.fmt = i["forced_format"] if self.forced else FORMAT_INT16
         self.c.setting(SET_STREAMING_MODE, STREAM_IQ)
+        self.mode = STREAM_IQ
         self.c.setting(SET_IQ_FORMAT, self.fmt)
+
+    @property
+    def bits(self):
+        return {FORMAT_UINT8: 8, FORMAT_INT16: 16, FORMAT_FLOAT: 32}.get(self.fmt, 16)
+
+    def set_bits(self, bits):
+        """SAMPLE BIT DEPTH (as in SDR++): 8 = UINT8 (half the data, 48 dB), else INT16; a server that forces one keeps it."""
+        if self.forced:
+            return
+        fmt = FORMAT_UINT8 if int(bits or 16) == 8 else FORMAT_INT16
+        if fmt != self.fmt:
+            self.fmt = fmt
+            self.c.setting(SET_IQ_FORMAT, fmt)
+
+    def _digital_gain(self):
+        """IQ_DIGITAL_GAIN as SDR++ computes it (computeDigitalGain): +3.01 dB per decimation stage, so the noise of a
+        narrower band does not sink into the low bits; Airspy R2 / Mini also the gain left unused by the device."""
+        d = self.dec or 0
+        if self.c.info["type"] == 1:
+            g = self.gain_idx if self.gain_idx is not None else (self.c.sync or {}).get("gain", 0)
+            return int((self.c.info["max_gain"] - g) + d * 3.01)
+        return int(d * 3.01)
 
     def set_sample_rate(self, rate):
         rate = int(rate)
@@ -221,9 +302,56 @@ class SpyServerSdr:
         if plan is None:
             ok = ", ".join(f"{r / 1e6:g}" for r, _, _ in self.rates) or "none"
             raise RuntimeError(f"SpyServer {self.where}: {rate / 1e6:g} MS/s is not offered (it allows {ok} MS/s)")
-        self.c.setting(SET_IQ_DECIMATION, plan[1])
         self.rate = rate
-        self._set_up(plan[2])
+        self.base = plan[1], plan[2]
+        self.bands = net_bands(self.c.info, plan[1])
+        self._apply_band()
+
+    def set_full_iq(self, on):
+        """FULL IQ: the whole band of the VFO as I/Q (on), or the narrow I/Q of the channel + the FFT of the server."""
+        on = bool(on)
+        if on != self.full_iq:
+            self.full_iq = on
+            if self.base is not None:
+                self._apply_band()
+
+    def set_iq_bw(self, bw):
+        """Narrow I/Q: the band the channel needs (Hz); a narrower or wider server rate only when it changes the choice."""
+        self.iq_bw = max(IQ_MIN_BW, int(bw))
+        if self.base is not None and not self.full_iq and pick_band(self.bands, self.iq_bw)[1] != self.dec:
+            self._apply_band()
+
+    @property
+    def narrow(self):
+        """Narrow I/Q + the FFT of the server (the spectrum display comes from the FFT, sdr.py)."""
+        return not self.full_iq and self.base is not None
+
+    def fft_span(self):
+        """Width (Hz) of an FFT line: MaximumBandwidth / 2^decimation (measured, see FFT_PIXELS)."""
+        return self.c.info["max_bw"] / (1 << self.base[0]) if self.base else 0.0
+
+    def _apply_band(self):
+        d0, up0 = self.base
+        r, d = (self.bands[0] if self.full_iq else pick_band(self.bands, self.iq_bw)) if self.bands else (None, d0)
+        mode = STREAM_IQ if self.full_iq else STREAM_FFT_IQ
+        if mode != self.mode:
+            self.mode = mode
+            self.c.setting(SET_STREAMING_MODE, mode)
+            self._fft_hz = None
+            if mode == STREAM_FFT_IQ:
+                for k, v in ((SET_FFT_FORMAT, FORMAT_UINT8), (SET_FFT_DISPLAY_PIXELS, FFT_PIXELS),
+                             (SET_FFT_DB_OFFSET, FFT_DB_OFFSET), (SET_FFT_DB_RANGE, FFT_DB_RANGE)):
+                    self.c.setting(k, v)
+        if mode == STREAM_FFT_IQ:
+            self.c.setting(SET_FFT_DECIMATION, d0)      # the FFT over the band of the VFO
+        self.c.setting(SET_IQ_DECIMATION, d)
+        self.dec = d
+        self.c.setting(SET_IQ_DIGITAL_GAIN, self._digital_gain())
+        self.net_rate = r
+        self._next_up = up0 << (d - d0)    # the VFO rate stays: the narrower band upsampled to it (self.up set there)
+        self.iq_hz = None
+        if self.freq is not None:
+            self._tune()
 
     def _set_up(self, up):
         """Upsampling by up (1 = none): a low-pass FIR, run over the stream with its history (overlap)."""
@@ -246,18 +374,72 @@ class SpyServerSdr:
             self.freq = float(hz)
             self._tune()
 
+    def set_channel(self, hz):
+        """The tuned channel (device Hz): the narrow I/Q follows it once it nears the edge of the I/Q band."""
+        hz = float(hz)
+        if hz != self.chan:
+            self.chan = hz
+            if self.narrow and self.freq is not None:
+                self._tune()
+
+    def _srv_hz(self, hz):
+        return int(round(hz * (1 + self.ppm * 1e-6)))          # no ppm on the server: shift the frequency
+
     def _tune(self):
-        hz = int(round(self.freq * (1 + self.ppm * 1e-6)))      # no ppm on the server: shift the centre
+        """Full IQ: the I/Q on the centre. Narrow: the FFT on the centre, the I/Q on the channel (moved only when the
+        channel nears the edge of the I/Q band), shifted here back to its place in the band."""
+        if self.narrow:
+            fft = self._srv_hz(self.freq)
+            if fft != self._fft_hz:
+                self._fft_hz = fft
+                self.c.setting(SET_FFT_FREQUENCY, fft)
+            ch = self.chan if self.chan is not None else self.freq
+            r = self.net_rate or self.iq_bw
+            want = ch if self.iq_hz is None or abs(ch - self.iq_hz) > r * IQ_RETUNE else self.iq_hz
+        else:
+            want = self.freq
+        hz = self._srv_hz(want)
         s = self.c.sync or {}
         if not self.can_control and s.get("iq_max_hz") and not s["iq_min_hz"] <= hz <= s["iq_max_hz"]:
             raise RuntimeError(f"SpyServer {self.where} is shared: it tunes only {s['iq_min_hz'] / 1e6:.3f}–"
                                f"{s['iq_max_hz'] / 1e6:.3f} MHz now (another client controls the device)")
-        self.c.setting(SET_IQ_FREQUENCY, hz)
+        if want != self.iq_hz or not self.narrow:
+            self.c.setting(SET_IQ_FREQUENCY, hz)
+        self.iq_hz = want
+        self._next_shift = want - self.freq
+
+    def shared_center(self, hz):
+        """A shared server (another client controls it) whose band does not hold hz (device Hz): the centre of the
+        band it receives now, where the VFO goes (as SDR# shows it); None = hz is fine."""
+        s = self.c.sync or {}
+        if self.can_control or not s.get("iq_max_hz") or s["iq_min_hz"] <= self._srv_hz(hz) <= s["iq_max_hz"]:
+            return None
+        return s["device_hz"] / (1 + self.ppm * 1e-6)
+
+    def take_fft(self):
+        """The FFT lines of the server since the last call ([] = none new) and the last one: (lines, last, span Hz,
+        centre Hz of the line); None while there is no FFT (Full IQ, nothing came yet)."""
+        if not self.narrow or self.fft_last is None:
+            return None
+        with self.fft_lock:
+            new, self.fft_new = self.fft_new, []
+        s = self.c.sync or {}
+        fc = s.get("fft_hz") / (1 + self.ppm * 1e-6) if s.get("fft_hz") else self.freq
+        return new, self.fft_last, self.fft_span(), fc
+
+    def iq_band(self):
+        """(offset of the narrow I/Q from the centre, its usable width) in Hz, or None with Full IQ."""
+        if not self.narrow or self.iq_hz is None or self.freq is None:
+            return None
+        return self.iq_hz - self.freq, (self.net_rate or 0) * 0.8
 
     def set_gain(self, gain):
         if not self.can_control or gain in ("auto", "", None):
             return                     # no AGC setting in the protocol; a shared server keeps its gain
-        self.c.setting(SET_GAIN, max(0, min(len(self.gains) - 1, int(round(float(gain))))))
+        self.gain_idx = max(0, min(len(self.gains) - 1, int(round(float(gain)))))
+        self.c.setting(SET_GAIN, self.gain_idx)
+        if self.c.info["type"] == 1 and self.dec is not None:
+            self.c.setting(SET_IQ_DIGITAL_GAIN, self._digital_gain())   # Airspy R2 / Mini: it depends on the gain
 
     def set_bias_tee(self, on):
         pass
@@ -277,6 +459,9 @@ class SpyServerSdr:
         """Blocks until cancel_async (or a network error): blocks of self.block complex64 samples."""
         self.c.sock.settimeout(READ_TIMEOUT_S)
         self.c.setting(SET_STREAMING_ENABLED, 1)
+        self._t0 = time.monotonic()
+        self._win = [self._t0, 0, 0]
+        seen = set()
         buf = np.empty(self.block, np.complex64)
         fill = 0
         try:
@@ -292,17 +477,51 @@ class SpyServerSdr:
                         return
                     raise RuntimeError(f"SpyServer {self.where}: {e}")
                 self.rx_bytes += 20 + len(body)
+                now = time.monotonic()
+                kind = "FFT" if mtype == MSG_UINT8_FFT else "I/Q" if mtype in (MSG_INT16_IQ, MSG_UINT8_IQ, MSG_FLOAT_IQ) else None
+                if kind and kind not in seen:
+                    seen.add(kind)
+                    self.firsts.append(f"first {kind} {now - self._t0:.1f} s after the start")
+                if kind == "FFT":
+                    self._win[1] += 1
+                elif kind:
+                    self._win[2] += len(body) // (2 * {MSG_INT16_IQ: 2, MSG_UINT8_IQ: 1}.get(mtype, 4))
+                if now - self._win[0] >= 2:
+                    dt = now - self._win[0]
+                    self.fft_fps = round(self._win[1] / dt, 1) if self.narrow else None
+                    self.iq_pct = round(self._win[2] / dt / self.net_rate * 100) if self.net_rate else None
+                    self._win = [now, 0, 0]
+                # the digital gain the server applied (dB, high 16 bits of the type) taken out again, as SDR++ does:
+                # the levels (S-meter) stay the same at any decimation and bit depth
+                g = 10 ** (self.c.flags / 20) if self.c.flags else 1.0
                 if mtype == MSG_INT16_IQ:
-                    x = np.frombuffer(body, "<i2").astype(np.float32) * (1 / 32768)
+                    x = np.frombuffer(body, "<i2").astype(np.float32) * np.float32(1 / (32768 * g))
                 elif mtype == MSG_UINT8_IQ:
-                    x = (np.frombuffer(body, np.uint8).astype(np.float32) - 127.5) * (1 / 128)
+                    x = (np.frombuffer(body, np.uint8).astype(np.float32) - 128) * np.float32(1 / (128 * g))
                 elif mtype == MSG_FLOAT_IQ:
-                    x = np.frombuffer(body, "<f4")
+                    x = np.frombuffer(body, "<f4") * np.float32(1 / g)   # (SDR++ multiplies here, against its other paths)
+                elif mtype == MSG_UINT8_FFT:
+                    line = np.frombuffer(body, np.uint8).copy()
+                    with self.fft_lock:
+                        self.fft_last = line
+                        self.fft_new = self.fft_new[-7:] + [line]
+                    continue
                 else:
                     continue           # status, sync, pong
                 src = np.ascontiguousarray(x[: len(x) // 2 * 2], np.float32).view(np.complex64)
+                if self._next_up is not None:
+                    up, self._next_up = self._next_up, None
+                    self._set_up(up)
                 if self.up > 1:
                     src = self._upsample(src)
+                if self._next_shift is not None:
+                    self.shift, self._next_shift = self._next_shift, None
+                if self.shift and self.rate:
+                    # narrow I/Q around the channel: to its place in the band of the VFO (continuous phase)
+                    step = 2 * np.pi * self.shift / self.rate
+                    ph = self._phase + step * np.arange(len(src))
+                    src = src * np.exp(1j * ph).astype(np.complex64)
+                    self._phase = float((self._phase + step * len(src)) % (2 * np.pi))
                 pos = 0
                 while pos < len(src):
                     n = min(self.block - fill, len(src) - pos)

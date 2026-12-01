@@ -34,6 +34,10 @@ WIDE_EDGE = 0.1        # wide noise: this part of the band at each edge is left 
 WIDE_DC = 0.005        # ... and this part around the centre (what is left of the DC spike)
 WF_BINS = 2048        # points in the waterfall line sent to the browser (about the width of the window, as SDR#)
 WF_FFT = 32768        # fine FFT (47 Hz/point at 1.536 MS/s); the zoom takes a section of it
+UPSAMPLED_KEEP = 0.85 # an upsampled band (a narrow SpyServer): the part of it shown, the filter skirts beyond are filled
+# SpyServer FFT (Full IQ off): own dB (WF_FFT bins) = byte x range / 255 + this, until it is matched to the narrow I/Q
+# (measured on an Airspy HF+ server at FFT_DB_OFFSET -40 and 23 Hz bins: noise byte ~79 = -90 dB)
+SPY_FFT_CAL = -137.0
 WF_SEGMENTS = READ_SAMPLES // WF_FFT   # = waterfall rows per block: one row per FFT, not their average (as SDR#)
 ZOOMS = (1, 2, 4, 8, 16, 32, 64)   # at 16× the section has exactly WF_BINS points of the fine FFT (32×: doubled)
 WF_FFT2 = 2 * WF_FFT  # 64×: a finer FFT (23 Hz/point at 1.536 MS/s, 3 segments with 50 % overlap), only when needed
@@ -2008,6 +2012,15 @@ class Receiver:
 
     def _configure(self, sdr):
         c = self.cfg
+        if hasattr(sdr, "set_full_iq"):             # SpyServer: FULL IQ, the narrow I/Q, bit depth (spyserver.py), before the rate
+            dev = sdr.shared_center(c["center_hz"] + self.lo)
+            if dev is not None:                     # another client controls it: into the band it receives now
+                self._log(f"shared SpyServer receives {dev / 1e6:.4f} MHz now: the VFO is tuned there")
+                c["center_hz"] = c["tune_hz"] = dev - self.lo
+            sdr.set_full_iq(c.get("spy_full_iq", False))
+            sdr.set_iq_bw(self._spy_iq_bw())
+            sdr.set_bits(c.get("spy_bits", 16))
+            sdr.set_channel(c["tune_hz"] + self.lo)
         sdr.set_sample_rate(c["sample_rate"])
         sdr.set_ppm(c.get("ppm", 0))
         sdr.set_gain(c.get("gain", "auto"))
@@ -2038,6 +2051,7 @@ class Receiver:
         self.dc_zi = None
         self.view_key = None
         self.view_req = None
+        self.spy_cal = None                     # SpyServer FFT: dB level matched to the narrow I/Q (_spy_fft)
 
     def _apply_pending(self, sdr):
         with self.lock:
@@ -2060,6 +2074,16 @@ class Receiver:
             c["sample_rate"] = changes["sample_rate"]
             self._recenter(c["tune_hz"])
             self._configure(sdr)
+        if "spy_full_iq" in changes and hasattr(sdr, "set_full_iq"):
+            # SpyServer FULL IQ: the whole band as I/Q, or the narrow I/Q of the channel + the FFT of the server
+            c["spy_full_iq"] = changes["spy_full_iq"]
+            sdr.set_full_iq(c["spy_full_iq"])
+            if c["spy_full_iq"] and abs(c["tune_hz"] - c["center_hz"]) > self._usable() / 2 * 0.9:
+                self._recenter(c["tune_hz"])
+                sdr.set_center_freq(c["center_hz"] + self.lo)
+        if "spy_bits" in changes and hasattr(sdr, "set_bits"):
+            c["spy_bits"] = changes["spy_bits"]
+            sdr.set_bits(c["spy_bits"])
         if "tune_hz" in changes and changes["tune_hz"] != c["tune_hz"] and isinstance(self.wfm, Wfm):
             self.wfm.rds.reset()                    # another station: old RDS data is not valid
         if "tune_hz" in changes and getattr(self, "chan", None) is not None \
@@ -2083,6 +2107,9 @@ class Receiver:
         if {"center_hz", "tune_hz", "lo_offset_hz", "view_hz", "upconv"} & changes.keys():
             sdr.set_center_freq(c["center_hz"] + self.lo)
             self.sagc.reset(SAGC_SETTLE)            # another band: the peak window starts again
+        if hasattr(sdr, "set_channel"):             # SpyServer narrow I/Q: it follows the channel and its filter
+            sdr.set_iq_bw(self._spy_iq_bw())
+            sdr.set_channel(c["tune_hz"] + self.lo)
         if "sagc" in changes:
             c["sagc"] = changes["sagc"]
         if "smart_agc" in changes and not self.chained:
@@ -2206,8 +2233,18 @@ class Receiver:
 
     def _usable(self):
         """Width of the band that really arrives: less than fs when the driver upsamples (a SpyServer that allows only
-        a narrow band, spyserver.py), the edges of the shown band are empty then."""
+        a narrow band, spyserver.py), the edges of the shown band are empty then. A SpyServer with Full IQ off: the band
+        of its FFT (the narrow I/Q follows the channel inside it)."""
+        if getattr(self.sdr, "narrow", False):
+            return min(self.fs, self.sdr.fft_span() or self.fs)
         return self.fs / max(1, getattr(self.sdr, "up", 1) or 1)
+
+    def _spy_iq_bw(self):
+        """SpyServer narrow I/Q: twice the filter of the mode (the channel and its neighbourhood for the DSP)."""
+        c = self.cfg
+        mode = c["mode"]
+        bw = DSD_BW if mode == DSD_MODE else DRM_BW if mode == DRM_MODE else float(c.get("bandwidth", {}).get(mode, 3000))
+        return 2 * bw
 
     def _recenter(self, tune, only_if_outside=False):
         """Tuned frequency outside the displayed band -> move the centre (away from the DC spike)."""
@@ -2295,20 +2332,71 @@ class Receiver:
         out, self.dc_zi = lfilter(np.array([g, -g], np.float32), np.array([1, -p], np.float32), iq, zi=self.dc_zi)
         return (1 - k) * iq + k * out
 
+    def _spy_fft(self, own, srv):
+        """SpyServer with Full IQ off (spyserver.py): spectrum and waterfall rows from the FFT lines of the server
+        (bytes from the lowest frequency up, over its span around its centre) on the WF_FFT bins of the band of the VFO.
+        The level is matched to the own FFT of the narrow I/Q (median of the difference inside it, smoothed); outside
+        the FFT of the server the floor of the line. -> (power, rows) like the own FFT (linear, fftshifted)."""
+        new, last, span, fc = srv
+        c = self.cfg
+        lines = new or [last]                       # rows only from new lines: the waterfall runs with the FFT
+        n_pix = len(last)
+        bin_hz = self.fs / WF_FFT
+        f = (np.arange(WF_FFT) - WF_FFT // 2) * bin_hz + (c["center_hz"] + self.lo - fc)   # from the centre of the FFT
+        pos = (f / span + 0.5) * n_pix - 0.5
+        inside = (pos >= 0) & (pos <= n_pix - 1)
+        px = np.arange(n_pix)
+        step = np.float32(self.sdr.fft_db_step)
+        db = np.stack([np.interp(pos, px, ln.astype(np.float32)) for ln in lines]).astype(np.float32) * step
+        band = self.sdr.iq_band() if own is not None else None
+        if band is not None:
+            off, width = band
+            f_c = (np.arange(WF_FFT) - WF_FFT // 2) * bin_hz           # from the centre of the band of the VFO
+            sel = inside & (np.abs(f_c - off) < width / 2 * 0.8)
+            if np.count_nonzero(sel) > 16:
+                cal = float(np.median(10 * np.log10(own[sel] + 1e-20) - db[-1][sel]))
+                self.spy_cal = cal if self.spy_cal is None else 0.9 * self.spy_cal + 0.1 * cal
+        if self.spy_cal is None:
+            self.spy_cal = SPY_FFT_CAL
+        rows = np.power(np.float32(10), (db + np.float32(self.spy_cal)) / 10, dtype=np.float32)
+        if not inside.all() and inside.any():
+            rows[:, ~inside] = np.percentile(rows[:, inside], 20, axis=1, keepdims=True)
+        return rows.mean(axis=0), (rows if new else None)
+
     def _waterfall(self, iq):
         """Waterfall line: fine FFT of the whole band, from which a section is taken by zoom (WF_BINS points).
 
         The section moves only when the tuned frequency comes close to its edge, so the picture does not jump
-        on every tuning step.
-        """
-        segs = iq[:WF_SEGMENTS * WF_FFT].reshape(WF_SEGMENTS, WF_FFT) * self.win
-        spec = scipy_fft.fft(segs, axis=1, overwrite_x=True)     # complex64: ~3.5× faster than np.fft and np.abs
-        p_segs = spec.real ** 2 + spec.imag ** 2                  # one spectrum per segment: the waterfall rows
-        power = np.fft.fftshift(np.mean(p_segs, axis=0)) * self.wf_norm
+        on every tuning step. iq None: a SpyServer with Full IQ off between I/Q blocks, the rows of the FFT lines of
+        the server that came (the waterfall runs with them, not with the narrow I/Q)."""
         dc = self.cfg.get("dc_remove", True)
         mid = WF_FFT // 2
-        if dc:
-            power[mid] = (power[mid - 1] + power[mid + 1]) / 2  # what is left of the DC spike after _loop removed the mean
+        power = p_segs = None
+        if iq is not None:
+            segs = iq[:WF_SEGMENTS * WF_FFT].reshape(WF_SEGMENTS, WF_FFT) * self.win
+            spec = scipy_fft.fft(segs, axis=1, overwrite_x=True)     # complex64: ~3.5× faster than np.fft and np.abs
+            p_segs = spec.real ** 2 + spec.imag ** 2                  # one spectrum per segment: the waterfall rows
+            power = np.fft.fftshift(np.mean(p_segs, axis=0)) * self.wf_norm
+            if dc:
+                power[mid] = (power[mid - 1] + power[mid + 1]) / 2  # what is left of the DC spike after _loop removed the mean
+        # A band upsampled by the driver (SpyServer NETWORK BAND, spyserver.py): outside what really arrives there is only
+        # nothing and the skirts / images of the filters; filled with the noise floor of the band (an empty band, not a
+        # black one that turned the band itself red and pulled the auto range down)
+        srv = self.sdr.take_fft() if getattr(self.sdr, "narrow", False) else None
+        srv_rows = None
+        if srv is not None:                         # SpyServer, Full IQ off: the spectrum from the FFT of the server
+            if iq is None and not srv[0]:
+                return                              # between I/Q blocks and no new FFT line
+            power, srv_rows = self._spy_fft(power, srv)
+        elif iq is None:
+            return
+        up = int(getattr(self.sdr, "up", 1) or 1)
+        oob = None
+        if up > 1 and srv is None:
+            half = int(WF_FFT / 2 * UPSAMPLED_KEEP / up)
+            oob = (mid - half, mid + half + 1, np.float32(np.percentile(power[mid - half:mid + half + 1], 20)))
+            power[:oob[0]] = oob[2]
+            power[oob[1]:] = oob[2]
         self.wf_power = power                       # for the auto squelch (before the spur mask)
         if self.on_wide:
             self.on_wide(wide_noise_db(power))
@@ -2345,6 +2433,9 @@ class Receiver:
             self.spur_ema_key = None                # measured afresh when switched on again
         # The FFT above is needed anyway (auto squelch, AGC+, SP, scanner); the rows for the browsers (section, fine FFT
         # when zoomed in, encoding) only while a browser takes them: all paused (RUN / PAUSE) or none connected = skipped.
+        # SpyServer with Full IQ off: rows only from new FFT lines of the server (none new in this block = no row).
+        if srv is not None and srv_rows is None:
+            return
         if self.want_rows is not None and not self.want_rows():
             return
         comp = self.wf_comp.update(c, power, self.gain_glitch, getattr(self.sdr, "gain_db_per_unit", 1.0),
@@ -2359,13 +2450,19 @@ class Receiver:
             return np.clip((db - WF_DB_MIN) / WF_DB_STEP, 0, 255).astype(np.uint8).tobytes()
 
         # One row per FFT segment (SDR# draws each FFT): WF_SEGMENTS rows a block, sent together.
-        rows = np.fft.fftshift(p_segs, axes=1)
-        rows *= self.wf_norm
-        if dc:
+        if srv_rows is not None:
+            rows = srv_rows
+        else:
+            rows = np.fft.fftshift(p_segs, axes=1)
+            rows *= self.wf_norm
+        if dc and srv_rows is None:
             rows[:, mid] = (rows[:, mid - 1] + rows[:, mid + 1]) / 2
+        if oob:
+            rows[:, :oob[0]] = oob[2]
+            rows[:, oob[1]:] = oob[2]
         if spurs:
             rows *= self.spur_mask
-        if 2 * span_bins < WF_BINS:      # 64×: finer FFTs (at 32× the coarse points are doubled, as sharp as before)
+        if 2 * span_bins < WF_BINS and srv_rows is None:   # 64×: finer FFTs (at 32× the coarse points are doubled)
             section = self._fine_section(iq, start, span_bins, spurs)
         else:
             section = rows[:, start:start + span_bins]
@@ -2396,8 +2493,25 @@ class Receiver:
         last_status = 0
         while not self._stop.is_set():
             self._apply_pending(sdr)
+            while getattr(sdr, "firsts", None):
+                self._log(sdr.firsts.pop(0))           # SpyServer: when the first FFT line / I/Q came (spyserver.py)
             try:
-                raw = blocks.get(timeout=0.25 if self.player is not None else 2)
+                if getattr(sdr, "narrow", False):
+                    # SpyServer with Full IQ off: the waterfall runs with the FFT lines of the server, also while the
+                    # narrow I/Q is late; a gap of 8 s before the VFO reconnects (its socket gives up after 6 s)
+                    raw = None
+                    for _ in range(80):
+                        try:
+                            raw = blocks.get(timeout=0.1)
+                            break
+                        except queue.Empty:
+                            self._waterfall(None)
+                            self._apply_pending(sdr)
+                    if raw is None:
+                        raise queue.Empty
+                else:
+                    # a SpyServer over the internet has gaps: 8 s before the VFO reconnects
+                    raw = blocks.get(timeout=0.25 if self.player is not None else 8 if hasattr(sdr, "set_full_iq") else 2)
             except queue.Empty:
                 if self.player is not None and reader.is_alive():
                     continue                        # IQ PLAYER paused or at the end: no blocks, not an error
@@ -2824,7 +2938,12 @@ class Receiver:
         if not where:
             return None
         return {"addr": where, "device": getattr(s, "tuner_name", None), "up": getattr(s, "up", 1),
-                "can_control": bool(getattr(s, "can_control", True))}
+                "can_control": bool(getattr(s, "can_control", True)),
+                # SpyServer NETWORK BAND: the band set (0 = full), the one that comes now, the ones the server has
+                # SpyServer: FULL IQ, the I/Q rate that comes now, the bit depth
+                **({"full_iq": s.full_iq, "net_rate": s.net_rate, "bits": s.bits, "bits_forced": s.forced,
+                    "fft_fps": s.fft_fps, "iq_pct": s.iq_pct}
+                   if hasattr(s, "full_iq") else {})}
 
     def state(self):
         c = self.cfg

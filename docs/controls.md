@@ -41,6 +41,13 @@ scanner go on, and its display shows the red struck-through speaker (the same as
 browser – and the **CUE** key of that VFO (orange LED): that VFO stays audible at CUE level while another VFO is selected
 (the same as CUE in the window). Neither switches the VFO.
 
+**Banks (VFO E–H):** with more than four VFOs in `vfos.json` (up to eight, A–H) the page shows them in two banks of four
+windows. The keys **BANK A–D** and **BANK E–H** under the S-meter switch which four windows (and their VFO / MUTE / CUE
+keys) are shown; the shown bank's key is lit (yellow LED), and a bank key gets a green LED when a VFO in that bank has an
+open squelch. Switching a bank selects the VFO last used in it. All eight VFOs keep running and are heard (MAIN / CUE)
+whichever bank is shown. A band key or memory outside the active VFO's range picks a VFO that can receive it, the owner of
+a chained VFO first, then one of the same bank.
+
 - **Top row:** VFO-x (boxed and yellow on the active VFO, green on an inactive one with an open squelch), the name of the
   memory / band plan / satellite transponder (lit on the active VFO; a memory with its own tag colour shows its name in that colour), a red struck-through speaker
   when a decoder (ACARS, VDL2, HFDL, AIS or ISM) has muted the audio of this VFO, and the connection state as a USB icon (a network icon for rtl_tcp
@@ -79,12 +86,15 @@ browser – and the **CUE** key of that VFO (orange LED): that VFO stays audible
 - **GAIN**: AGC switches automatic tuner gain on/off (manual gain with the RF GAIN slider or in SET). **AGC+** (AUTO) sets the tuner gain from the A/D converter and the spectrum of the band: with **smart clipping** it drives the A/D to its top, judged by the mean clipping of the last second, probes the next tuner step and returns when it clips too much, and does not climb when more gain buys nothing (the tuner AGC of the R820T watches only its LNA and mixer, not the A/D). Its settings and meters are in SETTINGS › VFO › ADVANCED › AGC+. The gain flag under the display shows `+` and the gain; the AGC+ key gets a red underline while the A/D clips over the AGC+ limit. With the squelch set, AGC+ makes it work as auto squelch (ASQ lights up), because a fixed level would not fit the changing gain; the slider then only turns it on / off, and ASQ pressed in this state turns the squelch off.
 - **TUNE**: **ATU** (autotune) in USB, LSB, AM and CW (CW: the strongest tone within ±400 Hz of the pitch is moved onto the 700 Hz pitch, a max-hold of 0.2 s frames over 1–3 s with parabolic interpolation). With ATU on, a click on a signal in the spectrum or waterfall tunes to the clicked point (without the step grid), listens for a moment and moves the tuning onto the carrier; the key blinks while listening and the passband label shows the shift (e.g. *ATU +130 Hz*) or *no signal*. Tuning by the wheel, the arrow keys, dragging or the VFO display digits starts it too, 0.7 s after the tuning rests, when it moved by at least 150 Hz. Switching ATU on autotunes the frequency tuned now at once. AM: the carrier is found within a few Hz in under 1 s. SSB: the suppressed carrier goes onto the red line (the tuned frequency), snapped onto a whole kHz when it is within 300 Hz of one (SSB stations sit on whole kHz, e.g. 14.265 MHz), otherwise rounded to 100 Hz: the edge of the voice band on the carrier side (the lower one in USB, the upper one in LSB) is found in a held spectrum of the channel (a max-hold over 0.5 s windows, so the pauses of speech do not matter, smoothed over 250 Hz, the edge where the band falls to 40 % of its peak height in dB, walking down from its peak) and the carrier lies 120 Hz beyond it – after ~2 s of speech (up to 6.5 s while nobody speaks); on real 40 m / 20 m / 17 m stations about 60 Hz from the tuning by ear (median). The last 8 analysed blocks are kept in `data/logs/atu`. Tuning elsewhere while listening cancels it.
   **MW** (MULTIWATCH) in FM (narrow, up to 18 kHz), AM, LSB, USB and CW: more demodulators in the band of the VFO.
-  **Ctrl+click** in the spectrum or waterfall adds one on that frequency (snapped to the STEP; up to 16, not on the first
+  **Ctrl+click** (**⌘+click** on a Mac, where Ctrl+click is the right click) in the spectrum or waterfall adds one on that frequency (snapped to the STEP; up to 16, not on the first
   demodulator), Ctrl+click within half the bandwidth of one removes it, **Alt+click** on one in the spectrum mutes it,
   **dragging** it in the spectrum moves it inside the shown section (heard on the way). A plain click on one tunes the
   VFO there. They all use the mode and bandwidth of the VFO and follow them; each has its own channel filter, ALC / LIM
-  and squelch with the level of the VFO (ASQ included); decoders, scanner, ATU, DNR, NF, HUM and NTH EXP stay on the
-  first demodulator, the added ones have no LPF / HPF. The audio of all, the first one included, is spread from left
+  and squelch with the level of the VFO (ASQ included); decoders, scanner, DNR, NF, HUM and NTH EXP stay on the
+  first demodulator, the added ones have no LPF / HPF. **ATU** works on them too (AM, LSB, USB, CW, with the ATU key
+  on): a demodulator added or dragged listens to its own channel as the first one does (AM < 1 s, CW 1–3 s, SSB 2–6.5 s)
+  and moves onto the carrier; its tag shows *ATU* meanwhile, the list *ATU…*, and the tooltip of its frequency in the
+  list the result (e.g. *ATU +130 Hz*, *no signal*). A carrier on the first or another demodulator is not taken. The audio of all, the first one included, is spread from left
   to right by frequency (the lowest left) and mixed into the stereo audio of the VFO; the first one is mixed mono then
   (no BIN). The marks: the first demodulator amber, the added ones alternately light green / light blue with their
   number, the tag filled while the squelch is open, dimmed when muted. The MW key switches them all on / off (they are
@@ -92,7 +102,8 @@ browser – and the **CUE** key of that VFO (orange LED): that VFO stays audible
   number, frequency, level, place in the stereo field, **M** (mute), **S** (solo, also for the first one) and ✕,
   **CLEAR ALL**, and *Now* with the measured time per block and CPU. **REC SQ** records each demodulator into its own
   file while its squelch is open, named by its frequency (`<MHz>MHz_<mode>_<start>_SQ.mp3`, a new file when it is
-  dragged elsewhere; also a muted one), the first demodulator alone in its file; **REC** records the stereo mix you
+  dragged elsewhere; also a muted one), the first demodulator alone in its file; a file shorter than 1.5 s is dropped
+  (it would show 0 s in RECORDINGS); **REC** records the stereo mix you
   hear. Cost: one FFT of the dongle block for all of them
   and a small inverse FFT per demodulator; measured 6.2 % of a core for one, 15–17 % for 16 (1.536 MS/s).
 - **STEP**: tuning step: 10 Hz, 100 Hz, 1 kHz, 10 kHz in every mode, WFM included. WFM remembers its own chosen step, the other modes share one (in the browser). **Zoom** (1×–64×; at 64× the section is 24 kHz wide at 1.536 MS/s, each point 23 Hz from its own finer FFT) is the bar in the top right corner of the frequency scale: − / +, a click on a cell, or the mouse wheel over it. **Waterfall speed** (WF, 1/8 – 4×) is the same bar in the top right corner of the waterfall: below 1× several rows are averaged into one line (slower, longer history), above 1× each row is drawn taller (faster); the setting is kept in the browser. **Waterfall settings**: the gear in a square above the speed bar; with the mouse over it a half transparent window opens with the **colour scheme** (Classic, Inferno, Viridis, Turbo, Ice, Matrix; only new rows take the new colours), **colour range** and **colour offset**, and **GAIN COMP** (WF GAIN COMP, `wfcomp.py`, on by default): the RF gain of the tuner is taken off the waterfall and the spectrum, so their colours do not jump when AGC+ or you change the gain (each row keeps the correction of its time; each real step measured on the noise floor of the band; not with the tuner AGC; the S-meter and squelch stay in dBFS). Kept in the browser. **Spectrum settings**: the same gear and bar in the top right corner of the spectrum; the bar (dB) moves the **zero** (bottom edge of the spectrum) against the noise floor, −20 … +20 dB in 5 dB steps, the gear opens the **colour schemes** of the spectrum (background gradient / curve: Graphite, Waterfall, Night blue, Phosphor, Amber, Dusk, Ember, Steel). Kept in the browser.

@@ -1754,6 +1754,12 @@ body.map-only .ft8-map.map-only-box { flex-direction: column; }
 /* .wefax-wrap prefix: must beat ".scope canvas { height: 100% }" (the decoder pane sits inside .scope) */
 .wefax-wrap .wefax-block { display: block; width: 100%; height: auto; cursor: grab; touch-action: pan-y; }
 .wefax-wrap.dragging .wefax-block { cursor: grabbing; }
+/* ROT: the image turned 90° right; columns as tall as the box, the newest on the left; the auto margin keeps a short
+   image at the right edge without hiding a long one behind the left edge */
+.wefax-wrap.rot { display: flex; overflow-x: auto; overflow-y: hidden; }
+.wefax-wrap.rot .wefax-block { flex: none; width: auto; height: 100%; touch-action: pan-x; }
+.wefax-wrap.rot .wefax-block:first-of-type { margin-left: auto; }
+.wefax-wrap.rot #wefaxEmpty { flex: 1; }
 .wefax .note code, .sstv .note code { color: var(--text); }
 .sstv-main { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
 .sstv-wrap { position: relative; flex: 0 1 640px; min-width: 260px; border: 1px solid var(--line); border-radius: 6px;
@@ -2860,6 +2866,30 @@ html.compact .r-keys .keys button { --led-at: left 3px top 2px / 6px 3px no-repe
   background: linear-gradient(180deg, #050607 1px, #15181b 1px) var(--led-at),
     linear-gradient(180deg, #4a5059 0%, #30343b 50%, #24272c 100%); }
 .vfo-keys .vfo-mutekey.on { color: var(--red); text-shadow: 0 0 6px rgba(255, 75, 62, .6); box-shadow: var(--key-lit);
+  background: linear-gradient(var(--led), var(--led)) var(--led-at),
+    radial-gradient(closest-side, color-mix(in srgb, var(--led) 55%, transparent), transparent) var(--led-glow),
+    linear-gradient(180deg, #3a3f47, #2a2e34); }
+
+/* VFO banks (more than 4 VFOs): only the bank of the active VFO is shown; the BANK keys under the S-meter,
+   yellow LED = the bank shown, green LED = a squelch open in the hidden bank */
+.vfo-row.bank-off, .vfo-pair.bank-off { display: none; }
+.r-sel .vfo-banks { grid-column: 1; grid-row: 1; display: flex; gap: 4px; margin: 0 6px 0 8px; }
+.r-sel .vfo-banks[hidden] { display: none; }
+.vfo-banks .vfo-bank { flex: 1 1 0; min-width: 0; height: 28px; padding: 5px 0 0; letter-spacing: .08em;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  --led: var(--yellow); --key-lit: inset 0 2px 3px rgba(0, 0, 0, .55), 0 1px 0 #08090a;
+  --led-at: center top 3px / 14px 3px no-repeat; --led-glow: center top -4px / 36px 14px no-repeat;
+  background: linear-gradient(180deg, #050607 1px, #15181b 1px) var(--led-at),
+    linear-gradient(180deg, #4a5059 0%, #30343b 50%, #24272c 100%); }
+.vfo-banks .vfo-bank.on { color: var(--yellow); text-shadow: 0 0 6px rgba(255, 216, 74, .55); box-shadow: var(--key-lit);
+  background: linear-gradient(var(--led), var(--led)) var(--led-at),
+    radial-gradient(closest-side, color-mix(in srgb, var(--led) 55%, transparent), transparent) var(--led-glow),
+    linear-gradient(180deg, #3a3f47, #2a2e34); }
+.vfo-banks .vfo-bank.busy { --led: var(--green);
+  background: linear-gradient(var(--led), var(--led)) var(--led-at),
+    radial-gradient(closest-side, color-mix(in srgb, var(--led) 55%, transparent), transparent) var(--led-glow),
+    linear-gradient(180deg, #4a5059 0%, #30343b 50%, #24272c 100%); }
+.vfo-banks .vfo-bank.on.busy {   /* the bank shown, a squelch open on another VFO of it: pressed in, green LED */
   background: linear-gradient(var(--led), var(--led)) var(--led-at),
     radial-gradient(closest-side, color-mix(in srgb, var(--led) 55%, transparent), transparent) var(--led-glow),
     linear-gradient(180deg, #3a3f47, #2a2e34); }

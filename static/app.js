@@ -1735,12 +1735,16 @@ function wfFloorAdd(vals) {
 }
 
 /** A "wf" event: n rows (one per FFT, oldest first, as SDR# draws every FFT), each drawn as its own line.
- * Live rows are spread over the time to the next event (drawn in animation frames), so the waterfall moves
- * evenly instead of jumping n lines at once. The colour floor comes from the average of the n rows, as it did
- * from the one averaged row before (a single FFT is noisier: its 20 % point is lower and the colours shift). */
+ * Live rows are played out like the GRAVES fine waterfall: on an even timeline (one row every 1 / row rate) a little
+ * behind their arrival (wfLag), drawn in animation frames, so events that come early or late (the server's blocks, the
+ * network, a busy page) neither stop the waterfall nor make it jump several lines at once. The colour floor comes from
+ * the average of the n rows, as it did from the one averaged row before (a single FFT is noisier: its 20 % point is
+ * lower and the colours shift). */
 let wfK = 1;               // rows per event: the smoothing of the spectrum keeps its time constant
 const wfQ = [];            // rows waiting to be drawn: { args, due }
 let wfQRun = false, wfEvAt = 0, wfEvDt = 0;
+let wfPlay = 0;            // the timeline: when the first row of the next event is due (performance.now ms), 0 = not set
+let wfJit = 0;             // how far the events arrive from the timeline (ms, averaged): the lag covers it
 function wfQDrain(all) {
   const now = performance.now();
   while (wfQ.length && (all || wfQ[0].due <= now)) onRow(...wfQ.shift().args);
@@ -1752,9 +1756,34 @@ function wfQTick() {
 }
 function onRows(ev, replay = false) {
   const n = ev.n || 1;
-  if (replay) wfQ.length = 0;      // another VFO's history: the rows still waiting belong to the old one
-  else wfQDrain(true);             // the rest of the last event first (a hidden tab draws no frames)
-  if (n === 1) { wfK = 1; return onRow(ev.c, ev.span, ev.row, replay, wfFullOf(ev)); }
+  if (replay) { wfQ.length = 0; wfPlay = 0; }   // another VFO's history: the rows still waiting belong to the old one
+  else if (document.hidden) { wfQDrain(true); wfPlay = 0; }   // a hidden tab draws no frames: nothing waits
+  const now = performance.now();
+  if (wfEvAt && !replay) wfEvDt = wfEvDt ? wfEvDt * 0.9 + Math.min(2000, now - wfEvAt) * 0.1 : Math.min(2000, now - wfEvAt);
+  if (!replay) wfEvAt = now;
+  // one row's time: from the server's block rate (exact, no drift to correct), else measured
+  const bps = st && st.wf && st.wf.rows_per_s;
+  let dt = bps > 0 ? 1000 / (bps * n) : wfEvDt / n;
+  if (wfEvDt && Math.abs(wfEvDt - n * dt) > 0.15 * n * dt) dt = wfEvDt / n;   // the stream runs at another pace (IQ file, slow PC)
+  let due0 = 0;
+  if (!replay && dt > 0 && !document.hidden) {
+    const lag = Math.min(400, 40 + 3 * wfJit);   // ~60–150 ms on a steady stream
+    if (!wfPlay || Math.abs(now + lag - wfPlay) > 600) { wfPlay = now + lag; wfJit = 30; }   // start, or lost: set anew
+    else {
+      const miss = now + lag - wfPlay;           // >0: late against the timeline
+      wfJit += 0.05 * (Math.abs(miss) - wfJit);
+      wfPlay += 0.03 * miss;                     // a slow pull only: the jitter of the events does not move it
+    }
+    due0 = wfPlay;
+    wfPlay += n * dt;
+  }
+  if (n === 1) {
+    wfK = 1;
+    if (!due0) return onRow(ev.c, ev.span, ev.row, replay, wfFullOf(ev));
+    wfQ.push({ args: [ev.c, ev.span, ev.row, false, wfFullOf(ev)], due: due0 });
+    if (!wfQRun) { wfQRun = true; requestAnimationFrame(wfQTick); }
+    return;
+  }
   wfK = n;
   const all = b64Bytes(ev.row), w = all.length / n;
   const fall = ev.full ? b64Bytes(ev.full) : null, fw = fall ? fall.length / n : 0;
@@ -1765,14 +1794,11 @@ function onRows(ev, replay = false) {
     avg[j] = s / n;
   }
   wfFloorAdd(avg);
-  const now = performance.now();
-  if (wfEvAt && !replay) wfEvDt = wfEvDt ? wfEvDt * 0.8 + Math.min(400, now - wfEvAt) * 0.2 : Math.min(400, now - wfEvAt);
-  wfEvAt = now;
   for (let i = 0; i < n; i++) {
     const args = [ev.c, ev.span, all.subarray(i * w, (i + 1) * w), replay,
       fall ? { c: ev.fc, span: ev.fspan, row: fall.subarray(i * fw, (i + 1) * fw) } : null, i < n - 1];
-    if (replay || !wfEvDt || i === 0) onRow(...args);
-    else wfQ.push({ args, due: now + (i * wfEvDt) / n });
+    if (!due0) onRow(...args);
+    else wfQ.push({ args, due: due0 + i * dt });
   }
   if (wfQ.length && !wfQRun) { wfQRun = true; requestAnimationFrame(wfQTick); }
 }
@@ -2664,13 +2690,15 @@ function renderSrc() {
     if (src && src.device) bits.push(spy ? src.device : `tuner ${src.device}`);
     if (!src) bits.push(st.status === "running" ? "connecting…" : "not connected");
     if (spy && src) {
-      if (src.up > 1) bits.push(`real band ${fmtNum(st.sample_rate / src.up / 1e3)} kHz, upsampled ×${src.up} to the bandwidth below`);
+      if (src.full_iq === false) bits.push("narrow I/Q of the channel + the FFT of the server (Full IQ off)");
+      else if (src.up > 1) bits.push(`real band ${fmtNum(st.sample_rate / src.up / 1e3)} kHz, upsampled ×${src.up} to the bandwidth below`);
       bits.push(src.can_control ? "this client controls the frequency and gain"
         : "shared server: frequency only inside the band of its owner, gain set by the server");
     }
     if (!spy) bits.push("RTL-SDR dongle on another computer: its own antenna, converter and bias-tee are there");
     $("srcNote").textContent = bits.join(" · ");
   }
+  renderSrcBw(spy ? src : null);
   const na = (id, why) => {
     const el = $(id);
     el.classList.toggle("na", !!why);
@@ -2686,6 +2714,32 @@ function renderSrc() {
   na("gainSetting", spy && src && !src.can_control ? "SpyServer shared (can_control = 0): the gain is set by the server" : "");
 }
 const fmtNum = (x) => Number(x).toLocaleString(LOCALE, { maximumFractionDigits: 1 });
+
+// SpyServer FULL IQ (spyserver.py), as in SDR#: off (default) = the server sends only a narrow I/Q around the channel
+// (by the filter of the mode, at least 24 kHz) and its own FFT for the spectrum / waterfall; on = the whole band as I/Q
+// (needs the full data rate). The value shows the I/Q rate that comes and its data rate.
+function renderSrcBw(src) {
+  const row = $("srcFullRow"), on = src && src.full_iq != null;
+  row.hidden = $("srcBitsRow").hidden = !on;
+  if (!on) return;
+  const bytes = (src.bits || 16) / 4;          // I + Q
+  if (document.activeElement !== $("srcFull")) $("srcFull").checked = !!src.full_iq;
+  // what really comes: the share of the I/Q samples (under 100 % = the link is too slow: gaps in the sound) and the FFT lines
+  $("srcFullInfo").textContent = src.net_rate ? `I/Q ${fmtNum(src.net_rate / 1e3)} kHz` +
+    (src.iq_pct != null ? ` · ${src.iq_pct} %` : "") + (src.fft_fps != null ? ` · FFT ${fmtNum(src.fft_fps)}/s` : "") : "";
+  $("srcFullInfo").classList.toggle("warn", src.iq_pct != null && src.iq_pct < 95);
+  row.title = src.full_iq ? "Full IQ: the whole band of the VFO comes as I/Q (all the data; a slow link breaks the sound)"
+    : "Full IQ off (as SDR#): only a narrow I/Q around the tuned channel (by the filter of the mode) and the FFT of the server " +
+      "for the spectrum and waterfall. Decoders that need the whole band (MULTIWATCH, scanner, wide decoders) need Full IQ.";
+  const bits = $("srcBits");
+  if (document.activeElement !== bits) bits.value = src.bits === 8 ? "8" : "16";
+  bits.disabled = !!src.bits_forced;
+  $("srcBitsRow").title = src.bits_forced ? `The SpyServer allows only ${src.bits} bit samples`
+    : "Sample bit depth (as in SDR++): 8 bit = half the data over the network, 48 dB of range instead of 96 dB.\n" +
+      "The server adds 3 dB of digital gain per decimation stage (IQ_DIGITAL_GAIN), so a narrow band keeps its weak signals.";
+}
+$("srcFull").addEventListener("change", (e) => send({ spy_full_iq: e.target.checked }));
+$("srcBits").addEventListener("change", (e) => send({ spy_bits: Number(e.target.value) }));
 
 const SQUELCH_OFF = -120;
 
@@ -6906,6 +6960,10 @@ const WFX_STATES = { idle: "waiting for signal", free: "receiving (no start)", p
 let wfx = { id: null, width: 1810, rows: 0, blocks: [] };
 let wfxSlant = 0;        // ppm, from the server
 let wfxAlign = null;     // ALIGN: null = off, [] = waiting for the 1st point, [p] = for the 2nd
+// ROT: the image turned 90° to the right. Each line is then a column, the first line on the right, the new ones
+// come in on the left; a block is a canvas WFX_BLOCK wide and one line tall, the newest block first in the box.
+let wfxRot = true;
+try { wfxRot = localStorage.getItem("wefaxRot") !== "0"; } catch { }
 
 function wefaxReset(id, width) {
   for (const cv of $("wefaxWrap").querySelectorAll("canvas")) cv.remove();
@@ -6915,18 +6973,45 @@ function wefaxReset(id, width) {
 
 function wefaxBlock(b) {
   if (!wfx.blocks[b]) {
+    const wrap = $("wefaxWrap");
     const cv = document.createElement("canvas");
-    cv.width = wfx.width;
-    cv.height = WFX_BLOCK;
+    cv.width = wfxRot ? WFX_BLOCK : wfx.width;
+    cv.height = wfxRot ? wfx.width : WFX_BLOCK;
     cv.className = "wefax-block";
-    $("wefaxWrap").insertBefore(cv, $("wefaxEmpty"));
+    if (wfxRot) {
+      const keep = wrap.scrollLeft > 30;      // looking at older lines: they must not slide away
+      wrap.insertBefore(cv, wrap.firstChild);
+      if (keep) wrap.scrollLeft += cv.getBoundingClientRect().width;
+    } else wrap.insertBefore(cv, $("wefaxEmpty"));
     wfx.blocks[b] = cv.getContext("2d");
   }
   return wfx.blocks[b];
 }
 
+/** Point of a pointer event in image pixels: x along the line, y = line number (both views). */
+function wefaxPoint(e, cv) {
+  const r = cv.getBoundingClientRect();
+  const blk = wfx.blocks.findIndex((ctx) => ctx && ctx.canvas === cv);
+  return wfxRot
+    ? { x: (e.clientY - r.top) / r.height * wfx.width, y: blk * WFX_BLOCK + (1 - (e.clientX - r.left) / r.width) * WFX_BLOCK, xr: (e.clientY - r.top) / r.height }
+    : { x: (e.clientX - r.left) / r.width * wfx.width, y: blk * WFX_BLOCK + (e.clientY - r.top) / r.height * WFX_BLOCK, xr: (e.clientX - r.left) / r.width };
+}
+
 function wefaxAddRow(b64) {
   const wrap = $("wefaxWrap");
+  if (wfxRot) {
+    const bin = atob(b64);
+    const img = new ImageData(1, bin.length);         // one column: the same pixels, top = the line start
+    for (let i = 0; i < bin.length; i++) {
+      const g = bin.charCodeAt(i);
+      img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = g;
+      img.data[i * 4 + 3] = 255;
+    }
+    wefaxBlock(Math.floor(wfx.rows / WFX_BLOCK)).putImageData(img, WFX_BLOCK - 1 - wfx.rows % WFX_BLOCK, 0);
+    wfx.rows++;
+    $("wefaxEmpty").hidden = true;
+    return;
+  }
   const atBottom = wrap.scrollTop + wrap.clientHeight >= wrap.scrollHeight - 30;
   const bin = atob(b64);
   const img = new ImageData(bin.length, 1);
@@ -6944,10 +7029,26 @@ function wefaxAddRow(b64) {
 function wefaxTrim(rows) {
   for (let r = rows; r < wfx.rows; r++) {
     const ctx = wfx.blocks[Math.floor(r / WFX_BLOCK)];
-    if (ctx) ctx.clearRect(0, r % WFX_BLOCK, wfx.width, 1);
+    if (!ctx) continue;
+    if (wfxRot) ctx.clearRect(WFX_BLOCK - 1 - r % WFX_BLOCK, 0, 1, wfx.width);
+    else ctx.clearRect(0, r % WFX_BLOCK, wfx.width, 1);
   }
   wfx.rows = rows;
 }
+
+function wefaxRotShow() {
+  $("wefaxRot").classList.toggle("on", wfxRot);
+  $("wefaxWrap").classList.toggle("rot", wfxRot);
+}
+wefaxRotShow();
+$("wefaxRot").addEventListener("click", () => {
+  wfxRot = !wfxRot;
+  try { localStorage.setItem("wefaxRot", wfxRot ? "1" : "0"); } catch { }
+  wefaxRotShow();
+  const rows = wfx.rows;
+  wefaxReset(wfx.id, wfx.width);                 // the blocks change shape: draw the image again from the server
+  if (rows) wefaxLoadImage();
+});
 
 async function wefaxLoad() {
   const info = await busy("dec", fetch(vbase + "/api/wefax").then((r) => r.json()));
@@ -6969,8 +7070,10 @@ async function wefaxLoadImage() {
   wfx.width = img.width;
   for (let b = 0; b * WFX_BLOCK < img.height; b++) {
     const ctx = wefaxBlock(b);
-    ctx.clearRect(0, 0, img.width, WFX_BLOCK);
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    if (wfxRot) ctx.setTransform(0, 1, -1, 0, WFX_BLOCK, 0);    // 90° right: (x, y) -> (BLOCK - y, x)
     ctx.drawImage(img, 0, b * WFX_BLOCK, img.width, WFX_BLOCK, 0, 0, img.width, WFX_BLOCK);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
   wfx.rows = img.height;
   $("wefaxEmpty").hidden = true;
@@ -7052,11 +7155,9 @@ $("wefaxAlign").addEventListener("click", () => wefaxAlignMode(wfxAlign === null
 $("wefaxWrap").addEventListener("click", (e) => {
   const cv = e.target.closest("canvas");
   if (!cv) return;
-  const r = cv.getBoundingClientRect();
   if (wfxAlign !== null) {
     // point in image pixels: x across the line, y = line number
-    const blk = [...$("wefaxWrap").querySelectorAll("canvas")].indexOf(cv);
-    const p = { x: (e.clientX - r.left) / r.width * wfx.width, y: blk * WFX_BLOCK + (e.clientY - r.top) / r.height * WFX_BLOCK };
+    const p = wefaxPoint(e, cv);
     if (!wfxAlign.length) {
       wfxAlign.push(p);
       $("wefaxAlign").textContent = "ALIGN 2/2";
@@ -7090,15 +7191,16 @@ $("wefaxWrap").addEventListener("pointerdown", (e) => {
     return c;
   });
   const r = cv.getBoundingClientRect();
-  wfxDrag = { x0: e.clientX, xr: (e.clientX - r.left) / r.width, scale: wfx.width / r.width, snaps, px: 0, moved: false, raf: 0 };
+  const pos = (ev) => wfxRot ? ev.clientY : ev.clientX;      // along the line: down when turned
+  wfxDrag = { pos, x0: pos(e), xr: wefaxPoint(e, cv).xr, scale: wfx.width / (wfxRot ? r.height : r.width), snaps, px: 0, moved: false, raf: 0 };
   $("wefaxWrap").setPointerCapture(e.pointerId);
 });
 $("wefaxWrap").addEventListener("pointermove", (e) => {
   const d = wfxDrag;
   if (!d) return;
   const W = wfx.width;
-  d.px = Math.round((e.clientX - d.x0) * d.scale) % W;
-  if (!d.moved && Math.abs(e.clientX - d.x0) < 4) return;    // a click may move a pixel or two
+  d.px = Math.round((d.pos(e) - d.x0) * d.scale) % W;
+  if (!d.moved && Math.abs(d.pos(e) - d.x0) < 4) return;    // a click may move a pixel or two
   if (!d.moved) { d.moved = true; $("wefaxWrap").classList.add("dragging"); }
   if (d.raf) return;
   d.raf = requestAnimationFrame(() => {
@@ -7106,9 +7208,9 @@ $("wefaxWrap").addEventListener("pointermove", (e) => {
     const s = ((d.px % W) + W) % W;
     wfx.blocks.forEach((ctx, i) => {
       if (!d.snaps[i]) return;
-      ctx.clearRect(0, 0, W, ctx.canvas.height);
-      ctx.drawImage(d.snaps[i], s, 0);
-      ctx.drawImage(d.snaps[i], s - W, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      if (wfxRot) { ctx.drawImage(d.snaps[i], 0, s); ctx.drawImage(d.snaps[i], 0, s - W); }
+      else { ctx.drawImage(d.snaps[i], s, 0); ctx.drawImage(d.snaps[i], s - W, 0); }
     });
   });
 });
@@ -12123,10 +12225,13 @@ setInterval(() => {
 $("wefaxSave").addEventListener("click", () => {
   if (!wfx.rows) return;
   const out = document.createElement("canvas");
-  out.width = wfx.width;
-  out.height = wfx.rows;
+  out.width = wfxRot ? wfx.rows : wfx.width;     // as shown: turned with ROT
+  out.height = wfxRot ? wfx.width : wfx.rows;
   const ctx = out.getContext("2d");
-  wfx.blocks.forEach((b, i) => ctx.drawImage(b.canvas, 0, i * WFX_BLOCK));
+  wfx.blocks.forEach((b, i) => {
+    if (wfxRot) ctx.drawImage(b.canvas, wfx.rows - WFX_BLOCK - i * WFX_BLOCK, 0);
+    else ctx.drawImage(b.canvas, 0, i * WFX_BLOCK);
+  });
   out.toBlob((blob) => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -14836,6 +14941,7 @@ function renderVfoKeys() {
     c.title = spare ? r.title : v && v.cue ? `CUE on: ${name.replace("-", " ")} stays audible at CUE level (click to turn off)`
       : `CUE off (click to keep hearing ${name.replace("-", " ")} when another VFO is selected)`;
   });
+  renderVfoBanks(rows);
   renderSetVfoKeys();
 }
 $("vfoKeys").addEventListener("click", (e) => {
@@ -14848,6 +14954,41 @@ $("vfoKeys").addEventListener("click", (e) => {
   else selectVfo(v);
 });
 
+/* VFO banks: with more than 4 VFOs the windows come in two banks, A–D and E–H. The head shows the bank of the active
+ * VFO (the other bank's windows and keys are hidden, its VFOs run on). BANK keys under the S-meter: lit = the bank
+ * shown, green LED = a squelch open in the hidden bank; a press selects the VFO last used in that bank. */
+const vfoBankOf = (i) => (VFO_SLOTS > 4 && i >= 4 ? 1 : 0);
+var vfoBankLast = [null, null];
+function renderVfoBanks(rows) {
+  const box = $("vfoBanks"), keys = $("vfoKeys").children;
+  const ai = vfos.indexOf(active), bank = vfoBankOf(Math.max(0, ai));
+  rows.forEach((r, i) => {
+    const off = vfoBankOf(i) !== bank;
+    r.classList.toggle("bank-off", off);
+    if (keys[i]) keys[i].classList.toggle("bank-off", off);
+  });
+  box.hidden = !vfos.some((v) => v.name);   // always there with VFOs (nothing jumps when E–H are added); grey while a bank is empty
+  if (box.hidden) return;
+  if (active && active.name && vfoBankLast[bank] !== active.name) store("vfoBank" + bank, vfoBankLast[bank] = active.name);
+  for (const b of box.children) {
+    const k = +b.dataset.bank, names = vfos.filter((v, i) => v.name && vfoBankOf(i) === k).map((v) => v.name);
+    const busy = rows.some((r, i) => vfoBankOf(i) === k && r.classList.contains("busy"));   // busy = squelch open on an inactive VFO
+    b.classList.toggle("on", k === bank);
+    b.classList.toggle("busy", busy);
+    b.disabled = !names.length;
+    b.title = (!names.length ? `Bank ${b.textContent.slice(5)}: no VFO yet (add one in SETTINGS › SOURCES)` : k === bank ? `Bank ${b.textContent.slice(5)} shown (VFO ${names.join(", ")})`
+      : `Show bank ${b.textContent.slice(5)} (VFO ${names.join(", ")}): selects the VFO last used there`) +
+        (busy ? "\nGreen LED: a squelch is open on a VFO of this bank (not the selected one)" : "");
+  }
+}
+$("vfoBanks").addEventListener("click", (e) => {
+  const b = e.target.closest(".vfo-bank");
+  if (!b || b.disabled || b.classList.contains("on")) return;
+  const k = +b.dataset.bank, inBank = vfos.filter((v, i) => v.name && vfoBankOf(i) === k);
+  const last = inBank.find((v) => v.name === (vfoBankLast[k] || recall("vfoBank" + k)));
+  selectVfo(last || inBank.find((v) => v.online) || inBank[0]);
+});
+
 /** Lit part of an RF / SQL segment bar = position of its value (CSS --p). */
 function setBarFill(inp) {
   const lo = Number(inp.min), hi = Number(inp.max);
@@ -14856,8 +14997,9 @@ function setBarFill(inp) {
 
 // With fewer than 4 SDRs the remaining VFO windows stay in place but without function (grey, "NO SDR"),
 // so the screen layout is always the same. SDR added -> run setup.bat.
-const VFO_SLOTS = 4;
+var VFO_SLOTS = 4;   // 8 (two banks, A–D and E–H) once there are more than 4 VFOs
 function renderSpareVfos() {
+  VFO_SLOTS = vfos.length > 4 ? 8 : 4;
   const used = new Set(vfos.map((v) => v.name));
   const free = [..."ABCDEFGH"].filter((n) => !used.has(n));
   for (let i = vfos.length; i < VFO_SLOTS; i++) {
@@ -15231,7 +15373,10 @@ async function selectVfo(v, keepTab) {
 async function ensureVfoFor(hz) {
   const fits = (v) => v.st && v.st.range && hz >= v.st.range[0] && hz <= v.st.range[1];
   if (!active || !active.st || fits(active)) return;
-  const other = vfos.find((v) => v !== active && fits(v));
+  // first the owner of the shared dongle, then a VFO of the same bank (A–D / E–H), then the others in order
+  const bank = vfoBankOf(vfos.indexOf(active)), far = (v) => +(vfoBankOf(vfos.indexOf(v)) !== bank);
+  const other = vfos.filter((v) => v !== active && fits(v))
+    .sort((a, b) => (+(b.name === active.chain) - +(a.name === active.chain)) || far(a) - far(b))[0];
   if (other) await selectVfo(other);
 }
 
@@ -15503,9 +15648,17 @@ async function pumpStream(ctx, base, me, isMain) {
         for (let i = 0; i < n; i++) ch[i] = dv.getInt16(i * frame + c * 2, true) / 32768;
       }
       const now = ctx.currentTime;
-      // Small buffer against dropouts; if latency builds up, a bit is dropped.
-      if (me.playTime < now + 0.03) me.playTime = now + 0.15;
-      if (me.playTime > now + 0.8) continue;
+      // Adaptive buffer against dropouts (as the SpyServer source of SDR#): 150 ms; each time the sound ran dry (the
+      // samples come in bursts, e.g. a SpyServer over the internet) it grows by 250 ms up to 2 s, after 30 s without a
+      // dropout it shrinks by 50 ms. If latency builds up over the buffer, a bit is dropped.
+      if (me.jbuf == null) { me.jbuf = 0.15; me.calmAt = now; }
+      if (me.playTime < now + 0.03) {
+        if (me.playTime) { me.jbuf = Math.min(2, me.jbuf + 0.25); me.calmAt = now; }
+        me.playTime = now + me.jbuf;
+      } else if (now - me.calmAt > 30 && me.jbuf > 0.15) {
+        me.jbuf = Math.max(0.15, me.jbuf - 0.05); me.calmAt = now;
+      }
+      if (me.playTime > now + me.jbuf + 0.65) continue;
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.connect(gain);
@@ -21716,10 +21869,10 @@ setTimeout(() => clockLoad(false), 4000);
 setInterval(() => clockLoad(false), 600000);
 
 // ---------- SETTINGS › SDR SOURCES (sources.py on the launcher; the former SDR setup window, setup.html) ----------
-// The sources (local USB devices, rtl_tcp dongles, SpyServers) are dragged onto VFO A–D, or a VFO shares the dongle of
+// The sources (local USB devices, rtl_tcp dongles, SpyServers) are dragged onto VFO A–H, or a VFO shares the dongle of
 // another one. APPLY writes vfos.json; only the VFOs that change restart (a bubble in the middle of the screen while they
 // start), the others keep running with all their settings.
-const SRCS_NAMES = "ABCD";
+const SRCS_NAMES = "ABCDEFGH";
 const SRCS_TYPE = { rtl: "RTL-SDR", rtltcp: "rtl_tcp", lime: "LimeSDR", airspy: "Airspy", spyserver: "SpyServer" };
 const SRCS_NET = ["rtltcp", "spyserver"];
 var srcs = { devs: [], cur: [], slots: [], base: "", max: 4, picked: "", pickedFrom: "pool", found: "", serversEdited: false,

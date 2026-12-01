@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RADIMCOM SDR setup</title>
 <link rel="icon" type="image/png" href="/static/favicon.png">
-<!-- SDR setup in a window (setup_web.py): the connected dongles are dragged onto VFO A–D, then ppm, upconverter and
+<!-- SDR setup in a window (setup_web.py): the connected dongles are dragged onto VFO A–H, then ppm, upconverter and
      the name are set per VFO; the same result as the console wizard setup_sdr.py -->
 <style>
 :root {
@@ -177,7 +177,7 @@ label.chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer
 "use strict";
 const $ = (id) => document.getElementById(id);
 const wv = window.chrome && window.chrome.webview;      // in RADIMCOM.exe
-const NAMES = "ABCD";
+const NAMES = "ABCDEFGH";
 const TYPE = { rtl: "RTL-SDR", rtltcp: "rtl_tcp", lime: "LimeSDR", airspy: "Airspy", spyserver: "SpyServer" };
 let devs = [], maxVfos = 4, slots = [], picked = "", found = "", serversEdited = false, knownServers = new Set();
 

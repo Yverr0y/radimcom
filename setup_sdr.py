@@ -27,7 +27,7 @@ from paths import BASE, DATA, data
 VFOS_PATH = data("vfos.json")
 FIRST_PORT = 8441
 NAMES = string.ascii_uppercase
-MAX_VFOS = 4          # VFO windows on the page
+MAX_VFOS = 8          # VFOs: two banks of 4 windows on the page (A–D, E–H)
 
 
 def ask(prompt, default=""):

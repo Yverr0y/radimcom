@@ -106,7 +106,7 @@
 
     </div>
     <!-- VFO keys under the glass, each one under its own VFO window (filled by app.js); a click on a VFO window selects it too -->
-    <div class="r-sel"><div class="vfo-keys" id="vfoKeys"></div></div>
+    <div class="r-sel"><div class="vfo-banks" id="vfoBanks" hidden><button class="key vfo-bank" data-bank="0">BANK A–D</button><button class="key vfo-bank" data-bank="1">BANK E–H</button></div><div class="vfo-keys" id="vfoKeys"></div></div>
   </div>
 
   <!-- master section at the right: logo, type and version, MONITOR faders with the level meter, mute, RECORD -->
@@ -1396,7 +1396,8 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
           <input id="wefaxSlant" type="number" step="1" min="-3000" max="3000" value="0">ppm
         </label>
         <label class="wf-opt log-opt" title="AFC retunes the VFO: once a WEFAX signal is locked, the VFO is moved so that its centre is at 1900 Hz (USB, the image goes on without a break). Off = AFC only follows the signal inside the passband (±3 kHz)."><input id="wefaxAfc" type="checkbox" checked>AFC VFO</label>
-        <button id="wefaxAlign" class="key small" title="Straighten the image: then click two points on a line that should be vertical (the image edge, a meridian…)">ALIGN</button>
+        <button id="wefaxRot" class="key small" title="Turn the image 90° to the right: each line is a column, the new lines come in on the left, the box scrolls sideways (the PNG is saved turned too)">ROT</button>
+        <button id="wefaxAlign" class="key small" title="Straighten the image: then click two points on a line that should be vertical (the image edge, a meridian…); with ROT a line that should be horizontal">ALIGN</button>
         <label class="wf-opt log-opt" title="Write to the daily log data\logs\wefax\YYYY\MM\DD\wefax_YYYY-MM-DD.txt (names of saved images) (UTC, shared by all VFOs)"><input type="checkbox" data-log="wefax">LOG</label>
         <button id="wefaxNew" class="key small" title="End the current image, save it and start a new one">NEW</button>
         <button id="wefaxSave" class="key small">PNG</button>
@@ -1404,8 +1405,8 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
       </div>
       <p class="note">Format (IOC from the start tone, LPM, line start from phasing) and fine tuning (AFC ±3 kHz) are detected automatically;
         with AFC VFO on, the VFO is retuned onto the signal (centre 1900 Hz in USB).
-        Finished images are saved to the <code>data\wefax</code> folder. Click in the image = that spot becomes the left edge.
-        Slanted image: ALIGN, then click two points on a line that should be vertical.</p>
+        Finished images are saved to the <code>data\wefax</code> folder. Click in the image = that spot becomes the left edge (the top with ROT).
+        Slanted image: ALIGN, then click two points on a line that should be vertical (horizontal with ROT).</p>
       <div class="sstv-main wefax-main">
         <div class="wefax-wrap" id="wefaxWrap">
           <div id="wefaxEmpty" class="ft8-empty">Waiting for a signal… Tune a WEFAX station (e.g. DWD), the image starts by itself.</div>
@@ -2238,6 +2239,11 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
                 <div class="row"><span>Source</span><span class="value" id="srcKind"></span></div>
                 <div class="mono src-addr" id="srcAddr"></div>
                 <p class="note" id="srcNote"></p>
+                <!-- SpyServer: FULL IQ as in SDR# (off = narrow I/Q of the channel + the FFT of the server for the display) -->
+                <div class="row src-bw" id="srcFullRow" hidden><label class="switch"><input id="srcFull" type="checkbox"><span></span> Full IQ</label>
+                  <span class="value" id="srcFullInfo"></span></div>
+                <div class="row src-bw" id="srcBitsRow" hidden><span>Sample bit depth</span><select id="srcBits">
+                  <option value="16">16 bit</option><option value="8">8 bit (half the data)</option></select></div>
               </div>
               <div class="setting" id="deviceSetting" data-blk="1">
                 <div class="row"><span>Dongle</span><button id="devRefresh" class="key small" title="Search for connected dongles again">⟳</button></div>
@@ -2573,7 +2579,7 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
                 <div class="mw-list" id="mwList"></div>
                 <div class="dyn-now"><span>Now</span><span id="mwInfo" class="value"></span></div>
                 <div class="def-row"><button class="key small" id="mwClear" title="Remove all added demodulators of this VFO">CLEAR ALL</button></div>
-                <p class="note">Ctrl+click in the spectrum or waterfall adds a demodulator on that frequency, Ctrl+click near
+                <p class="note">Ctrl+click (⌘+click on a Mac) in the spectrum or waterfall adds a demodulator on that frequency, Ctrl+click near
                   one removes it, Alt+click on it in the spectrum mutes it, dragging it in the spectrum moves it (heard on the
                   way); up to 16 per VFO, kept after a restart. FM (narrow),
                   AM, LSB, USB and CW, with the mode and bandwidth of the first demodulator. Each has its own channel filter,
@@ -2717,7 +2723,7 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
         </div>
         <!-- ===== RTL_TCP: the servers with remote dongles (rpi/install_rtltcp.sh), live: link, ping, CPU, RAM,
              power, dongles and who uses them, REBOOT / SHUTDOWN. Filled by the script. ===== -->
-        <!-- ===== SDR SOURCES (sources.py, the former SDR setup window): the sources are dragged onto VFO A–D; APPLY restarts
+        <!-- ===== SDR SOURCES (sources.py, the former SDR setup window): the sources are dragged onto VFO A–H; APPLY restarts
              only the VFOs that change, the others keep running with all their settings ===== -->
         <div class="set-panel srcs-panel" data-set-panel="src" role="tabpanel" hidden>
           <div class="setting sdg srcs">

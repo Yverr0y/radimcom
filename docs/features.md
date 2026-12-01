@@ -4,15 +4,18 @@
 
 ## Receiver features
 
-- **Up to four VFOs, A–D.** Each VFO has its own SDR (RTL-SDR, LimeSDR Mini or Airspy R2, selected by serial number)
-  and its own settings.
+- **Up to eight VFOs, A–H.** Each VFO has its own SDR (RTL-SDR, LimeSDR Mini or Airspy R2, selected by serial number)
+  and its own settings. More than four are shown in two banks of four windows, switched by **BANK A–D / BANK E–H** under
+  the S-meter (see [VFO window](controls.md#vfo-window)).
 - **Network sources:** an RTL-SDR dongle of an rtl_tcp server or an **Airspy SpyServer** (own client; a narrow band such as
   the 228 kHz of an HF+ upsampled), the public SpyServers to pick from the Airspy directory, a SpyServer VFO paused
-  (disconnected) by a click on its network icon. See [Network sources](configuration.md#network-sources-rtl_tcp-and-spyserver).
+  (disconnected) by a click on its network icon. Like SDR#, a SpyServer VFO receives only a **narrow I/Q of the channel**
+  plus the **spectrum (FFT) of the server** for the spectrum and waterfall (~80–100 kB/s instead of MB/s), Full IQ on
+  request. See [Network sources](configuration.md#network-sources-rtl_tcp-and-spyserver).
 - **SETTINGS › GENERAL › BACKUP:** back up the settings (VFO settings and sources, memories, station, satellites, ISM
   devices, map API keys, page settings) to a ZIP and restore them, e.g. on a new PC; a factory reset keeps a full backup in
   `RADIMCOM\backup\` first. See [BACKUP](controls.md#backup).
-- **SETTINGS › SDR SOURCES:** the sources dragged onto VFO A–D in the running RADIMCOM; APPLY restarts only the VFOs that
+- **SETTINGS › SDR SOURCES:** the sources dragged onto VFO A–H in the running RADIMCOM; APPLY restarts only the VFOs that
   change, a VFO keeps its settings with its source. See [SDR SOURCES](configuration.md#sdr-sources-assigning-sources-to-vfos).
 - **PROPAGATION tab (PROP key):** space weather (NOAA SWPC), the HF bands at the station for the next 24 h corrected by the
   GIRO ionosondes and by what FT8 / WSPR hear, the Kiruna magnetogram, the NOAA aurora oval, FT8 BAND TEST. See [Propagation](propagation.md).

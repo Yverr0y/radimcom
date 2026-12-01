@@ -82,6 +82,16 @@ Change log
 
 Ver. 1.2beta6
 (test beta, GitHub branch 1.2beta6; continues 1.2beta5)
+- MULTIWATCH: Cmd+click on a Mac works like Ctrl+click.
+- MULTIWATCH: ATU (AM, SSB, CW) also on the added demodulators: added or dragged, each moves onto its carrier.
+- The waterfall scrolls evenly: rows on an even timeline ~0.1 s behind (as the GRAVES fine waterfall), no more short stops.
+- Eight VFOs (A-H) in two banks of four windows: BANK A-D / BANK E-H keys under the S-meter.
+- SpyServer like SDR#: only the narrow I/Q of the channel + the server's FFT for spectrum and waterfall (~83 kB/s instead
+  of ~3 MB/s, no more stutter); Full IQ and 8 / 16 bit in SETTINGS > VFO > RX CHAIN > Source.
+- Browser audio with an adaptive buffer (0.15-2 s), no stutter on an uneven network link.
+- MULTIWATCH REC SQ: files shorter than 1.5 s are not kept. WEFAX: saved images turned 90 degrees right.
+- Fixes: a shared SpyServer outside the VFO's frequency tunes the VFO into its band (no retry loop); a VFO that becomes
+  a chain owner by APPLY is restarted (chained VFOs got nothing).
 
 Ver. 1.2beta5
 (test beta, GitHub branch 1.2beta5; continues 1.2beta4)

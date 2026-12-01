@@ -13,7 +13,7 @@ All components and how the signals flow between them, from the hardware at the b
 | File | Contents |
 |---|---|
 | `app.py` | receiver server (Flask): API, events (SSE) and audio |
-| `launcher.py` | VFO A–D launcher |
+| `launcher.py` | VFO A–H launcher |
 | `sources.py` | SETTINGS › SDR SOURCES on the launcher: the VFO processes (restart of single VFOs), sources, APPLY, the Airspy SpyServer directory |
 | `spyserver.py` | SpyServer client (driver `spyserver`): protocol, rates, upsampling of a narrow band |
 | `rtltcp.py` | rtl_tcp client (driver `rtltcp`), rtltcp-manager list, server status; tells rtl_tcp from SpyServer by the protocol |

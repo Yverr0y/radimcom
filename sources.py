@@ -533,6 +533,11 @@ def apply(new, old, procs, servers, setup_path, setup):
             restart.add(v["name"])
         elif not v.get("chain") and _patch(read_cfg(o), v["init"]):
             restart.add(v["name"])
+    # an owner that shares its dongle for the first time: it starts its IQ server (iqshare.py) only when it starts
+    for v in new:
+        n = v["name"]
+        if not v.get("chain") and any(x.get("chain") == n for x in new) and not any(o.get("chain") == n for o in old):
+            restart.add(n)
     for v in new:
         if v.get("chain") and v["chain"] in restart:
             restart.add(v["name"])
