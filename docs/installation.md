@@ -20,7 +20,9 @@ Backup, upgrade and reinstall (the `data\` folder): see [Data folder](developmen
   console) must be closed first; the setup says so.
 - **Languages:** English, Slovak, Czech, by the language of Windows (otherwise it asks).
 - **Options:** Zadig (WinUSB driver for RTL-SDR and Airspy), FTDI D3XX (LimeSDR), downloading DSD-FME (DSD mode, patent
-  notice), desktop shortcut, start with Windows (in the tray). The drivers ask for administrator rights themselves.
+  notice), downloading the **ATC speech to text** (faster-whisper and the model, about 1.7 GB; experimental and heavy
+  on the CPU, see [ATC speech to text](decoders/atc.md)), desktop shortcut, start with Windows (in the tray). The drivers
+  ask for administrator rights themselves.
 - At the end of a new installation it opens the **SDR setup** in the RADIMCOM window (see below) and then starts RADIMCOM.
 - **Start menu:** RADIMCOM, RADIMCOM SDR setup (`RADIMCOM.exe --setup`), RADIMCOM data folder, RADIMCOM in a console (`start.bat`), uninstall.
 - **Upgrade:** the setup of a newer version installs over the same folder: `data\` and `lib\dsd-fme` stay, `python\`
@@ -68,7 +70,7 @@ the SDR setup again, and SETTINGS › SDR SOURCES assigns the dongles at any tim
   digits and `- _ .`) and WRITE TO EEPROM renames it (only the changed ones are written, each EEPROM is backed up to
   `data\eeprom_backup` first); a dongle on a VFO stays there under its new number. Dongles with the same or an empty
   serial cannot be told apart: they are marked SAME and get a unique number offered. Then replug them, REFRESH and SAVE.
-- **VFO A–D:** drag a dongle card onto a VFO (or click the card, then the VFO). Dropped on a VFO that has one, the two
+- **VFO A–H:** drag a dongle card onto a VFO (or click the card, then the VFO). Dropped on a VFO that has one, the two
   VFOs swap their dongles; dragged back to the list (or ✕) it is taken off. An empty VFO can *share the dongle of VFO X*
   (chaining). Then per VFO: ppm, HF upconverter with its LO in MHz (30–1000; a value in Hz is converted) and the name on
   the VFO key. **IDENTIFY** on an empty VFO: unplug the dongle you want there, it is found and placed by itself (up to

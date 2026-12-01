@@ -44,6 +44,7 @@ WF_FFT2 = 2 * WF_FFT  # 64×: a finer FFT (23 Hz/point at 1.536 MS/s, 3 segments
 WF_DB_MIN = -130.0
 WF_DB_STEP = 0.5
 MODES = ("AM", "FM", "WFM", "LSB", "USB", "CW", "DSD", "DRM")
+TNF_MODES = ("AM", "LSB", "USB", "CW")      # the tracking notches act only in these (static/app.js renderAudioFx)
 DSD_MODE = "DSD"       # digital voice (dsd.py): FM discriminator to the decoder, its voice to the audio output
 DSD_BW = 12500.0       # channel width of the DSD mode; fixed, 12.5 kHz covers the protocols it decodes
 # FILTER of the DSD tab: the filter before the discriminator can be narrower than the channel (DMR occupies about
@@ -1688,7 +1689,8 @@ def channel_setup(chan, c, mode, bw, dsd=False):
     chan.sam_sb = c.get("sam_sb", "dsb") if c.get("sam_sb") in SAM_SIDEBANDS else "dsb"
     chan.nr.level = chan.nr4.level = int(c.get("dnr_level", DNR_LEVEL_DEFAULT))
     chan.nr_algo = c.get("dnr_algo", nrx.ALGO_DEFAULT) if c.get("dnr_algo") in nrx.ALGOS else nrx.ALGO_DEFAULT
-    chan.tnf_offsets = [n - c["tune_hz"] for n in c.get("tnf_hz", [])] if c.get("tnf") else []
+    # TNF only in AM, SSB and CW (the key is dimmed in the other modes; the notches are kept for them)
+    chan.tnf_offsets = [n - c["tune_hz"] for n in c.get("tnf_hz", [])] if c.get("tnf") and mode in TNF_MODES and not dsd else []
     chan.tnf_width = float(c.get("tnf_width", audiofx.TNF_WIDTH_DEFAULT_HZ))
     chan.apf_on = bool(c.get("apf", False))
     chan.apf_width = int(c.get("apf_width", audiofx.APF_WIDTH_DEFAULT))

@@ -1,15 +1,19 @@
-// ===== Map memory: 10 stored map setups (vector maps, base map, A/D map, ADS-B range, station) =====
+// ===== Map memory: 10 stored map setups (vector maps, base map, A/D map, ADS-B range, station, weather, own layers,
+// the look of aircraft / radiosondes / ships) =====
 // The Maps bar under the COMPOSITE map (under Tracks and Tracker): one key per memory recalls it (grey = empty),
 // "Save actual" stores the setup shown now into a memory chosen in a small window (asks before overwriting).
 // Kept in this browser (like the map settings), the same in all its tabs and windows. Loaded before app.js;
 // app.js registers the bar (COM_BARS) and calls mapMemoBarHtml() / mapMemoClick().
 
 const MAP_MEMO_KEY = "mapMemos", MAP_MEMO_N = 10;
-// the keys of the map settings a memory holds (the rest, e.g. the tracks, stays as it is)
+// the keys of the map settings a memory holds (the rest stays as it is: the tracks, Sources / Sharing, STCA, the list
+// beside the map); a memory stored before a key was added here leaves that setting as it is when recalled
 const MAP_MEMO_OPT = new RegExp("^(base|baseColor|baseUrl|dark|sea|stIcon|cSt|ad|adMax|adUnit|adFine|adOpa|adFineOpa|cAd|cAdFine|rng|[cofp]Rng\\d+" +
-  // the look of the aircraft (symbol, label, trails, vector, colours): a memory can be a whole design (ATC radar)
-  // (…Shr: the same for the aircraft from adsb.fi)
-  "|sym|symShr|(icon|font|lbl|bg|trails|pred|noUnits|cIcon|cText|cTrail|cTrailDn|cPred)(Sel|Shr)?|lblTok)$");
+  "|precip|span|opa|cld|cldOpa|lay" +   // the weather and the own layers
+  // the look of the aircraft, radiosondes (s_) and ships (w_): symbol, label, trails, vector, colours, no position /
+  // hide; a memory can be a whole design (ATC radar) (…Shr: the same for the objects from Sharing)
+  "|sym|symShr|([sw]_)?((icon|font|lbl|bg|trails|pred|noUnits|lblShow|lblNote|stale|cStale|drop|cIcon|cText|cTrail|cTrailDn|cPred)(Sel|Shr)?|lblTok|lblLine)" +
+  "|s_c(Up|Down|Land|Burst))$");   // the landing prediction of the radiosondes
 
 // a ready design: memory 4 "ATC radar" (as a radar display of air traffic control: dark plain background, range rings
 // in NM, small square targets with radar echoes behind and a 1 min speed vector, a label without background:

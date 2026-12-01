@@ -22,7 +22,7 @@ function atcStatus(s) {
   k.classList.toggle("atc-err", !!s.atc && s.atc_state === "error");
   k.classList.toggle("atc-busy", here && !!s.atc && s.atc_state === "busy");   // transcribing: blinks
   // the tooltip: its own text kept apart (tooltip.js takes title off while the mouse is over), written only on a change
-  if (k.dataset.tip0 == null) k.dataset.tip0 = k.getAttribute("title") || "";
+  if (!k.dataset.tip0) k.dataset.tip0 = k.getAttribute("title") || "";   // empty: tooltip.js has it now, the next call
   const tip = k.dataset.tip0 + (s.atc && s.atc_state === "error" ? `\n\nNow: ${s.atc_error || "error"}` : "");
   if (k._tip !== tip) { k._tip = tip; k.title = tip; }
   atcDbgStatus(s);
@@ -194,6 +194,16 @@ function atcDbgVisible() {
 }
 
 /** One row: time, frequency, the whole text, the callsign(s) at the end (matched to an aircraft on the map: ≈). */
+/** The navpoints said in a transcript: the five-letter names of its hotwords (e.g. the border points of the FIR) found
+ *  as words of the text, in the order said, upper case. */
+function atcNavFound(d) {
+  const names = new Set(String(d.hotwords || "").split(/[\s,;]+/).filter((w) => /^[a-z]{5}$/i.test(w)).map((w) => w.toUpperCase()));
+  if (!names.size) return [];
+  const out = [];
+  for (const w of String(d.text || "").toUpperCase().split(/[^A-Z]+/)) if (names.has(w) && !out.includes(w)) out.push(w);
+  return out;
+}
+
 function atcDbgRow(d) {
   const t = new Date(d.t * 1000).toISOString().slice(11, 19);
   const calls = (d.calls || []).filter((c) => c.cs);
@@ -202,7 +212,10 @@ function atcDbgRow(d) {
       : c.exact ? "said whole" : "found in the text";
     return `<span class="atc-dbg-cs${c.bynum ? " near" : ""}" title="${escHtml(tip)}">${c.bynum ? "≈" : ""}${escHtml(c.cs)}</span>`;
   }).join(" ");
-  const map = !calls.length ? '<span class="muted" title="no callsign to look for">—</span>'
+  const nav = atcNavFound(d);
+  const map = nav.length ? `<span class="atc-dbg-nav" title="${escHtml(`Navpoint said: ${nav.join(", ")} (from the hotwords this transcript got)`)}">` +
+      `${escHtml(nav[0])}${nav.length > 1 ? ` +${nav.length - 1}` : ""}</span>`
+    : !calls.length ? '<span class="muted" title="no callsign to look for">—</span>'
     : !d.mapKnown ? '<span class="muted" title="The COMPOSITE map was not open at that time: its aircraft were not loaded, so it is not known">map ?</span>'
     : (d.onMap || []).length ? `<span class="atc-dbg-yes" title="On the COMPOSITE map: ${escHtml(d.onMap.join(", "))}">map yes</span>`
     : '<span class="atc-dbg-no" title="No aircraft with this callsign on the COMPOSITE map (not heard by ADS-B / FR24 / the other sources)">map no</span>';
@@ -219,8 +232,71 @@ function atcDbgAdd(d) {
   if (!box || atcDbgBase !== vbase || d.id <= atcDbgCut) return;
   box.querySelector(".atc-dbg-empty")?.remove();
   box.insertAdjacentHTML("afterbegin", atcDbgRow(d));
-  while (box.children.length > ATC_DBG_MAX) box.lastElementChild.remove();
+  while (box.children.length > ATC_DBG_MAX) {
+    atcDbgP.delete(Number(box.lastElementChild.dataset.id));
+    box.lastElementChild.remove();
+  }
+  atcDbgP.set(d.id, d);
+  atcDbgPromptShow();
 }
+
+// ----- the right side: the prompt Whisper got for the marked transcript (the newest, or the one clicked) -----
+var atcDbgP = new Map();           // id -> transcript (its prompt / hotwords / settings)
+var atcDbgSel = null;              // the clicked one (null = follow the newest)
+
+function atcDbgPromptShow() {
+  const box = $("atcDbgPrompt");
+  if (!box) return;
+  const top = $("atcDbgList").querySelector(".atc-dbg-row");
+  const id = atcDbgSel != null && atcDbgP.has(atcDbgSel) ? atcDbgSel : top ? Number(top.dataset.id) : null;
+  $("atcDbgList").querySelectorAll(".atc-dbg-row").forEach((r) => r.classList.toggle("sel", Number(r.dataset.id) === id));
+  const d = id != null ? atcDbgP.get(id) : null;
+  const nx = atcDbgNext;
+  const now = !nx ? "" : `<div class="atc-dbg-ph">NOW · the next transmission gets · ${new Date(nx.t * 1000).toISOString().slice(11, 19)}` +
+    ` · ADS-B ${!st || !st.atc_adsb ? "off" : `${nx.adsb_n} callsign${nx.adsb_n === 1 ? "" : "s"}` +
+      (nx.adsb_n ? ` · ${st.atc_adsb_src === "adsb.fi" ? "adsb.fi (no own ADS-B / FR24)" : "own ADS-B / FR24"}` : "")}</div>` +
+    (nx.calls.length ? `<div class="atc-dbg-pc">${nx.calls.map((c) =>
+      `<span class="${nx.fresh.has(c) ? "new" : ""}" title="${nx.fresh.has(c) ? "new since the last look (15 s)" : ""}">${escHtml(c)}</span>`).join("")}</div>` : "") +
+    (nx.gone.length ? `<div class="atc-dbg-pn muted">gone: ${escHtml(nx.gone.join(", "))}</div>` : "") +
+    `<div class="atc-dbg-pt${nx.prompt ? "" : " muted"}">${nx.prompt ? escHtml(nx.prompt) : "(no prompt)"}</div>` +
+    (nx.prompt ? `<div class="atc-dbg-pn muted">${nx.prompt.length} characters</div>` : "") + '<div class="atc-dbg-sep"></div>';
+  if (!d) {
+    box.innerHTML = now + '<div class="muted">The prompt of a transcript shows here.</div>';
+    return;
+  }
+  const t = new Date(d.t * 1000).toISOString().slice(11, 19);
+  const head = `<div class="atc-dbg-ph">${t} · ${(d.hz / 1e6).toFixed(3)} MHz${atcDbgSel != null ? " · clicked (click again: the newest)" : " · the newest"}</div>`;
+  const opt = d.opt ? `<div class="atc-dbg-pk">WHISPER</div><div class="atc-dbg-pt muted">${escHtml(d.opt)}</div>` : "";
+  const pr = d.prompt == null ? '<div class="atc-dbg-pt muted">(not known: a transcript of an older version)</div>'
+    : d.prompt ? `<div class="atc-dbg-pt">${escHtml(d.prompt)}</div><div class="atc-dbg-pn muted">${d.prompt.length} characters</div>`
+    : '<div class="atc-dbg-pt muted">(none: PROMPT and the ADS-B prompt were off, or no aircraft around)</div>';
+  const hw = d.hotwords ? `<div class="atc-dbg-pk">HOTWORDS</div><div class="atc-dbg-pt">${escHtml(d.hotwords)}</div>` : "";
+  box.innerHTML = `${now}${head}<div class="atc-dbg-pk">INITIAL PROMPT</div>${pr}${hw}${opt}`;
+}
+
+/** The "now" part from GET /api/atc: the prompt the next transmission would get, the callsigns new / gone since the
+ *  last look. Asked every 15 s (as the server gathers the aircraft) only while DEBUG › ATC-AI is open. */
+var atcDbgNext = null;
+function atcDbgNextSet(r) {
+  if (!r || !r.next) return;
+  const calls = r.adsb_calls || [], prev = atcDbgNext ? atcDbgNext.calls : calls;
+  atcDbgNext = Object.assign({}, r.next, { calls, fresh: new Set(calls.filter((c) => !prev.includes(c))),
+    gone: prev.filter((c) => !calls.includes(c)) });
+}
+setInterval(async () => {
+  if (!atcDbgVisible() || atcDbgBase !== vbase) return;
+  try {
+    atcDbgNextSet(await fetch(vbase + "/api/atc").then((x) => x.json()));
+    atcDbgPromptShow();
+  } catch { /* the server is away */ }
+}, 15000);
+$("atcDbgList").addEventListener("click", (e) => {
+  const r = e.target.closest(".atc-dbg-row");
+  if (!r) return;
+  const id = Number(r.dataset.id);
+  atcDbgSel = atcDbgSel === id ? null : id;
+  atcDbgPromptShow();
+});
 
 /** The sub-page was opened (or the VFO changed): the history of this VFO from the server. */
 async function atcDbgOpened() {
@@ -229,6 +305,7 @@ async function atcDbgOpened() {
   let h = [], r = null;
   try { r = await fetch(vbase + "/api/atc").then((x) => x.json()); h = r.history || []; } catch { /* the server is away */ }
   if (atcDbgBase !== vbase) return;
+  if (r && r.cpus) atcCpus = r.cpus;
   if (r && r.settings) { atcSetDefaults = r.defaults || atcSetDefaults; atcSetShow(r.settings); }
   if (h.length && h[h.length - 1].id < atcDbgCut) atcDbgCut = 0;     // the server started again: its ids from 1
   h = h.filter((d) => d.id > atcDbgCut);
@@ -239,6 +316,11 @@ async function atcDbgOpened() {
   }
   $("atcDbgList").innerHTML = h.length ? h.reverse().map(atcDbgRow).join("")
     : '<div class="atc-dbg-empty muted">No transcript yet. START, then tune an airband channel in AM with the squelch set.</div>';
+  atcDbgP = new Map(h.map((d) => [d.id, d]));
+  atcDbgSel = null;
+  atcDbgNext = null;
+  atcDbgNextSet(r);
+  atcDbgPromptShow();
 }
 
 /** The START / STOP key, the state and the border of the block from the state of the VFO. */
@@ -264,11 +346,16 @@ $("atcDbgRun").addEventListener("click", () => { if (st) atcSet(!st.atc); });
 // ----- the Whisper settings (atc.py transcribe_args, data\atc.json): taken at the next transcript, on every VFO -----
 
 var atcSetDefaults = null;
+var atcCpus = 16;                  // the CPU threads of the PC (GET /api/atc cpus): THREADS 1 … this
 
 function atcSetShow(s) {
   $("atcSetBeam").value = String(s.beam);
+  const th = $("atcSetThreads"), max = Math.max(atcCpus, s.threads || 1);
+  if (th.options.length !== max) th.innerHTML = Array.from({ length: max }, (_, i) => `<option>${i + 1}</option>`).join("");
+  th.value = String(s.threads);
   $("atcSetFallback").checked = !!s.fallback;
   $("atcSetNoTs").checked = !!s.no_ts;
+  $("atcSetAdsb").checked = !!s.adsb_prompt;
   if (document.activeElement !== $("atcSetGap")) atcSetGapShow(s.gap);
   $("atcSetPromptOn").checked = !!s.prompt_on;
   if (document.activeElement !== $("atcSetPrompt")) $("atcSetPrompt").value = s.prompt || "";
@@ -285,8 +372,10 @@ async function atcSetSend(part) {
 }
 
 $("atcSetBeam").addEventListener("change", (e) => atcSetSend({ beam: Number(e.target.value) }));
+$("atcSetThreads").addEventListener("change", (e) => atcSetSend({ threads: Number(e.target.value) }));
 $("atcSetFallback").addEventListener("change", (e) => atcSetSend({ fallback: e.target.checked }));
 $("atcSetNoTs").addEventListener("change", (e) => atcSetSend({ no_ts: e.target.checked }));
+$("atcSetAdsb").addEventListener("change", (e) => { if (st) st.atc_adsb = e.target.checked; atcSetSend({ adsb_prompt: e.target.checked }); });
 $("atcSetPromptOn").addEventListener("change", (e) => atcSetSend({ prompt_on: e.target.checked }));
 $("atcSetPrompt").addEventListener("change", (e) => atcSetSend({ prompt: e.target.value }));
 $("atcSetHotOn").addEventListener("change", (e) => atcSetSend({ hotwords_on: e.target.checked }));
@@ -307,6 +396,8 @@ $("atcDbgClr").addEventListener("click", () => {
   const top = $("atcDbgList").querySelector(".atc-dbg-row");
   if (top) atcDbgCut = Math.max(atcDbgCut, Number(top.dataset.id));
   $("atcDbgList").innerHTML = '<div class="atc-dbg-empty muted">Cleared. New transcripts come here.</div>';
+  atcDbgSel = null;
+  atcDbgPromptShow();
 });
 
 /** The AD shows nothing of ATC (the key blinks while transcribing; the texts: GET /api/atc). */

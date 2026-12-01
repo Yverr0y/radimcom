@@ -33,7 +33,8 @@ from paths import data
 MODEL = "jacktol/whisper-medium.en-fine-tuned-for-ATC-faster-whisper"
 AIR_LO, AIR_HI = 117_975_000, 137_000_000      # the airband voice channels
 GAP_S = 0.1               # squelch closed this long: the transmission is over (shorter = the text sooner); DEBUG › ATC-AI › GAP
-MIN_S = 0.6               # shorter ones (a click of the squelch) are not transcribed
+MIN_S = 1.5               # shorter ones are not transcribed: test 2026-12-01 (150 airband transmissions): those under
+                          # 1.5 s were noise / a click of the squelch, no callsign lost, ~8 % less CPU
 MAX_S = 30.0              # a longer one is cut (an open squelch would never end)
 RATE = 16000              # Whisper wants 16 kHz mono
 TARGET_DBFS = -20.0     # the voice for Whisper at this RMS, whatever the volume / AGC of the VFO
@@ -44,11 +45,42 @@ AIRLINES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "openflights
 SETTINGS_FILE = data("atc.json")   # the Whisper settings of SETTINGS › DEBUG › ATC-AI, one for the whole station
 PROMPT_MAX = 600                   # characters of the initial prompt / hotwords (Whisper takes ~220 tokens of prompt)
 # the text Whisper takes as "heard before": the names and phrases of the area spelled as we want them
-DEFAULT_PROMPT = ("Bratislava Radar, Bratislava Tower, Wien Radar, Praha Radar, Budapest Control. Ryanair, Wizz Air, "
-                  "Smartwings, Lufthansa, Austrian, Speedbird, Easy, Turkish, Qatari. Climb flight level three four zero, "
-                  "descend, maintain, squawk, contact, direct, good day.")
+# (no airlines since 1.2rc1: the ADS-B prompt gives the ones around, and the prompt is kept short so it stays whole)
+DEFAULT_PROMPT = ("Bratislava Radar, Bratislava Tower, Wien Radar, Praha Radar, Budapest Control. Climb flight level three "
+                  "four zero, descend, maintain, squawk, contact, direct, good day.")
 DEFAULTS = {"beam": 5, "prompt_on": False, "prompt": DEFAULT_PROMPT, "hotwords_on": False, "hotwords": "",
-            "fallback": True, "no_ts": False, "gap": GAP_S}
+            "fallback": True, "no_ts": False, "gap": GAP_S, "adsb_prompt": True, "threads": THREADS}
+CPUS = os.cpu_count() or 4         # THREADS of DEBUG › ATC-AI: 1 … this
+# ADS-B prompt (on by default since 1.2rc1: clearly more callsigns found, A/B test of 2026-12-01): the callsigns of the
+# aircraft our own ADS-B / FR24 receiver sees now (adsb.fi when no VFO has any), spoken ("Ryanair four kilo papa"), at
+# the end of the initial prompt of each transmission
+ADSB_EVERY_S = 15                  # the aircraft are gathered this often (only while ATC and the switch are on)
+ADSB_MAX_KM = 300                  # farther ones are not in the prompt
+ADSB_MAX_AGE_S = 120               # an aircraft not heard for this long is not either
+ADSB_MAX_N = 40                    # at most this many callsigns (the nearest), the prompt is cut at PROMPT_MAX anyway
+ADSB_ECHO_N = 3                    # a text with this many callsigns of the prompt in it is Whisper reading the prompt
+# Whisper keeps only the last PROMPT_TOK tokens of the initial prompt (faster-whisper: max_length // 2 - 1), so a
+# longer one loses its start; the callsigns (nearest first) are put only while the static prompt + they fit, counted in
+# tokens of the model (without the model loaded: estimated from the characters)
+PROMPT_TOK = 223
+ADSB_PROMPT_MAX = 450              # and at most this many characters of callsigns
+_ntok = None                       # the token counter of the loaded model (set_tokenizer)
+
+
+def set_tokenizer(hf_tokenizer):
+    """The tokenizer of the loaded model: the prompt is counted as faster-whisper encodes it (" " + text)."""
+    global _ntok
+    _ntok = (lambda s: len(hf_tokenizer.encode(" " + s.strip()).ids)) if hf_tokenizer is not None else None
+
+
+def prompt_tokens(s):
+    if _ntok is not None:
+        try:
+            return _ntok(s)
+        except Exception:  # noqa: BLE001 - the estimate then
+            pass
+    return -(-len(s) * 10 // 27)    # ~2.7 characters per token (the spoken callsigns: 2.8, the static prompt: 3.3)
+ADSB_KEEP_S = 60                   # an empty gathering keeps the last list this long (then: really nobody around)
 GAP_MIN, GAP_MAX = 0.1, 2.0        # the range of GAP in DEBUG › ATC-AI (s)
 
 
@@ -56,12 +88,17 @@ def _words(s):
     return " ".join(re.findall(r"[a-z0-9]+", s.lower()))
 
 
-def echo_of_prompt(text, kw):
+def echo_of_prompt(text, kw, adsb_calls=()):
     """Whisper wrote a piece of the prompt / hotwords on noise (test 27.11.: "climb flight level three four zero" out of
-    2 s of noise): the text is dropped."""
+    2 s of noise): the text is dropped. The callsigns of the ADS-B prompt are left out of that test (a pilot saying just
+    "Ryanair four kilo papa" is real); a text with ADSB_ECHO_N of them is the prompt read out."""
     w = _words(text)
     src = _words(" ".join(kw.get(k) or "" for k in ("initial_prompt", "hotwords")))
-    return bool(w) and bool(src) and w in src
+    for c in adsb_calls:
+        src = src.replace(_words(c), " ")
+    if bool(w) and bool(src.strip()) and w in src:
+        return True
+    return sum(1 for c in adsb_calls if f" {_words(c)} " in f" {w} ") >= ADSB_ECHO_N
 
 
 def load_settings():
@@ -84,7 +121,11 @@ def clean_settings(d):
         s["gap"] = round(max(GAP_MIN, min(GAP_MAX, float(d.get("gap", s["gap"])))), 1)
     except (TypeError, ValueError):
         pass
-    for k in ("prompt_on", "hotwords_on", "fallback", "no_ts"):
+    try:
+        s["threads"] = max(1, min(CPUS, int(d.get("threads", s["threads"]))))
+    except (TypeError, ValueError):
+        pass
+    for k in ("prompt_on", "hotwords_on", "fallback", "no_ts", "adsb_prompt"):
         if k in d:
             s[k] = bool(d[k])
     for k in ("prompt", "hotwords"):
@@ -100,24 +141,49 @@ def save_settings(s):
     os.replace(tmp, SETTINGS_FILE)
 
 
-def transcribe_args(s):
-    """The keyword arguments of model.transcribe for the settings s, and a short tag of them for the transcript."""
+def adsb_prompt_text(calls, room, static=""):
+    """The spoken callsigns as one sentence of at most room characters (the nearest first), only as many as fit after
+    the static prompt into PROMPT_TOK tokens (so Whisper keeps the static prompt whole): ("…", [callsigns in it])."""
+    out, n = [], 0
+    for c in calls:
+        if n + len(c) + 2 > room or prompt_tokens(f"{static} {', '.join(out + [c])}.".strip()) > PROMPT_TOK:
+            break
+        out.append(c)
+        n += len(c) + 2
+    return (", ".join(out) + "." if out else ""), out
+
+
+def transcribe_args(s, adsb_calls=()):
+    """The keyword arguments of model.transcribe for the settings s, and a short tag of them for the transcript;
+    adsb_calls = the spoken callsigns of the aircraft around (ADS-B prompt), nearest first. Returns (kw, tag, the
+    callsigns put into the prompt)."""
     kw = {"language": "en", "beam_size": s["beam"], "vad_filter": False, "condition_on_previous_text": False}
-    tag = [f"beam {s['beam']}"]
-    if s["prompt_on"] and s["prompt"]:
-        kw["initial_prompt"] = s["prompt"]
-        tag.append("prompt")
+    tag = [f"beam {s['beam']}", f"{s['threads']} threads"]
+    static = s["prompt"] if s["prompt_on"] and s["prompt"] else ""
+    used = []
+    if s.get("adsb_prompt") and adsb_calls:
+        text, used = adsb_prompt_text(adsb_calls, ADSB_PROMPT_MAX, static)
+        if text:
+            static = f"{static} {text}".strip()
+    if static:
+        kw["initial_prompt"] = static
+        if s["prompt_on"] and s["prompt"]:
+            tag.append("prompt")
+    if used:
+        tag.append(f"ADS-B prompt {len(used)}")
     if s["hotwords_on"] and s["hotwords"]:
         kw["hotwords"] = s["hotwords"]
         tag.append("hotwords")
+    # FALLBACK: one more try at 0.4, not 0.2 … 1.0 (test 2026-12-01, 100 transmissions ≥ 1.5 s: the same callsigns,
+    # the worst transmission 232 instead of 435 core·s, ~3 % less CPU on average)
+    kw["temperature"] = (0.0, 0.4) if s["fallback"] else 0.0
     if not s["fallback"]:
-        kw["temperature"] = 0.0
         tag.append("no fallback")
     if s["no_ts"]:
         kw["without_timestamps"] = True
         tag.append("no timestamps")
     tag.append(f"gap {s['gap']:.1f} s")
-    return kw, ", ".join(tag)
+    return kw, ", ".join(tag), used
 
 # what controllers and pilots say besides (or instead of) the official telephony
 ALIAS = {"BOX": ["german cargo"], "LOT": ["lot"], "CIM": ["cimber"], "RYR": ["ryanair", "ryan air"], "BEL": ["beeline"],
@@ -185,6 +251,51 @@ TEL = load_telephony()
 _BY_FIRST = collections.defaultdict(list)          # first letter -> telephonies (for the approximate match)
 for _t in TEL:
     _BY_FIRST[_t[0]].append(_t)
+
+# ---------- the ADS-B prompt: callsigns spoken as controllers say them ----------
+SAY_TEL = {icao: t for t, icao in TEL.items()}      # ICAO designator -> its telephony (OpenFlights)
+SAY_TEL.update({icao: names[0] for icao, names in ALIAS.items()})   # what controllers really say wins
+SAY_CHAR = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven",
+            "8": "eight", "9": "nine", "A": "alfa", "B": "bravo", "C": "charlie", "D": "delta", "E": "echo",
+            "F": "foxtrot", "G": "golf", "H": "hotel", "I": "india", "J": "juliett", "K": "kilo", "L": "lima", "M": "mike",
+            "N": "november", "O": "oscar", "P": "papa", "Q": "quebec", "R": "romeo", "S": "sierra", "T": "tango",
+            "U": "uniform", "V": "victor", "W": "whiskey", "X": "x-ray", "Y": "yankee", "Z": "zulu"}
+
+
+def spoken(cs):
+    """An ICAO callsign as it is said: RYR4KP -> "Ryanair four kilo papa", OMABC -> "oscar mike alfa bravo charlie";
+    "" for what is not a callsign."""
+    cs = re.sub(r"[^A-Z0-9]", "", (cs or "").upper())
+    if not 2 <= len(cs) <= 8:
+        return ""
+    m = re.fullmatch(r"([A-Z]{3})(\d[0-9A-Z]{0,4})", cs)
+    if m and m.group(1) in SAY_TEL:
+        return " ".join([SAY_TEL[m.group(1)].title()] + [SAY_CHAR[c] for c in m.group(2)])
+    return " ".join(SAY_CHAR[c] for c in cs)
+
+
+def near_calls(aircraft, now=None):
+    """The spoken callsigns of the aircraft around, nearest first (airborne before those on the ground), each once:
+    aircraft = dicts with "flight", "dist_km", "ground", "last" (adsb.py / fr24.py)."""
+    now = now or time.time()
+    best = {}
+    for a in aircraft:
+        cs = re.sub(r"[^A-Z0-9]", "", str(a.get("flight") or "").upper())
+        d = a.get("dist_km")
+        last = a.get("last") or now
+        if not cs or (d is not None and d > ADSB_MAX_KM) or now - last > ADSB_MAX_AGE_S:
+            continue
+        key = (bool(a.get("ground")), d if d is not None else ADSB_MAX_KM)
+        if cs not in best or key < best[cs]:
+            best[cs] = key
+    out = []
+    for cs in sorted(best, key=best.get):
+        s = spoken(cs)
+        if s and s not in out:
+            out.append(s)
+        if len(out) >= ADSB_MAX_N:
+            break
+    return out
 
 
 def tokens(text):
@@ -313,13 +424,70 @@ class AtcStt:
         self.state = "off"                # off / loading / ready / busy / error
         self.error = ""
         self.model = None
+        self.model_threads = THREADS
         self.history = collections.deque(maxlen=HISTORY)
         self.q = queue.Queue(maxsize=8)
         self._buf, self._rate, self._hz, self._t0, self._quiet = [], 0, 0, 0.0, 0.0
         self.next_id = 1
         self.settings = load_settings()
         self._smtime = self._mtime()
+        self.local_aircraft = lambda: []   # set_sources: the aircraft of this VFO (its ADS-B, the FR24 receiver)
+        self.peers = []                    # the ports of the other VFOs (their /api/atc/aircraft)
+        self.near = []                     # ADS-B prompt: the spoken callsigns around, nearest first
+        self._wake = threading.Event()     # gather the aircraft at once (ATC or the switch just turned on)
+        self._near_t = 0.0                 # when the last non-empty list came
+        self.near_src = ""                 # where self.near came from: "own" (ADS-B / FR24 of a VFO), "adsb.fi" or ""
+        self.fallback_aircraft = None
         threading.Thread(target=self._worker, name="atc-stt", daemon=True).start()
+        threading.Thread(target=self._near_loop, name="atc-adsb", daemon=True).start()
+
+    def set_sources(self, local_aircraft, peers, fallback=None):
+        """app.py: where the aircraft for the ADS-B prompt come from (this VFO, and the other VFOs by their ports);
+        fallback (adsb.fi) only when none of them has an aircraft with a callsign."""
+        self.local_aircraft, self.peers, self.fallback_aircraft = local_aircraft, list(peers), fallback
+
+    def _near_loop(self):
+        """Every ADSB_EVERY_S, only while ATC and the ADS-B prompt are on: the aircraft of all VFOs -> self.near."""
+        import urllib.request
+        while True:
+            self._wake.wait(ADSB_EVERY_S)
+            self._wake.clear()
+            if not (self.enabled and self._fresh_settings().get("adsb_prompt")):
+                self.near, self.near_src = [], ""
+                continue
+            acs = []
+            try:
+                acs += self.local_aircraft(own=True)
+            except TypeError:
+                acs += self.local_aircraft()
+            except Exception:
+                pass
+            for port in self.peers:
+                try:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/atc/aircraft", timeout=1.5) as r:
+                        acs += json.loads(r.read().decode("utf-8")).get("aircraft") or []
+                except Exception:
+                    pass                    # that VFO does not run (or has no ADS-B)
+            old, old_src = len(self.near), self.near_src
+            new = near_calls(acs)
+            src = "own" if new else ""
+            if new:
+                self._own_t = time.time()
+            # no ADS-B / FR24 of our own for a while (not only a VFO busy / FR24 reconnecting): adsb.fi
+            if not new and self.fallback_aircraft and time.time() - getattr(self, "_own_t", 0) > ADSB_KEEP_S:
+                try:
+                    new = near_calls(self.fallback_aircraft())
+                    src = "adsb.fi" if new else ""
+                except Exception:
+                    pass                    # no internet / no station location: no prompt of aircraft
+            if new or time.time() - self._near_t > ADSB_KEEP_S:
+                self.near, self.near_src = new, src   # one empty gathering (a VFO busy, FR24 reconnecting) keeps the last list
+            if new:
+                self._near_t = time.time()
+            elif time.time() - self._near_t < ADSB_KEEP_S:
+                threading.Timer(3, self._wake.set).start()    # lost just now: try again soon, not after 15 s
+            if len(self.near) != old or self.near_src != old_src:
+                self._notify()
 
     @staticmethod
     def _mtime():
@@ -336,6 +504,8 @@ class AtcStt:
         except OSError:
             pass
         self._smtime = self._mtime()
+        self._wake.set()
+        self._notify()                     # the ADS-B prompt switch of the page
         return self.settings
 
     def _fresh_settings(self):
@@ -346,7 +516,9 @@ class AtcStt:
         return self.settings
 
     def status(self):
-        return {"atc": self.enabled, "atc_state": self.state, "atc_error": self.error}
+        return {"atc": self.enabled, "atc_state": self.state, "atc_error": self.error,
+                "atc_adsb": bool(self.settings.get("adsb_prompt")), "atc_adsb_n": len(self.near),
+                "atc_adsb_src": self.near_src}
 
     def _notify(self):
         """The new state to the browsers; at the start of app.py (enable from the config) state() may not work yet."""
@@ -358,6 +530,7 @@ class AtcStt:
     def set_enabled(self, on):
         self.enabled = bool(on)
         self._buf = []
+        self._wake.set()
         if on and self.model is None and self.state != "loading":
             self.state, self.error = "loading", ""
             threading.Thread(target=self._load, name="atc-model", daemon=True).start()
@@ -377,12 +550,14 @@ class AtcStt:
             self.state, self.error = "error", "faster-whisper is not installed: run install_atc.bat in the RADIMCOM folder"
             self._notify()
             return
+        n = self._fresh_settings()["threads"]   # THREADS of DEBUG › ATC-AI (CTranslate2 takes it only at the start)
         try:
             try:      # from the cache, without asking the internet
-                m = WhisperModel(MODEL, device="cpu", compute_type="int8", cpu_threads=THREADS, local_files_only=True)
+                m = WhisperModel(MODEL, device="cpu", compute_type="int8", cpu_threads=n, local_files_only=True)
             except Exception:
-                m = WhisperModel(MODEL, device="cpu", compute_type="int8", cpu_threads=THREADS)   # first time: ~1.5 GB
-            self.model = m
+                m = WhisperModel(MODEL, device="cpu", compute_type="int8", cpu_threads=n)   # first time: ~1.5 GB
+            self.model, self.model_threads = m, n
+            set_tokenizer(getattr(m, "hf_tokenizer", None))    # the ADS-B prompt counted in its tokens
             self.state, self.error = "ready", ""
         except Exception as e:
             self.state, self.error = "error", f"model: {e}"
@@ -465,10 +640,17 @@ class AtcStt:
             lvl = self._level(pcm)             # the level from the VFO (before the normalisation), in the history
             if self.model is None or not self.enabled:
                 continue
+            if self._fresh_settings()["threads"] != self.model_threads:   # THREADS changed: the model again (a few s)
+                self.state = "loading"
+                self.model = None                  # the old one freed first (not two in the memory)
+                self._notify()
+                self._load()
+                if self.model is None:
+                    continue
             self.state = "busy"
             self._notify()                     # the ATC key blinks while transcribing
             t1 = time.time()
-            kw, opt = transcribe_args(self._fresh_settings())
+            kw, opt, used = transcribe_args(self._fresh_settings(), self.near)
             try:
                 segs, _ = self.model.transcribe(self._to16k(pcm, rate), **kw)
                 text = " ".join(s.text.strip() for s in segs).strip()
@@ -478,10 +660,11 @@ class AtcStt:
                 continue
             self.state = "ready"
             self._notify()
-            if not text or echo_of_prompt(text, kw):
+            if not text or echo_of_prompt(text, kw, used):
                 continue
             d = {"id": self.next_id, "t": round(t0, 1), "hz": hz, "dur": round(secs, 1), "cpu": round(time.time() - t1, 1),
-                 "peak": lvl[0], "rms": lvl[1], "text": text, "calls": find_calls(text), "opt": opt}
+                 "peak": lvl[0], "rms": lvl[1], "text": text, "calls": find_calls(text), "opt": opt,
+                 "prompt": kw.get("initial_prompt", ""), "hotwords": kw.get("hotwords", "")}   # exactly what Whisper got
             self.next_id += 1
             self.history.append(d)
             self.on_event("atc", d)
@@ -496,7 +679,22 @@ def log_line(d):
 def register(app, stt, on_change):
     @app.route("/api/atc", methods=["GET"])
     def api_atc():
-        return jsonify(dict(stt.status(), history=list(stt.history), settings=stt._fresh_settings(), defaults=DEFAULTS))
+        s = stt._fresh_settings()
+        kw, opt, used = transcribe_args(s, list(stt.near))     # what the next transmission would get now
+        return jsonify(dict(stt.status(), history=list(stt.history), settings=s, defaults=DEFAULTS, cpus=CPUS,
+                            adsb_calls=list(stt.near), next={"prompt": kw.get("initial_prompt", ""),
+                                                             "hotwords": kw.get("hotwords", ""), "opt": opt,
+                                                             "adsb_n": len(used), "t": round(time.time(), 1)}))
+
+    @app.route("/api/atc/aircraft", methods=["GET"])
+    def api_atc_aircraft():
+        """The aircraft of this VFO (its ADS-B, the FR24 receiver) for the ADS-B prompt of the VFO running ATC."""
+        try:
+            acs = stt.local_aircraft()
+        except Exception:
+            acs = []
+        keep = ("flight", "dist_km", "ground", "last")
+        return jsonify({"aircraft": [{k: a.get(k) for k in keep} for a in acs if a.get("flight")]})
 
     @app.route("/api/atc", methods=["POST"])
     def api_atc_set():

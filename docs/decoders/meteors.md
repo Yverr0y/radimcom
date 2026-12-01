@@ -34,7 +34,8 @@ hour), **60 MIN**, **TODAY**, **PLANES** and **SATS** (since the start, not coun
   - Time: **10 S**, **30 S**, **1 M**, **2 M**, **10 M**, **1 H**. One column per screen pixel; every 16 ms cell is kept
     for 3 minutes, longer views take the strongest value of each column. It scrolls smoothly.
   - ⚙: colour schemes and levels like the main waterfall (*Dark under*, *Full colour at*). A new installation starts
-    with ±500 Hz, 1 minute, Classic, 10 dB and 25 dB.
+    with ±500 Hz, 1 minute, Classic, 10 dB and 25 dB. A double click on a scheme edits its colours (shared with the
+    main waterfall, see [Own colours](../controls.md)).
   - A faint grid: horizontal lines at the carrier (a little brighter) and at steps of the Doppler shift, drawn as the
     background from the start; every signal covers it.
   - The page always shows the VFO where GRAVES runs (named in the status when it is not the active VFO), so its

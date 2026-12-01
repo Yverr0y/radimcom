@@ -1435,7 +1435,7 @@ renderWfZoomBar();
 // stays open while a slider is dragged out of it. Clicks, drags and the wheel in it do not tune.
 function renderWfSchemes() {
   $("wfSchemes").innerHTML = Object.entries(WF_SCHEMES).map(([k, v]) =>
-    `<button type="button" data-scheme="${k}" class="${k === wfScheme ? "on" : ""}" title="${v.name}">` +
+    `<button type="button" data-scheme="${k}" class="${k === wfScheme ? "on" : ""}" title="${v.name} · double click: edit its colours">` +
     `<i style="background:linear-gradient(90deg,${v.stops.map(([t, r, g, b]) => `rgb(${r},${g},${b}) ${t * 100}%`).join(",")})"></i>` +
     `<span>${v.name}</span></button>`).join("");
 }
@@ -1489,7 +1489,7 @@ function renderSpecSchemes() {
   const curve = "M0 26 L10 25 L18 26 L24 22 L27 8 L30 21 L38 25 L50 24 L56 18 L60 23 L72 25 L80 14 L83 24 L90 26";
   $("specSchemes").innerHTML = Object.entries(SPEC_SCHEMES).map(([k, v]) => {
     const c = specColors(k);
-    return `<button type="button" data-scheme="${k}" class="${k === specScheme ? "on" : ""}" title="${v.name}">` +
+    return `<button type="button" data-scheme="${k}" class="${k === specScheme ? "on" : ""}" title="${v.name}${v.bg ? " · double click: edit its colours" : " (the colours of the waterfall scheme)"}">` +
       `<i style="background:linear-gradient(180deg,${c.bg[0]},${c.bg[1]} 60%,${c.bg[2]})"><svg viewBox="0 0 90 28" preserveAspectRatio="none">` +
       `<path d="${curve} L90 28 L0 28Z" fill="${hexA(c.line, 0.22)}"/><path d="${curve}" fill="none" stroke="${c.line}" stroke-width="1.3"/></svg></i>` +
       `<span>${v.name}</span></button>`;
@@ -2514,7 +2514,7 @@ for (const id of ["specOverlay", "wfOverlay"]) {
       const dx = spectrum && !m ? dxMarkAt((e.clientX - r.left) / uiScale, (e.clientY - r.top) / uiScale) : null;
       if (e.altKey && !spectrum) retroPlay(xToFreq(e.clientX - r.left, r.width), retroTimeAt((e.clientY - r.top) / r.height));
       else if (typeof mwPointer === "function" && mwPointer(e, xToFreq(e.clientX - r.left, r.width), spectrum)) { /* MULTIWATCH */ }
-      else if (e.shiftKey) send({ tnf_click: Math.round(xToFreq(e.clientX - r.left, r.width)) });   // TNF: a notch there / removed
+      else if (e.shiftKey) { if (["AM", "LSB", "USB", "CW"].includes(st.mode)) send({ tnf_click: Math.round(xToFreq(e.clientX - r.left, r.width)) }); }   // TNF: a notch there / removed (AM, SSB, CW)
       else if (m) recallMem(m);   // a click on a memory tag recalls it (frequency, mode, width)
       else if (dx) dxTune(dx);   // a click on a DX spot mark tunes to it with its mode
       else if (st.autotune && ATU_MODES.includes(st.mode)) autotuneAt(xToFreq(e.clientX - r.left, r.width));
@@ -2887,7 +2887,8 @@ function renderAudioBypass() {
   // stay active – they change only the S-meter then
   const meter = !!why && !!st.audio_muted && !st.dab;
   const PRE = "Inactive now – ", MPRE = "IQ decoder is active – this changes only the S-meter now. ";
-  const own = (b) => { if (!b.title.startsWith(PRE) && !b.title.startsWith(MPRE)) b.dataset.tip0 = b.title; };
+  // (an empty title = tooltip.js has it while the mouse is over the key: the kept one stays)
+  const own = (b) => { if (b.title && !b.title.startsWith(PRE) && !b.title.startsWith(MPRE)) b.dataset.tip0 = b.title; };
   for (const id of ids) {
     const b = $(id), base = !BYPASS_KEYS.includes(id);
     const by = !!why && (!base || (!keepIq && !meter)), mo = meter && base && !keepIq;
@@ -14903,7 +14904,7 @@ function renderVfoInfo(row, s) {
   const sqOn = sqOk && lvl > SQUELCH_OFF;
   const sql = a("sql");
   sql.classList.toggle("on", sqOn && !!s.squelch_open);
-  sql.classList.toggle("set", sqOn && !s.squelch_open);
+  sql.classList.remove("set");   // closed: dark like the other inactive tags (only open is lit)
   sql.title = sqOn ? `Squelch ${lvl} dBFS: ${s.squelch_open ? "open" : "closed"}` : "Squelch off";
   // upconverter in Auto mode: CONV below 30 MHz, BYPASS (amber) above
   const conv = a("conv"), has = s.upconv === "auto" && s.lo_offset_hz > 0, need = s.tune_hz < 30e6;
@@ -18161,7 +18162,7 @@ async function comMapOpen() {
     return false;
   }
   if (comMap) return true;   // another poll made it meanwhile
-  comMap = L.map($("comMap"), { worldCopyJump: true, minZoom: 2, maxZoom: 18 }).setView([48, 17], 5);
+  comMap = L.map($("comMap"), { worldCopyJump: true, minZoom: 2, maxZoom: 18, zoomSnap: 0.5, zoomDelta: 0.5 }).setView([48, 17], 5);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 18, className: "hfdl-dark",
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
@@ -21275,7 +21276,8 @@ function propXraySvg(d) {
     const yy = y(10 ** (lo + i)), y2 = y(10 ** (lo + i + 1));
     g += `<rect class="xband ${k}" x="${L}" y="${y2}" width="${W - L}" height="${yy - y2}"/><text x="${L - 4}" y="${(yy + y2) / 2 + 3}" text-anchor="end">${k}</text>`;
   });
-  for (const p of c) if (p.t.slice(14, 16) === "00") g += `<line class="day" x1="${x(p.t)}" x2="${x(p.t)}" y1="${T}" y2="${H - B}"/><text x="${x(p.t) + 3}" y="${H - 4}">${p.t.slice(11, 16)}</text>`;
+  // a line every 6 h (00 UTC: the date instead of the time)
+  for (const p of c) if (p.t.slice(14, 16) === "00" && +p.t.slice(11, 13) % 6 === 0) g += `<line class="day" x1="${x(p.t)}" x2="${x(p.t)}" y1="${T}" y2="${H - B}"/><text x="${x(p.t) + 3}" y="${H - 4}">${p.t.slice(11, 13) === "00" ? p.t.slice(8, 10) + "." + p.t.slice(5, 7) + "." : p.t.slice(11, 16)}</text>`;
   g += `<path class="xline" d="${c.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(p.f).toFixed(1)}`).join("")}"/>`;
   return `<svg class="prop-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}</svg>`;
 }
@@ -21322,7 +21324,7 @@ function propChartsRender(d) {
     "A begun interval that is not observed yet shows the highest 1-minute Kp measured in it; a line over it = what NOAA forecast for it. " +
     "Kp 0–2 quiet: best for the low bands and polar paths; 4 active; 5+ storm (G1+): the F2 layer drops (lower MUF), polar paths close, " +
     "absorption; aurora on 6 m / 2 m possible.");
-  $("propXray").innerHTML = sdgBlk("X-RAY · LAST 6 HOURS", `<span class="v">${d.xray?.cls || "–"}<i>GOES 0.1–0.8 nm, log scale</i></span>` +
+  $("propXray").innerHTML = sdgBlk("X-RAY · LAST 48 HOURS", `<span class="v">${d.xray?.cls || "–"}<i>GOES 0.1–0.8 nm, log scale</i></span>` +
     `<span class="prop-sub">last flare ${fl?.max || "–"}${fl?.max_t ? ` at ${propHM(fl.max_t)}` : ""}${last ? ` · ${last.date.slice(5)}: C${last.c} M${last.m} X${last.x}` : ""}</span>${propXraySvg(d)}`,
     `${d.xray ? "lit" : "off"} ${xc === "X" ? "bad" : xc === "M" ? "warn" : ""} k-xr`,
     "GOES X-ray flux 0.1–0.8 nm and the flares of the last full day. An M or X flare ionises the D layer on the day side: " +
@@ -22817,10 +22819,19 @@ function satEmeRows(s, near, dop) {
 
 
 function renderAudioFx() {
-  const tnfMode = ["AM", "LSB", "USB", "CW", "FM"].includes(st.mode), apfMode = st.mode === "CW", binMode = ["CW", "USB", "LSB", "AM"].includes(st.mode);
+  const tnfMode = ["AM", "LSB", "USB", "CW"].includes(st.mode), apfMode = st.mode === "CW", binMode = ["CW", "USB", "LSB", "AM"].includes(st.mode);
   const n = (st.tnf_hz || []).length;
-  $("tnfKey").disabled = !tnfMode;
-  $("tnfKey").classList.toggle("on", tnfMode && !!st.tnf && n > 0);
+  // not in this mode (FM, WFM, digital) or no notch yet: dimmed, a click does nothing; not :disabled, so the tooltip
+  // (with the reason) still shows
+  const tk = $("tnfKey");
+  tk.classList.toggle("on", tnfMode && !!st.tnf && n > 0);
+  tk.classList.toggle("idle", !tnfMode || n === 0);
+  tk.disabled = tk.classList.contains("bypassed");   // only DAB / a raw-IQ decoder (renderAudioBypass) disables it
+  // its own text kept apart (renderAudioBypass keeps dataset.tip0, tooltip.js takes title off while the mouse is over)
+  if (!tk.dataset.tnfTip0) tk.dataset.tnfTip0 = tk.dataset.tip0 || tk.getAttribute("title") || "";
+  const tip = tk.dataset.tnfTip0 + (!tnfMode ? `\n\nNow: not in ${st.mode} (AM, SSB and CW only)` : !n ? "\n\nNow: no notch yet (Shift+click in the spectrum)" : "");
+  if (!tk.disabled && tk._tip !== tip) { tk._tip = tip; tk.title = tip; }
+  if (tk.disabled) tk._tip = null;                   // the bypass text is shown; written again after it
   $("apfKey").disabled = !apfMode;
   $("apfKey").classList.toggle("on", apfMode && !!st.apf);
   $("binKey").disabled = !binMode;
@@ -22865,7 +22876,7 @@ function drawTnfMarks(ctx, w, h, spectrum) {
 }
 
 $("tnfKey").addEventListener("click", () => {
-  if (!st) return;
+  if (!st || $("tnfKey").classList.contains("idle")) return;   // not in this mode, or no notch (Shift+click first)
   st.tnf = !st.tnf;
   renderAudioFx();
   send({ tnf: st.tnf });
@@ -23834,7 +23845,7 @@ const MT_WIDE_K = 1.9;
 const mtWfV = (c, k = 1) => Math.max(0, Math.min(255, ((c * 30 * k) / 255 - mtWfLo) * (255 / Math.max(1, mtWfHi - mtWfLo)))) | 0;
 function mtWfCfgShow() {
   $("mtSchemes").innerHTML = Object.entries(WF_SCHEMES).map(([k, v]) =>
-    `<button type="button" data-scheme="${k}" class="${k === mtScheme ? "on" : ""}" title="${v.name}">` +
+    `<button type="button" data-scheme="${k}" class="${k === mtScheme ? "on" : ""}" title="${v.name} · double click: edit its colours">` +
     `<i style="background:linear-gradient(90deg,${v.stops.map(([t, r, g, b]) => `rgb(${r},${g},${b}) ${t * 100}%`).join(",")})"></i>` +
     `<span>${v.name}</span></button>`).join("");
   $("mtWfLo").value = mtWfLo;

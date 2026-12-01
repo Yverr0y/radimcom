@@ -1,359 +1,215 @@
 # Changelog
 
-## Ver. 1.2rc1
+## Ver. 1.2
 
-Release candidate (GitHub branch `1.2rc1`; continues 1.2beta6).
+What is new against 1.1 (tested in the betas `1.2beta1` … `1.2beta6` and the release candidate `1.2rc1`).
+
+### Main Features
+
+- **Eight VFOs in two banks (A–D, E–H):** up to eight SDRs, four VFO windows at a time, switched by **BANK A–D /
+  BANK E–H** under the S-meter; all eight keep running and are heard whichever bank is shown.
+- **MULTIWATCH (MW key):** up to **32 more demodulators** in the band of one VFO (Ctrl+click adds, drag moves), each
+  with its own squelch, the audio spread from left to right, REC SQ per demodulator; one shared FFT for all.
+- **ATC speech to text** *(experimental, still being tuned; heavy on the CPU)*: the airband voice written as text by a
+  local Whisper model fine-tuned on ATC (no cloud), the callsigns matched to the aircraft of ADS-B / FR24 and selected
+  on the COMPOSITE map; the callsigns of the aircraft around go into the prompt of Whisper. Optional download in the
+  setup (about 1.7 GB).
+- **COMPOSITE map:** the station's own **FR24 receiver** as a source, **STCA** (short term conflict alert) with
+  multiselect, the **ATC radar** design, map memories with the whole look, a photo of the selected aircraft.
+- **SpyServer both ways:** RADIMCOM as a **SpyServer server** (each VFO shares its dongle with SDR#, SDR++, SDR Console),
+  and as a client it now works **like SDR#**: only the narrow I/Q of the channel plus the server's FFT (~83 kB/s
+  instead of ~3 MB/s, no more stutter).
+- **IQ PLAYER:** an IQ file plays through a VFO as a virtual dongle, with all the decoders (idea of **Dano OM1ATS**).
+- **NAVTEX decoder** and **GRAVES rebuilt on physics and statistics** (meteors, satellites and aircraft told apart by
+  their Doppler bounds, Bayes factors and the orbital elements; faint head echoes).
+- **CW skimmer SPAN Visible:** up to 64 stations in the whole spectrum shown on the waterfall.
+- **PROPAGATION:** aurora oval with its distance and heading, the Sun of the day, X-ray flux of 48 h.
+- **Own colours** of the spectrum and waterfall schemes (double click on a scheme).
 
 ### Changes
 
-## Ver. 1.2beta6
+#### Receivers and sources
 
-Test beta (GitHub branch `1.2beta6`; continues 1.2beta5).
-
-### Changes
-
-- MULTIWATCH: **⌘+click** on a Mac works like Ctrl+click (in Chrome on a Mac, Ctrl+click is the right click and opens the
-  context menu).
-- MULTIWATCH: **ATU on the added demodulators** (AM, LSB, USB, CW, with the ATU key on): one added or dragged listens to
-  its own channel with the estimators of the first one (`autotune.py`) and moves onto the carrier; *ATU* on its tag
-  while listening, the result in the tooltip of its frequency in SETTINGS › VFO › AUDIO › MULTIWATCH. Cost: one short
-  analysis per added / moved demodulator, nothing otherwise. Tested on a simulated AM signal; SSB and CW not yet on air.
-- **The waterfall scrolls evenly:** its rows are played out like the GRAVES fine waterfall, on an even timeline (one
-  row every 1 / row rate) ~60–150 ms behind their arrival, so events that come early or late (the server's blocks, the
-  network, a busy page) no longer stop it for a moment or make it jump several lines at once. The lag follows how
-  unevenly the events come (at most 0.4 s).
-- **Eight VFOs in two banks (A–D, E–H):** SETTINGS › SDR SOURCES and the SDR setup take up to eight VFOs (ports 8441–8448);
-  with more than four the page shows four windows at a time, switched by **BANK A–D / BANK E–H** under the S-meter
-  (yellow LED = the shown bank, green LED = an open squelch in that bank; a bank opens on the VFO last used in it). All
-  VFOs keep running and are heard whichever bank is shown. A band key or memory out of the active VFO's range picks the
-  owner of a chained VFO first, then a VFO of the same bank. Cost: each VFO is its own process as before (no new work per
-  VFO); the banks are only a page switch.
-- **SpyServer like SDR# (Full IQ off): narrow I/Q of the channel + the server's FFT.** A SpyServer VFO no longer pulls the
-  whole band as I/Q (768 kS/s from an HF+ = ~3 MB/s, which public servers mostly cannot send, so the audio stuttered): it
-  asks for the I/Q of the channel only (2× the mode filter, at least 12 kHz, following the tuning) and draws the spectrum
-  and waterfall from the server's FFT lines (2048 pixels, calibrated against the own FFT of the narrow I/Q). Measured on
-  an HF+ server: ~83 kB/s in USB with the FFT; the first FFT line and I/Q 0.0–1.0 s after connecting. CPU: not measured
-  yet (the VFO was paused); estimate below 1 % of one core more than an RTL VFO's DSP, as only the narrow I/Q is processed.
-  SETTINGS › VFO › RX CHAIN › Source: **Full IQ** (the old whole-band I/Q) with the live *I/Q kHz · % arrived · FFT/s*
-  (amber under 95 % = the link does not keep up), **Sample bit depth** 16 / 8 bit; the samples are scaled by the server's
-  digital gain as SDR++ does.
+- **Eight VFOs in two banks:** SETTINGS › SDR SOURCES and the SDR setup take up to eight VFOs (ports 8441–8448); with
+  more than four the page shows four windows at a time, switched by **BANK A–D / BANK E–H** under the S-meter (yellow
+  LED = the shown bank, green LED = an open squelch in the hidden bank; a bank opens on the VFO last used in it). A band
+  key or memory out of the active VFO's range picks the owner of a chained VFO first, then a VFO of the same bank.
+  Cost: each VFO is its own process as before; the banks are only a page switch.
+- **SpyServer client like SDR# (Full IQ off):** a SpyServer VFO asks only for the I/Q of the channel (2× the mode
+  filter, at least 12 kHz, following the tuning) and draws the spectrum and waterfall from the server's FFT (2048
+  pixels, calibrated against the own FFT of the narrow I/Q). Measured on an HF+ server: ~83 kB/s in USB with the FFT
+  (the whole band was ~3 MB/s, which public servers mostly cannot send). SETTINGS › VFO › RX CHAIN › Source: **Full IQ**
+  (the old whole-band I/Q) with the live *I/Q kHz · % arrived · FFT/s*, **Sample bit depth** 16 / 8 bit; the samples
+  scaled by the server's digital gain as SDR++ does.
+- **SpyServer server** (SETTINGS › SPYSERVER, `spyshare.py`): every VFO with its own dongle shares it with SpyServer
+  clients (SDR#, SDR++, SDR Console, another RADIMCOM) on its own port (`sdr://address:5555` for VFO A, 5556 for B …;
+  a chained VFO through its owner). Each client picks its own frequency inside the band and its own rate; ALL ON /
+  ALL OFF, max. clients and **Max kHz** per VFO; **client control** (the first client may move the centre and set the
+  gain) and **Follow** (the VFO tunes with a client); the spectrum display of the clients; the **INTERNET** block with
+  the port forwards and ready commands for a MikroTik / other router and the Windows firewall; the **Airspy directory**
+  (Directory ticked: announced every 20 s); a mast icon with the number of clients in the VFO window; log
+  `data\logs\spyserver`. Cost (loopback): ~1.4 % of a core per client at full rate on the centre in 8 bit, ~4 % on
+  another frequency, ~10 % at 600 kS/s in 16 bit; the spectrum display ~2.5 % per VFO. 2.4 MS/s in 8 bit is ~38 Mbit/s
+  of upload. Not yet tested with SDR# / SDR++ in practice.
 - **The browser audio of a VFO has an adaptive buffer:** 0.15 s, growing by 0.25 s (up to 2 s) after each gap of the
   stream and shrinking back after 30 s without one, so a network source with an uneven link plays without stutter.
-- MULTIWATCH REC SQ: a file shorter than 1.5 s is no longer kept (it was listed as 0 s).
-- WEFAX: the saved images are turned 90° to the right.
-
-### Fixes
-
-- A shared SpyServer (another client controls it) whose band does not contain the VFO's frequency: the VFO is tuned into
-  that band (the log says where) instead of retrying the connection every few seconds with *is shared: it tunes only…*.
-- Chained VFOs: a VFO that becomes the owner of a chained VFO by APPLY in SDR SOURCES is restarted too, so it starts its
-  sample server (the chained VFOs got nothing until a full restart).
-- SpyServer with a narrow network band: the red band / filter artifacts outside the received band are gone (filled with
-  the noise floor), and the upsampling factor changes only in the reading thread.
-
-## Ver. 1.2beta5
-
-Test beta (GitHub branch `1.2beta5`; continues 1.2beta4).
-
-### Changes
-
-#### PROPAGATION
-
-- **AURORA** block: the NOAA aurora forecast map of the northern hemisphere (OVATION), and from its grid the nearest part
-  of the oval with its distance and beam heading from the station (aurora scatter on 6 m / 2 m), the probability over the
-  station; the border amber / red with the oval up to 1600 / 1000 km. A click opens the map in full size.
-- New layout of the top: the blocks over the charts at the left, the aurora map at the right over both rows.
-
-#### COMPOSITE map
-
-- **Photo of the selected aircraft** in its detail, from Planespotters.net (by the ICAO address or registration, with the
-  photographer's name, a click opens it there; remembered in the browser for a week).
-- A click on a row of the list selects the object without moving the map; a callsign heard by ATC speech to text selects
-  its aircraft without moving the map either.
-- STCA: the prediction line of an aircraft in conflict is 2 minutes long (was 3).
-- **Maps bar:** a right click on a memory renames or deletes it (asked first; an emptied memory gets its default name
-  back) *(by Brano, [brjanicek](https://github.com/brjanicek))*.
-- The detail: the sources line cut with … (whole in the tooltip), the adsb.fi / adsb.lol links always whole; the
-  identifiers in SOURCES wrap instead of being cut.
-
-#### ATC speech to text
-
-- **AI · ATC** block in SETTINGS › STATION under AUDIO (the voice after the demodulator → Whisper → the COMPOSITE map).
-- The text comes sooner: a transmission ends after 0.1 s of closed squelch by default (was 0.6 s; GAP in DEBUG ›
-  ATC-AI); the model uses 8 CPU threads (about 20 % faster).
-- **SETTINGS › DEBUG › ATC-AI**: START / STOP, the transcripts whole (UTC, MHz, the text → the callsign found, whether
-  that aircraft is on the COMPOSITE map) and the Whisper settings for the whole station: BEAM, FALLBACK (on noise most
-  of the CPU), NO TIMESTAMPS, GAP after the squelch, an initial PROMPT and HOTWORDS (a text that is only a piece of
-  them, as Whisper writes on noise, is dropped). DEBUG has two sub-tabs now: GLOBAL (as before) and ATC-AI.
-- **Daily log** of the transcripts (LOG in DEBUG › ATC-AI or SETTINGS › DATA/LOG): `data\logs\atc`.
-
-#### FR24 receiver
-
-- **Registration, type and model** of the aircraft of the local FR24 receiver (its SBS stream has none) from adsb.fi:
-  in DECODERS › ADS-B with FR24 ticked (Reg / Type column, popup), in the COMPOSITE map detail (Type, Model) and in the
-  popup of the FR24 RECEIVER map layer. One request for all aircraft within 250 NM of the station at most once a
-  minute, only while the receiver is connected and an aircraft is unknown; the rest one by one. Measured about 0.16 s of
-  CPU per request (~0.3 % of a core), the cache below ~1.5 MB.
-
-#### ISM *(by Brano, [brjanicek](https://github.com/brjanicek))*
-
-- **Weak devices at 433.92 MHz:** three more narrow channels (433.89, 433.93, 434.01 MHz, 64 kS/s) with a lower minimum
-  level (`-Y minlevel=-35 -Y minsnr=4`): on two test recordings 205 and 220 different transmissions instead of 74 and 95.
-  The same message read by two channels counts once.
-- **Much less CPU:** all channels are cut by one shared FFT instead of a mixer and a filter each: RADIMCOM 42 % → 10 %
-  of a core at 433.92 MHz (the rtl_433 processes 2 % → 3 %, their memory 130 → 250 MB with six instead of three).
-- The channels stay on their frequencies when the VFO is dragged away from the preset in the spectrum.
-
-#### CW skimmer
-
-- **SPAN Visible:** the stations are searched in the whole spectrum shown on the waterfall (its zoom), not only in the
-  VFO channel: up to **64 stations at once**, the strongest first. One FFT of the dongle samples a block (≈ 8 Hz bins)
-  gives both the spectrum for the search and the samples of each station; a threshold over all the bins keeps the
-  noise from starting false stations. Moving or zooming the waterfall starts the search again; the stations stay.
-  Measured (synthetic test, 2.048 MS/s): 7–12 % of a CPU core with no station (zoom 1/8 … whole band) and about
-  1–2 % more for each station decoded; the worker runs only while Visible is chosen.
-- **CTY** column: flag and code of the country of the call (SK, DE, SCT…), the name in the tooltip.
-
-#### Country from the callsign
-
-- **FT8:** **FROM** and **TO** columns at the right end of the table: the flag and code of the country of the sending and
-  the called station (a CQ fills only FROM), the name in the tooltip; also in the station popup of the map.
-- **WSPR:** a **Country** column with the flag and name; also in the station popup of the map.
-- From the callsign prefix (ITU series + the common DXCC entities: Hawaii, Alaska, Canary Islands, Sardinia, Scotland,
-  Wales…), not from the locator: EA8/OM3ABC = Canary Islands, /P and /M ignored, /MM and /AM none. A table built once in
-  the browser (~1500 prefixes, about 100 kB); no measurable CPU.
+- **The waterfall scrolls evenly:** its rows are played out on an even timeline ~60–150 ms behind their arrival (as the
+  GRAVES fine waterfall), so events that come early or late no longer stop it or make it jump several lines.
+- **IQ PLAYER** (RECORDINGS › IQ FILE…, or ▶ at an IQ recording): an IQ file plays through the current VFO as a
+  virtual dongle – waterfall, demodulation and all the decoders, as if live. WAV of SDR# / SDR++ / HDSDR / RADIMCOM
+  (centre frequency from the `auxi` chunk or the name), HackRF / PortaPack `.C16` with its `.TXT`, raw `.cu8`, `.cs8`,
+  `.c16`, `.cf32`, SigMF, the names of gqrx and rtl_433; the rate fitted to the VFO. A bar with play / pause, seek,
+  LOOP; **BACK TO VFO** returns the whole earlier setting. A blue blinking **IQ** in the VFO window; STATION draws the
+  virtual dongle. Thanks to **Dano OM1ATS** for the idea.
 
 #### MULTIWATCH
 
-- **More demodulators in the band of one VFO** (`multiwatch.py`, `static/multiwatch.js`): **Ctrl+click** in the
-  spectrum or waterfall adds one on that frequency (up to 16 per VFO), Ctrl+click near one removes it, **Alt+click** on
-  it in the spectrum mutes it, **dragging** it in the spectrum moves it (heard on the way, its ALC and squelch go on).
-  FM (narrow), AM, LSB, USB and CW, with the mode and bandwidth of the first demodulator (they follow it).
-- Each added demodulator has its own channel filter, ALC / LIM and squelch with the level of the first one (ASQ
-  included); the decoders, scanner, ATU, DNR, NF, HUM and NTH EXP stay on the first one.
-- **Stereo:** the audio of all demodulators, the first one included, is spread from left to right by frequency and
-  mixed into the one stereo stream of the VFO (no more network traffic). The first one is mixed mono while MULTIWATCH
-  runs (BIN has no effect then); the added ones have no LPF / HPF. Off while the scanner runs.
-- **REC SQ** records each demodulator into its own file while its squelch is open, named by its frequency (a new
-  file when it is dragged elsewhere; a muted one too), the first one alone in its file; **REC** records the mix you
-  hear. Each open session encodes its own MP3 (about 2 % of a CPU core while it lasts).
-- **MW key** (group TUNE): all on / off. The marks: the first demodulator stays amber, the added ones alternate light
-  green / light blue with their number (2, 3 …), the tag filled while its squelch is open, dimmed when muted or not soloed.
-- **SETTINGS › VFO › AUDIO › MULTIWATCH:** the list (number, frequency, level, place in the stereo field, MUTE, SOLO,
-  remove), CLEAR ALL and *Now* with the measured time and CPU. Kept in the VFO settings over a restart.
-- **Cost:** one FFT of the whole dongle block shared by all of them (overlap-save, as SONDE MULTI) and a 4096-point
-  inverse FFT per demodulator. Measured (synthetic test, 1.536 MS/s): 1 demodulator 6.2 % of a CPU core, 16 in FM
-  15.2 %, 16 in USB 17.1 %; about 10 MB. Nothing runs while it is off or has no demodulator.
+- **More demodulators in the band of one VFO** (`multiwatch.py`, `static/multiwatch.js`): **Ctrl+click** (⌘+click on a
+  Mac) in the spectrum or waterfall adds one (up to **32** per VFO), Ctrl+click near one removes it, **Alt+click** mutes
+  it, **dragging** moves it (heard on the way). FM (narrow), AM, LSB, USB and CW with the mode and bandwidth of the
+  first demodulator.
+- Each has its own channel filter, ALC / LIM and squelch with the level of the first one (ASQ included), and **ATU** in
+  AM / SSB / CW (added or dragged, it moves onto its carrier); the decoders, scanner, DNR, NF, HUM and NTH EXP stay on
+  the first one.
+- **Stereo:** all demodulators spread from left to right by frequency, mixed into the one stream of the VFO (no more
+  network traffic).
+- **REC SQ** records each demodulator into its own file while its squelch is open, named by its frequency (files under
+  1.5 s are not kept); **REC** records the mix you hear.
+- **MW key** (group TUNE): all on / off; numbered marks in the spectrum; **SETTINGS › VFO › AUDIO › MULTIWATCH**: the
+  list with level, place in the stereo field, MUTE, SOLO, CLEAR ALL and the measured cost; kept over a restart.
+- **Cost:** one FFT of the dongle block shared by all and a small inverse FFT per demodulator. Measured (1.536 MS/s):
+  1 demodulator 6.2 % of a CPU core, 16 about 15 %, 32 about 23 %; ~10 MB. Nothing runs while it is off.
 
-#### SpyServer server
+#### ATC speech to text (experimental)
 
-- **SETTINGS › SPYSERVER** (`spyshare.py`, `static/spyshare.js`): every VFO with its own dongle can share it with
-  SpyServer clients (SDR#, SDR++, SDR Console, another RADIMCOM) on its own port (`sdr://address:5555` for VFO A, 5556
-  for B …; a chained VFO shares through its owner). Each client picks its own frequency inside the band of the dongle
-  and its own sample rate; ALL ON / ALL OFF, max. clients (default 2) and **Max kHz** (the I/Q bandwidth a client may
-  take) per VFO.
-- **Client controls** (per VFO): off = the clients only tune inside the band; on = the first client may also move the
-  centre (only when its channel leaves the band) and set the gain. **Follow** (default on): the VFO tunes with one client.
-- **Spectrum display of the clients** (FFT stream as the original SpyServer, 15 frames/s, 32768 bins of the whole band).
-- **INTERNET** block: public and LAN address, the port forwards to set, ready commands for a MikroTik router or another
-  router and for the Windows firewall (COPY).
-- **DIRECTORY:** with Directory ticked a VFO announces itself in the Airspy directory (airspy.com/directory) every 20 s
-  while it is on (owner, e-mail and location for the whole station); its state there (ONLINE / Available) is shown.
-- **VFO window:** a mast icon with the number of clients (amber when a client controls the VFO); a click opens
-  SETTINGS › SPYSERVER.
-- **Log** of connections, rejections, disconnections, tuned frequencies and changes by a controlling client in
-  `data\logs\spyserver` (daily, UTC; SETTINGS › DATA/LOG).
-- **Cost** (loopback test): full rate on the centre in 8 bit ~1.4 % of a CPU core per client, another frequency ~4 %,
-  600 kS/s in 16 bit ~10 %; the spectrum display ~2.5 % per VFO while a client wants it, ~0.2 % per client. 2.4 MS/s
-  in 8 bit is about 38 Mbit/s of upload. Nothing listens while it is off. Not yet tested with SDR# / SDR++ in practice.
+> **An experimental feature that we are still tuning; watch the CPU.** The text is often incomplete or wrong. While a
+> transmission is transcribed Whisper takes several CPU cores at full load (about 40–70 core·seconds per transmission,
+> ~0.9 GB of RAM per VFO with ATC on); on a weaker PC the audio of the VFOs may skip – lower THREADS or switch ATC off.
+> See [docs/decoders/atc.md](docs/decoders/atc.md).
 
-#### General
+- **ATC** key (group DECODE, AM on the airband 118–137 MHz): each transmission (squelch open to closed) is transcribed
+  by a local Whisper model fine-tuned on ATC radio (faster-whisper, CPU, int8, no cloud). The text in the transcript box
+  of the COMPOSITE map with the callsigns coloured; a callsign heard (also partly: *Air China two three four* →
+  CCA1234) is matched to an aircraft of ADS-B / FR24 and selected on the map without moving it. The airline telephony
+  from OpenFlights (ODbL). **AI · ATC** block in SETTINGS › STATION.
+- **ADS-B prompt (automatic):** the callsigns of the aircraft around, spoken as the controller says them ("Ryanair four
+  kilo papa"), go at the end of the prompt of Whisper, so it writes them right more often (clearly more callsigns in
+  our A/B test). Source: our own ADS-B and the FR24 receiver of all VFOs; when none of them has had any aircraft for
+  60 s, adsb.fi within 160 NM. Within 300 km, heard in the last 2 min, airborne and nearest first, as many as fit after
+  the PROMPT into the 223 tokens Whisper keeps (counted by the tokenizer of the model, so the PROMPT is never cut). A
+  text with 3 or more of these callsigns is Whisper reading the prompt on noise: dropped.
+- **SETTINGS › DEBUG › ATC-AI:** START / STOP, LOG (`data\logs\atc`), the transcripts (UTC, MHz, text → callsign, the
+  **navpoint** said – a five-letter name of the HOTWORDS found in the text – or whether that aircraft is on the COMPOSITE
+  map) and the Whisper settings for the whole station: **BEAM**, **THREADS** (1 … the CPU threads of the PC, default
+  8; fewer = the audio safe, the text slower; a change reloads the model), **FALLBACK** (one more try at temperature
+  0.4 only: the same callsigns, the worst noisy transmission half the CPU), NO TIMESTAMPS, **ADS-B PROMPT**, **GAP**
+  (0.1 s by default: the text sooner), **PROMPT** (the stations and phrases of the area, no airlines) and **HOTWORDS**
+  (e.g. the waypoints on the border of the FIR). On the right **the prompt Whisper got**: NOW (what the next
+  transmission gets, the callsigns new / gone, their source) and the prompt, hotwords and settings of each transcript.
+- Transmissions shorter than **1.5 s** are left out (~8 % less CPU, no callsign lost in a test of 150 transmissions).
+- Measured and not used: Whisper *small* (~2× faster, 27–35 % fewer callsigns), voice activity detection (drops weak AM
+  speech), whisper.cpp (the same speed), several transmissions in one 30 s window (−15 % CPU, callsigns lost).
 
-- Tooltips stay open when the element under the mouse is drawn again (panels refreshed every few seconds).
-- **MEMORIES › CHANNELS** in pages of 200 rows (◀ / ▶ in the top bar; the page of the tuned channel is shown): with
-  thousands of memories under All groups the whole UI was slow, because every state from the server went through all
-  the rows of the table, also with the tab closed. Now the table is touched only when the tuned channel changes.
+#### COMPOSITE map and FR24 receiver
 
-### Fixes
+- **Local FR24 receiver** (SETTINGS › FR24 RECEIVER): the BaseStation stream (TCP 30003) of the station's Flightradar24
+  receiver (or any dump1090 box) as a source: the COMPOSITE source **FR24**, and with **FR24** ticked in DECODERS ›
+  ADS-B its aircraft join those of the VFO (marked F, those only it hears cyan; a map option for that layer).
+  **Registration, type and model** of its aircraft from adsb.fi (one request for all within 250 NM at most once a
+  minute, only while an aircraft is unknown; ~0.3 % of a core, cache under ~1.5 MB).
+- **STCA** (Short Term Conflict Alert): every pair of airborne aircraft predicted, a pair that is or will be closer than
+  both minima warned (line, rings, STCA list, blinking, sound); settings in the map settings, the STCA bar over the
+  map. A help for watching, not an ATC tool. **Multiselect:** Alt / Ctrl + click adds aircraft, ships or sondes; the
+  selected aircraft listed with the separation of every pair (now and at the closest approach).
+- **ATC radar** design in map memory 4 (dark plain background, rings in NM, small square targets with radar echoes and
+  a 1 min vector, a label without background); new default settings for aircraft with this look and STCA on.
+- **Map memories** keep the whole look of the map: base map, A/D map, ADS-B range, station, weather, own layers and the
+  look of the aircraft, radiosondes and ships (symbol, label, trails, colours, No position / Hide); a right click on a
+  memory renames or deletes it *(by Brano, [brjanicek](https://github.com/brjanicek))*.
+- **Photo of the selected aircraft** from Planespotters.net (with the photographer's name, kept a week in the browser).
+- **Half zoom steps** (wheel and +/−), so the map no longer jumps too far.
+- A click in the list selects without moving the map; the climb / descent arrow after the flight level (350↓); point
+  names of vector maps right under their symbol; the sources line of the detail cut with … (whole in the tooltip).
 
-- PROPAGATION, Kp chart: the intervals of today were drawn as measured although they are NOAA's forecast (a red Kp 5
-  bar with Kp 0 measured). The forecast is now pale; a begun interval shows the highest 1-minute Kp measured in it, with
-  a dashed line at what NOAA forecast.
+#### Audio
 
-## Ver. 1.2beta4
-
-Test beta (GitHub branch `1.2beta4`; continues 1.2beta3).
-
-### Main Features
-
-- **ATC speech to text** (AUDIO › **ATC**, airband AM 118–137 MHz): each transmission (squelch open to closed) is
-  transcribed by a local Whisper model fine-tuned on ATC radio, on the CPU, no cloud. The text runs as a subtitle in
-  the AD window with the callsigns coloured; a callsign heard is matched to an aircraft of ADS-B / FR24 and selected on
-  the COMPOSITE map. The airline telephony comes from OpenFlights (Open Database License). Optional download in the
-  setup (about 1.7 GB) or `install_atc.bat`.
-- **Local FR24 receiver** (SETTINGS › FR24 RECEIVER): the BaseStation stream (TCP 30003) of the station's
-  Flightradar24 receiver (or any dump1090 box) as a source of aircraft: the COMPOSITE map source **FR24**, and with
-  **FR24** ticked in DECODERS › ADS-B its aircraft join those decoded by the VFO (marked F, those only it hears cyan).
-- **COMPOSITE map: STCA** (Short Term Conflict Alert) and **multiselect**: Alt / Ctrl + click adds aircraft, ships or
-  sondes to a selection; the selected aircraft are listed with the separation of every pair (now and at the closest
-  approach). STCA predicts every pair of airborne aircraft and warns of a pair that is or will be closer than both
-  minima (line, rings, STCA list, blinking, sound); settings in the map settings, the STCA bar over the map. A help for
-  watching, not an ATC tool.
-
-### Changes
-
-#### COMPOSITE map
-
-- **ATC radar** design in map memory 4 (put once into an empty memory): dark plain background, range rings in NM,
-  small square targets with radar echoes and a 1 min vector, a label without background (callsign / FL ↑↓ speed /
-  type). Map memories now keep the look of the aircraft too (symbol, label, trails, vector, colours).
-- Climbing / descending arrow right after the flight level in the aircraft label (350↓).
-- Vector maps: the name of a point sits right under its symbol, whatever its size.
-- New default settings for aircraft (a new browser or Restore default): the look of the ATC radar design and STCA on.
-
-#### ADS-B
-
-- **FR24** check box in the ADS-B card and a map option for the cyan layer of the aircraft only the FR24 receiver hears.
+- **TNF** only in AM, SSB and CW (the notches did nothing useful in FM / WFM): the key dimmed in the other modes and
+  while there is no notch yet, with the reason in its tooltip; Shift+click adds no notch there.
+- **ATU:** a station you tune away from (wheel, drag, digits) is no longer pulled back ("ATU: kept (station left)").
 
 #### GRAVES
 
-- **Size of the meteoroid** in the echo detail: line density from the duration or the SNR, magnitude, mass and size
-  with its range (`meteor_size.py`).
-- Detail PREV / NEXT step only onto echoes whose detail is still kept.
+- **Detection rebuilt on physics and statistics** (building on scientific work on meteor radar, bistatic radar and
+  statistical decision, and on our own remarks from live echoes): the physical bounds of each target (an aircraft at
+  most ~286 Hz off the carrier and ~6 Hz/s, a satellite near the carrier at least ~18 Hz/s), a drift deciding only
+  beyond the bound by two standard errors; **slow satellites** (drifting straight 25 Hz/s or more) and their pieces no
+  longer counted as meteors; a short ping on a satellite's line weighed by **Bayes factors** (its own drift, the
+  station's meteor rate and Doppler learnt live, the **orbital elements**); **robust drift** (Theil-Sen).
+- **The head echo decides:** an echo with a head echo is always a meteor; **faint head echoes** found along their line
+  (track-before-detect, ~3.5 dB more sensitive, under ~1 false head in 1000 echoes).
+- **Decay time τ** of the trail (underdense = exponential) and the **size of the meteoroid** (line density, magnitude,
+  mass, size) in the detail; strong echoes no longer cut short by their own noise floor.
+- **SAT·TLE** far fewer false satellites (z 10); weak satellites with their real SNR; SAT·LINES: a line near the carrier
+  drifting 25 Hz/s or more is a satellite.
+- **?** page: how each echo is classified, in the look of STATION; **kind tags** UNDER / OVER / PLANE / SAT / HEAD;
+  detail **◀ PREV / NEXT ▶**; a head echo outside ±500 Hz shown whole.
+- **REC:** echoes of chosen kinds to RECORDINGS as MP3, optionally their IQ and the band from PRE-REC; SAVE in the
+  detail. Waterfall grid; the GRAVES page stays on its VFO.
 
-#### DAB
+#### Other decoders
 
-- Magnifier next to the song (NOW ON AIR): search it on **Spotify** or **Apple Music**.
+- **NAVTEX** (DECODERS › NAVTEX): SITOR-B (CCIR 476 FEC mode B) from the baseband in any mode on 518 / 490 / 4209.5 kHz
+  and the HF MSI frequencies; AFC on the 170 Hz tone pair, each character from its DX or RX copy, messages ZCZC … NNNN,
+  frequency keys, filter, LOG.
+- **CW skimmer SPAN Visible:** the stations searched in the whole spectrum shown on the waterfall, up to **64 at once**
+  (one FFT of the dongle samples gives the spectrum and the samples of each station). Measured: 7–12 % of a core with no
+  station, ~1–2 % more per station. **CTY** column: flag and code of the country.
+- **Country from the callsign** (prefix, not the locator; ~1500 prefixes): FT8 **FROM / TO** columns, WSPR **Country**,
+  also in the map popups.
+- **ISM** *(by Brano, [brjanicek](https://github.com/brjanicek))*: three more narrow channels at 433.92 MHz with a lower
+  level (205 / 220 transmissions instead of 74 / 95 on two recordings), and one shared FFT for all channels (RADIMCOM
+  42 % → 10 % of a core).
+- **DAB:** a magnifier next to the song searches it on Spotify or Apple Music. **WEFAX:** saved images turned 90° right.
 
-#### ATU
+#### PROPAGATION
 
-- A station you tune away from (wheel, drag, digits) is no longer pulled back: a carrier within 300 Hz of where the
-  gesture started is not taken ("ATU: kept (station left)").
+- **AURORA:** the NOAA aurora map of the northern hemisphere (OVATION), the nearest part of the oval with its distance
+  and beam heading (aurora scatter on 6 m / 2 m), the border amber / red with the oval up to 1600 / 1000 km.
+- **SUN · TODAY:** the Sun of the day (SDO HMI with the NOAA sunspot region numbers, spaceweather.com) beside the aurora
+  map; downloaded by the server at most every 3 h (~20 kB).
+- **X-ray · last 48 hours** (was 6 h): the GOES 3-day file, the peak of each 10 min, a line every 6 h (~1.9 MB every
+  10 min).
 
-#### RECORD / STATION
+#### Page and controls
 
-- The PLAY key opens the RECORDINGS tab (replaces RECS), its LED lit while open.
-- SETTINGS › STATION: the audio chain shows TNF, APF and BIN in their places; RECORDER (REC / REC SQ, after the squelch
-  or the DAB MP3) and REC IQ / PRE-REC (raw IQ) drawn where they take their samples.
-- Memory tags over the spectrum: the tooltip only over the tag and its ▲ mark, not the spectrum between them.
+- **Own colours of the spectrum and waterfall schemes:** a double click (or right click) on a scheme in SPECTRUM
+  SETTINGS / WATERFALL SETTINGS / the GRAVES waterfall opens a bubble (`static/colorsedit.js`): waterfall colour stops
+  (colour, position, + / ✕) and background, spectrum background and curve; live, kept in the browser per scheme, RESET.
+- **Smaller keys:** the function keys and the BANK / VFO / MUTE / CUE keys 22 px high (were 28 px), the function keys
+  narrower, the legend 10 px.
+- **Tooltips:** also over disabled keys (the browser sends them no mouse events); they stay open while the panel under
+  the mouse is drawn again.
+- VFO window: **SQL** is dark like the other inactive tags while the squelch is closed, green only while open.
+- **MEMORIES › CHANNELS** in pages of 200 rows: thousands of memories under All groups no longer slow the whole UI.
+- RECORD / STATION: PLAY opens the RECORDINGS tab; STATION shows TNF / APF / BIN, RECORDER and REC IQ / PRE-REC in their
+  places; memory tags over the spectrum show their tooltip only over the tag.
 
 #### Setup
 
-- The tasks page says that an RTL-SDR dongle (or Airspy) never installed on this PC needs Zadig; before Zadig starts, a
-  window explains what to do in it step by step.
-- Optional: download the ATC speech to text (faster-whisper into `lib\whisper` + the model, about 1.7 GB); offered
+- The tasks page says that a dongle new to this PC needs Zadig and explains what to do in it.
+- **Optional:** download the ATC speech to text (faster-whisper into `lib\whisper` + the model, about 1.7 GB); offered
   again when a new setup brings another Python.
 
-## Ver. 1.2beta3
+### Fixes
 
-Test beta (GitHub branch `1.2beta3`; continues 1.2beta2).
-
-### Changes
-
-#### GRAVES
-
-- **?** next to **i**: a sub-page of how each echo is classified, in the look of STATION – the rules of the meteor
-  detector in the order they decide (head echo, aircraft, satellite pieces, slow satellites, sweeps, meteors), the
-  satellite tracker with the orbital elements, and the weak detectors FAST, SAT·TLE and SAT·LINES.
-- **Kind tags:** UNDER, OVER, PLANE, SAT and HEAD as coloured tags (the colours of the charts) in the ECHOES table, the
-  title of the detail and the ? page. An aircraft found by SAT·LINES says so (a slow line, not a satellite).
-- **Detail: ◀ PREV / NEXT ▶** (fixed at its left) open the echo before / after among those the table shows (source,
-  kinds, minimum SNR).
-- **Detail: a head echo outside ±500 Hz is shown whole** in the upper spectrum: its Hz widened to the head echo, the rest
-  filled from the head echo spectrum (before, only its last tens of ms within the band showed).
-
-## Ver. 1.2beta2
-
-Test beta (GitHub branch `1.2beta2`; continues 1.2beta1).
-
-### Main Features
-
-- **IQ PLAYER:** an IQ file from the disk plays through the current VFO as a virtual dongle: waterfall, demodulation
-  and all the decoders, as if live. Thanks to **Dano OM1ATS** for the idea.
-- **NAVTEX decoder** (DECODERS › NAVTEX): maritime safety information on 518 / 490 / 4209.5 kHz and the HF MSI
-  frequencies.
-- **GRAVES: the detection of meteors, satellites and aircraft rebuilt on physics and statistics.** Tuning it is
-  demanding: it builds on scientific work on meteor radar, bistatic radar and statistical decision, and on our own
-  remarks from the live echoes.
-
-### Changes
-
-#### IQ PLAYER
-
-- **IQ FILE…** in the RECORDINGS tab (and ▶ at an IQ recording) opens a file: WAV of SDR# / SDR++ / HDSDR / RADIMCOM
-  (with the centre frequency in its `auxi` chunk or name), HackRF / PortaPack `.C16` with its `.TXT`, raw `.cu8`,
-  `.cs8`, `.c16`, `.cf32`, SigMF, the names of gqrx and rtl_433. The sample rate is fitted to the VFO (a faster file
-  decimated, a slower one upsampled).
-- PLAY switches to the SPECTRUM tab; the bar above the tabs: play / pause, position (click to seek), LOOP, the file
-  and its rate; **BACK TO VFO** returns to the dongle with the whole earlier setting (frequency, mode, gain,
-  demodulator, decoders, everything).
-- The VFO display shows the frequency as usual (the centre of the file when its name has one); the only sign of the
-  player is a blue blinking **IQ** instead of the USB / network icon. No tuning range check while playing.
-- SETTINGS › STATION draws the IQ file as the virtual dongle of the VFO.
-
-#### NAVTEX
-
-- SITOR-B (CCIR 476, FEC mode B) from the baseband of the VFO, any mode: AFC on the 170 Hz tone pair within ±3 kHz,
-  bit clock, word sync, each character from its DX or RX copy; messages from `ZCZC B1B2B3B4` to `NNNN`.
-- Frequency keys (tune USB 1.7 kHz below), filter, live text, LOG, the decoder in memories and in SETTINGS › STATION.
-
-#### GRAVES
-
-- **The physical bounds of each target** (bistatic Doppler at 143.05 MHz): an aircraft at most ~286 Hz off the
-  carrier and ~6 Hz/s; a satellite near the carrier at least ~18 Hz/s (at most ~121 Hz/s); a meteor trail moves only
-  with the wind. A drift decides a class only when it is beyond the bound by two standard errors (the drift measured
-  with its uncertainty: bin quantisation and the correlation of the detector's frames).
-- **Meteors no longer taken for satellite pieces:** a short ping on the line of a satellite is weighed by Bayes
-  factors – its own drift (with the line or still like a trail), the chance of a meteor there from the station's own
-  meteor rate and Doppler (learnt live) and the orbital elements. The same for a meteor that came where a satellite
-  track was, and for a "satellite" track made of meteors at different Dopplers joined by the tracker.
-- **Orbital elements (TLE) as evidence:** whether a satellite lit by GRAVES and over the station is predicted at the
-  measured Doppler; the chance of that by accident is measured on shifted copies (near the carrier ~230 of ~470 lit
-  satellites, so a short ping is not decided by TLE, a longer track is). The share of satellites without public
-  elements is learnt from the identifications.
-- **The head echo decides:** an echo with a head echo (the meteoroid itself, ≥ 0.5 kHz/s onto the trail's Doppler) is
-  always a meteor. **Faint head echoes** are found too: the power summed along the lines ending at the trail
-  (track-before-detect), against the noise just before; threshold set on noise alone (under ~1 false head in 1000
-  echoes), ~3.5 dB more sensitive. The detail shows "faint … σ over the noise".
-- **REC** (SETTINGS › RECORDINGS and the head of ECHOES): every echo of the chosen kinds (meteor / satellite /
-  aircraft) to the RECORDINGS tab as MP3 (source GRAVES), optionally its IQ (±8 kHz) and the IQ of the whole band from
-  PRE-REC; **SAVE** in the detail saves one echo.
-- **Waterfall grid:** faint lines at the carrier and at steps of the Doppler shift, under the signal, from the start.
-- The GRAVES page stays on the VFO where GRAVES runs (its history no longer disappears after switching the VFO).
-- **Robust drift (Theil-Sen):** the drift of every echo, piece and track is the median of the slopes of pairs of its
-  points (those at least half its length apart, as the Doppler is quantised to bins), not least squares, so the end of
-  a head echo at the start of a trail or noise as it fades no longer makes a still trail look drifting (a
-  "satellite"). Its standard error from the robust spread of the points (MAD).
-- **Decay time τ of the trail:** fitted on the fall of its power after the peak (an underdense trail decays
-  exponentially, τ = λ² sec²φ / 32π²D), with the noise taken out; the detail shows it and whether the decay is
-  exponential (underdense) or not (overdense, fading). Measurable from about 0.15 s (the detector's resolution).
-  Both ideas taken after a comparison with the open-source detector dhruva-meteor-detector.
-- **Strong echoes no longer cut short:** a strong echo lifted the noise floor under itself (~8 dB in 0.3 s for a
-  33 dB echo), so it ended early and its decay looked too fast. Under an echo the floor now rises at most 0.2 dB/s.
-
-#### RECORDINGS
-
-- GRAVES MP3 and IQ files and PRE-REC SAVE files are recognised (memory, source, length).
-
-## Ver. 1.2beta1
-
-Test beta (GitHub branch `1.2beta1`; continues the release 1.1).
-
-### Changes
-
-#### GRAVES
-
-- **Slow satellites are no longer counted as meteors.** An echo drifting straight at 25 Hz/s or more for at least
-  0.6 s, both its halves the same way, is a satellite (a meteor trail drifts only a few Hz/s with the wind). The drift
-  is taken from all points of the echo, so a weak one gets it too. Echoes that start on its line within 10 s are its
-  pieces: not counted, not reported again. Tuned on live echoes (satellites near the carrier −34 to −59 Hz/s, meteors
-  up to ~17 Hz/s).
-- **SAT·TLE far fewer false satellites:** z score 10 (was 7) and a median level of 1.5 dB along the streak; with
-  thousands of lit satellites some curve fitted the noise every few seconds.
-- **SNR of weak satellites:** SAT·TLE / SAT·LINES showed 6.0 dB for every one (taken from the capped spectrum); now the
-  median level along the streak.
-- **SAT·LINES:** a straight line near the carrier drifting 25 Hz/s or more is a satellite, not an aircraft.
-- docs: how the AFC works.
+- **Tooltips of the AUDIO keys disappeared** after the mouse was over a key once (a renderer took the empty title while
+  the tooltip had it).
+- A shared SpyServer whose band does not contain the VFO's frequency tunes the VFO into its band (no retry loop); with a
+  narrow network band no red artifacts outside it.
+- Chained VFOs: a VFO that becomes the owner by APPLY in SDR SOURCES is restarted, so the chained VFOs get samples.
+- PROPAGATION, Kp chart: today's forecast is pale (it was drawn as measured); a begun interval shows the Kp measured in
+  it with a dashed line at the forecast.
+- Map memories kept only a part of the map settings (radiosondes, ships, weather, own layers were missing).
 
 ## Ver. 1.1
 

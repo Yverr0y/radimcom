@@ -180,7 +180,7 @@
         </a>
         <span class="r-tag">SDR COMMUNICATIONS RECEIVER</span>
         <!-- version under the logo (installer and update_check read it from .r-ver); a newer one blinks beside it, DONATE under it -->
-        <span class="r-vers"><span class="r-ver">Ver. 1.2rc1</span><a class="r-upd" id="updLink" href="https://github.com/om2amr/RADIMCOM/releases" target="_blank" rel="noopener noreferrer" hidden></a></span>
+        <span class="r-vers"><span class="r-ver">Ver. 1.2</span><a class="r-upd" id="updLink" href="https://github.com/om2amr/RADIMCOM/releases" target="_blank" rel="noopener noreferrer" hidden></a></span>
         <button class="r-don" id="donBtn" type="button" title="Support RADIMCOM – buy us a coffee">☕ DONATE</button>
         </div>
         <!-- only in RADIMCOM.exe (app window): FULL SCREEN key in the POWER line, over the faders (amber LED while on) -->
@@ -230,7 +230,7 @@
     <div class="kgroup" data-g="STEP"><span class="klabel">STEP</span><div class="keys" id="steps"></div></div>
     <div class="kgroup" data-g="TUNE"><span class="klabel">TUNE</span><div class="keys">
       <button id="atuKey" class="key" title="ATU: autotune in USB / LSB / AM / CW. A click on a signal in the spectrum or waterfall listens for a moment and moves the tuning: SSB puts the signal edge on the red line (USB lower, LSB upper edge, ~2 s), AM onto the carrier (&lt;1 s), CW zero beat onto the keyed carrier (~1 s)">ATU</button>
-      <button id="mwKey" class="key" title="MW – MULTIWATCH in FM (narrow), AM, LSB, USB, CW: Ctrl+click in the spectrum or waterfall adds another demodulator on that frequency (up to 16), Ctrl+click near one removes it, Alt+click on it in the spectrum mutes it, drag it in the spectrum to move it. They take the mode and bandwidth of this VFO, each its own squelch, the audio spread from left to right by frequency; decoders stay on the first one. Click = all on/off; the list with MUTE / SOLO in SETTINGS › VFO › AUDIO">MW</button>
+      <button id="mwKey" class="key" title="MW – MULTIWATCH in FM (narrow), AM, LSB, USB, CW: Ctrl+click in the spectrum or waterfall adds another demodulator on that frequency (up to 32), Ctrl+click near one removes it, Alt+click on it in the spectrum mutes it, drag it in the spectrum to move it. They take the mode and bandwidth of this VFO, each its own squelch, the audio spread from left to right by frequency; decoders stay on the first one. Click = all on/off; the list with MUTE / SOLO in SETTINGS › VFO › AUDIO">MW</button>
     </div></div>
     <div class="kgroup" data-g="AUDIO"><span class="klabel">AUDIO</span><div class="keys">
       <button id="stereoKey" class="key" title="S/M: WFM stereo / mono (mono = less noise on weak stations)">S/M</button>
@@ -247,7 +247,7 @@
       <button id="nbKey" class="key" title="NB – Noise Blanker (all modes except WFM / DAB): pulses (ignition, electric fences, switching supplies, radar) blanked in the wideband samples before the channel filter, where they are still a few µs long. Level and width in SETTINGS › VFO › AUDIO">NB</button>
       <button id="dnrKey" class="key" title="DNR – Digital Noise Reduction in AM/LSB/USB/CW: takes the noise out all the time, also under speech. Click = on/off, mouse wheel = level 1–10; the algorithm in SETTINGS › VFO › AUDIO">DNR</button>
       <button id="humKey" class="key" title="HUM – mains hum filter in AM/LSB/USB: narrow notches at 50 Hz (or 60 Hz) and all its multiples, following the exact mains frequency of the transmitter. Base and width in SETTINGS › VFO › AUDIO">HUM</button>
-      <button id="tnfKey" class="key" title="TNF – tracking notch filters (all modes except WFM): Shift+click in the spectrum or waterfall puts a notch on that frequency, Shift+click near a notch removes it. The notches stay on their frequencies while you tune. Click = all on/off; width and CLEAR in SETTINGS › VFO › AUDIO">TNF</button>
+      <button id="tnfKey" class="key" title="TNF – tracking notch filters (AM, SSB and CW): Shift+click in the spectrum or waterfall puts a notch on that frequency, Shift+click near a notch removes it. The notches stay on their frequencies while you tune. Click = all on/off; width and CLEAR in SETTINGS › VFO › AUDIO">TNF</button>
       <button id="apfKey" class="key" title="APF – audio peak filter in CW: a narrow resonance on the CW pitch lifts a weak signal out of the noise. Width 50 / 100 / 200 Hz in SETTINGS › VFO › AUDIO (mouse wheel on the key changes it)">APF</button>
       <button id="binKey" class="key" title="BIN – binaural audio in CW / SSB / AM: the right ear gets the signal 90° shifted, so the signal sits in the middle of the head and the noise spreads around (headphones)">BIN</button>
     </div></div>
@@ -1524,6 +1524,7 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
                 <div id="propKp"></div>
                 <div id="propMag"></div>
               </div>
+              <div class="prop-aur prop-sun" id="propSun"></div>
               <div class="prop-aur" id="propAur"></div>
             </div>
             <span class="sdg-sec">IONOSONDES UP TO 1500 KM · NEWEST VALUES (MHz)</span>
@@ -2581,7 +2582,7 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
                 <div class="def-row"><button class="key small" id="mwClear" title="Remove all added demodulators of this VFO">CLEAR ALL</button></div>
                 <p class="note">Ctrl+click (⌘+click on a Mac) in the spectrum or waterfall adds a demodulator on that frequency, Ctrl+click near
                   one removes it, Alt+click on it in the spectrum mutes it, dragging it in the spectrum moves it (heard on the
-                  way); up to 16 per VFO, kept after a restart. FM (narrow),
+                  way); up to 32 per VFO, kept after a restart. FM (narrow),
                   AM, LSB, USB and CW, with the mode and bandwidth of the first demodulator. Each has its own channel filter,
                   ALC and squelch (the level of the first one); decoders, DNR, NF, HUM and NTH EXP stay on the first one. The
                   audio of all is spread from left to right by frequency. One FFT of the band is shared by all of them.
@@ -2884,8 +2885,10 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
             <div class="sdg-b k-ai" id="atcDbgSetB"><b>WHISPER · SETTINGS FOR THE NEXT TRANSCRIPT · THE WHOLE STATION</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4"/></svg></i>
               <div class="atc-dbg-keys">
                 <label class="wf-opt" title="BEAM: how many guesses Whisper keeps while it writes the text. 5 = the most exact (default); 1 = fastest, but the test of 27.11. found fewer callsigns (33 vs 40 %) and was only ~4 % faster">BEAM <select id="atcSetBeam"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
-                <label class="wf-opt" title="FALLBACK: when the text at temperature 0 looks wrong (repeated words, low certainty), Whisper tries again at 0.2, 0.4 … 1.0 (default). Off: one try only – less CPU on noisy transmissions, some of them give no text"><input type="checkbox" id="atcSetFallback">FALLBACK</label>
+                <label class="wf-opt" title="THREADS: how many CPU threads Whisper uses (default 8). More = the text sooner, but while it transcribes it takes those cores from the receivers (the audio of a VFO may skip); fewer = slower text, the audio safe. A change loads the model again (a few seconds), on every VFO with ATC">THREADS <select id="atcSetThreads"></select></label>
+                <label class="wf-opt" title="FALLBACK: when the text at temperature 0 looks wrong (repeated words, low certainty), Whisper tries once more at temperature 0.4 (default; 0.2 … 1.0 until 1.2rc1 cost twice the CPU on the worst noisy transmissions and found no more callsigns). Off: one try only"><input type="checkbox" id="atcSetFallback">FALLBACK</label>
                 <label class="wf-opt" title="NO TIMESTAMPS: Whisper does not write the times of the segments (we do not use them): a little less CPU"><input type="checkbox" id="atcSetNoTs">NO TIMESTAMPS</label>
+                <label class="wf-opt" title="ADS-B PROMPT: the callsigns of the aircraft around (the nearest 40 within 300 km) go spoken into the prompt of Whisper (&quot;Ryanair four kilo papa&quot;), so it writes them right more often. Source: our own ADS-B and FR24 receiver of all VFOs; when none of them has any aircraft, adsb.fi. On by default"><input type="checkbox" id="atcSetAdsb">ADS-B PROMPT</label>
                 <label class="wf-opt atc-set-gap" title="GAP: how long the squelch must stay closed before the transmission is over and goes to Whisper (default 0.1 s). Shorter = the text sooner, but a pause inside a sentence may cut it in two; longer = whole sentences, the text later, and a quick reply may join the same transcript. Taken when you let go of the slider; double click = default">GAP<input type="range" id="atcSetGap" min="0.1" max="2" step="0.1" value="0.1"><span class="value" id="atcSetGapText">0.1 s</span></label>
                 <span class="atc-dbg-state"></span>
                 <button class="key small" id="atcSetDef" title="All Whisper settings back to the default (the prompt text too)">DEFAULT</button>
@@ -2893,8 +2896,11 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
               <label class="atc-set-row" title="INITIAL PROMPT: a text Whisper takes as heard just before the transmission. Names of the stations and airlines of your area and the phrases, spelled as you want them in the text, help it write them right. Too long or odd: it may write the prompt itself on noise. Saved when you leave the box"><span><input type="checkbox" id="atcSetPromptOn"> PROMPT</span><textarea id="atcSetPrompt" rows="2" maxlength="600" spellcheck="false"></textarea></label>
               <label class="atc-set-row" title="HOTWORDS: words Whisper should prefer (e.g. callsigns of airlines, waypoints), separated by spaces or commas. Saved when you leave the box"><span><input type="checkbox" id="atcSetHotOn"> HOTWORDS</span><input type="text" id="atcSetHot" maxlength="600" spellcheck="false" placeholder="e.g. Ryanair Wizz Smartwings Bratislava"></label>
             </div>
-            <div class="sdg-b k-log" id="atcDbgListB"><b>TRANSCRIPTS · UTC · MHz · the text → the callsign found · on the COMPOSITE map</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><path d="M5.5 4h8M5.5 8h8M5.5 12h8"/><circle cx="2.8" cy="4" r=".9"/><circle cx="2.8" cy="8" r=".9"/><circle cx="2.8" cy="12" r=".9"/></svg></i>
-              <div class="atc-dbg-list" id="atcDbgList"></div>
+            <div class="sdg-b k-log" id="atcDbgListB"><b>TRANSCRIPTS · UTC · MHz · the text → the callsign found · on the COMPOSITE map | THE PROMPT WHISPER GOT</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><path d="M5.5 4h8M5.5 8h8M5.5 12h8"/><circle cx="2.8" cy="4" r=".9"/><circle cx="2.8" cy="8" r=".9"/><circle cx="2.8" cy="12" r=".9"/></svg></i>
+              <div class="atc-dbg-split">
+                <div class="atc-dbg-list" id="atcDbgList"></div>
+                <div class="atc-dbg-prompt" id="atcDbgPrompt" title="The initial prompt (and hotwords) Whisper got for the transcript marked in the list: the newest one, or the one you click"></div>
+              </div>
             </div>
           </div>
           <div class="set-subpanel" data-set-subpanel="dbg:global" role="tabpanel">
@@ -3045,6 +3051,7 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
 <script src="/static/drm.js"></script><!-- DRM mode: the DRM tab, the AD (drm.py, Dream) -->
 <script src="/static/spyshare.js"></script><!-- SETTINGS › SPYSERVER (spyshare.py) -->
 <script src="/static/multiwatch.js"></script><!-- MULTIWATCH (multiwatch.py) -->
+<script src="/static/colorsedit.js"></script><!-- colour editor of the spectrum / waterfall schemes (double click on a scheme) -->
 <script src="/static/fr24.js"></script><!-- SETTINGS › FR24 RECEIVER, COMPOSITE source FR24, ADS-B FR24 (fr24.py) -->
 <script src="/static/acphoto.js"></script><!-- COMPOSITE map: a small photo of the selected aircraft (Planespotters.net) -->
 <script src="/static/aurora.js"></script><!-- PROPAGATION › AURORA: OVATION oval on a polar map (spacewx.py) -->

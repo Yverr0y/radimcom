@@ -28,7 +28,7 @@ import scipy.fft as sfft
 import autotune
 import sdr
 
-MAX = 16                     # demodulators added to one VFO (besides the first one)
+MAX = 32                     # demodulators added to one VFO (besides the first one)
 MODES = ("FM", "AM", "LSB", "USB", "CW")   # narrow modes only: WFM and wide FM are demodulated from the full rate
 DELAY = 4096                 # input samples: delay that makes the channel filter causal (a multiple of DECIM)
 PAN = 0.9                    # the outermost demodulators sit at ±PAN (1 = fully in one ear)

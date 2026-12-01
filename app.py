@@ -1159,6 +1159,14 @@ def api_spacewx_aurora():
     return (b, 200, {"Content-Type": "image/jpeg", "Cache-Control": "no-cache"}) if b else ("not available", 503)
 
 
+@app.route("/api/spacewx/sun.gif")
+def api_spacewx_sun():
+    """The Sun of the day (spaceweather.com, SDO HMI) beside the aurora map on PROP (spacewx.py, cached in data/spacewx)."""
+    import spacewx
+    b = spacewx.sun_image()
+    return (b, 200, {"Content-Type": "image/gif", "Cache-Control": "no-cache"}) if b else ("not available", 503)
+
+
 import dxcluster  # noqa: E402
 dxcluster.register(app)     # /api/dxcluster for a receiver without the launcher (the launcher has its own)
 import sunnoise  # noqa: E402
@@ -1173,6 +1181,16 @@ atc_mod.register(app, atc_stt, lambda on: (cfg.__setitem__("atc", on), save_conf
 if cfg.get("atc"):
     atc_stt.set_enabled(True)       # the model loads in the background
 fr24_mod.register(app, fr24)        # /api/fr24: the local FR24 receiver (SETTINGS › FR24 RECEIVER, COMPOSITE, ADS-B)
+def _atc_aircraft(own=False):
+    """ATC ADS-B prompt: the aircraft of this VFO; own = for its own prompt: keeps the FR24 receiver connected (it
+    closes after 60 s without a request), the other VFOs asking do not."""
+    if own:
+        fr24.want()
+    return (adsb.aircraft_list(trails=False) if adsb.enabled else []) + fr24.aircraft_list(time.time())
+
+
+atc_stt.set_sources(_atc_aircraft, [v["port"] for v in ALL_VFOS if VFO and v["name"] != VFO["name"]],
+                    lambda: _atc_adsbfi())       # adsb.fi only when no VFO has aircraft of its own
 iqplay.register(app, receiver, recorder, lambda: (save_config_later(), hub.event("status", state())))   # /api/iqplay: IQ PLAYER
 spotting.register(app, same_host, _tag)   # /api/spotting: SETTINGS › GENERAL › SPOTS (PSK Reporter from FT8, WSPRnet from WSPR)
 import spyshare  # noqa: E402
@@ -1724,25 +1742,50 @@ def api_share_adsbfi():
         dist = max(10, min(250, int(request.args.get("dist", 100))))
     except ValueError:
         dist = 100
+    try:
+        return jsonify(_adsbfi_get(dist))
+    except LookupError as e:
+        return jsonify(error=str(e)), 400
+    except Exception as e:          # no internet, adsb.fi down or rate limited
+        return jsonify(error=f"adsb.fi: {e}"), 502
+
+
+def _adsbfi_get(dist):
+    """The aircraft of adsb.fi within dist NM of the station (asked at most every 4 s, shared by the COMPOSITE and the
+    ATC prompt); LookupError without the station location, other exceptions when adsb.fi does not answer."""
+    import urllib.request
     loc = location.load()
     lat, lon = loc.get("lat"), loc.get("lon")
     if lat is None or lon is None or (not lat and not lon):
-        return jsonify(error="the station location is not set (MENU › SETUP › LOCATION)"), 400
+        raise LookupError("the station location is not set (MENU › SETUP › LOCATION)")
     key = (round(lat, 3), round(lon, 3), dist)
     with _share_lock:
         if _share_afi["key"] == key and time.time() - _share_afi["t"] < 4:
-            return jsonify(_share_afi["data"])
+            return _share_afi["data"]
         url = f"https://opendata.adsb.fi/api/v2/lat/{lat:.4f}/lon/{lon:.4f}/dist/{dist}"
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "RADIMCOM"})
-            with urllib.request.urlopen(req, timeout=8) as r:
-                d = json.load(r)
-        except Exception as e:      # no internet, adsb.fi down or rate limited
-            return jsonify(error=f"adsb.fi: {e}"), 502
+        req = urllib.request.Request(url, headers={"User-Agent": "RADIMCOM"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            d = json.load(r)
         ac = d.get("aircraft") or d.get("ac") or []
         out = {"t": round(time.time(), 1), "aircraft": [{k: a[k] for k in SHARE_AFI_KEEP if k in a} for a in ac if a.get("lat") is not None]}
         _share_afi.update(t=time.time(), key=key, data=out)
-    return jsonify(out)
+    return out
+
+
+def _atc_adsbfi():
+    """ATC prompt without our own ADS-B / FR24: the aircraft of adsb.fi within ATC_AFI_NM, in the shape of
+    adsb.aircraft_list (flight, dist_km, ground, last)."""
+    from adsb import distance_km
+    loc = location.load()
+    now = time.time()
+    out = []
+    for a in _adsbfi_get(ATC_AFI_NM)["aircraft"]:
+        out.append({"flight": (a.get("flight") or "").strip(), "ground": a.get("alt_baro") == "ground", "last": now,
+                    "dist_km": round(distance_km(loc["lat"], loc["lon"], a["lat"], a["lon"]), 1)})
+    return out
+
+
+ATC_AFI_NM = 160                    # ~300 km = atc.ADSB_MAX_KM
 
 
 # ----- COMPOSITE sharing: radiosondes around the station from SondeHub (open API, no key) -----

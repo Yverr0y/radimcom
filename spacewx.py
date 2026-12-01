@@ -43,13 +43,15 @@ KIR_SOURCE = "Magnetogram: Kiruna geophysical observatory, Swedish Institute of 
 KIR_KEEP_S = 24 * 3600
 
 # name: (path, TTL in s)
+XRAY_SPAN_S = 48 * 3600   # PROP › X-RAY: the curve of the last 48 h
+
 FEEDS = {
     "kp": ("products/noaa-planetary-k-index.json", 900),            # Kp + ap of each 3 h, last 7 days
     "kpf": ("products/noaa-planetary-k-index-forecast.json", 1800),  # observed + predicted Kp, 3 days ahead
     "kp1m": ("json/planetary_k_index_1m.json", 300),                # estimated Kp, each minute
     "f107": ("json/f107_cm_flux.json", 3600),                        # 10.7 cm flux (3 a day) + its 90-day mean
     "dsi": ("text/daily-solar-indices.txt", 3 * 3600),             # daily flux, sunspot number, flares, last 30 days
-    "xray": ("json/goes/primary/xrays-6-hour.json", 300),           # GOES X-ray flux, each minute, 6 h
+    "xray": ("json/goes/primary/xrays-3-day.json", 600),            # GOES X-ray flux, each minute, 3 days (we show 48 h)
     "flare": ("json/goes/primary/xray-flares-latest.json", 300),     # the latest flare
     "wind": ("products/summary/solar-wind-speed.json", 300),        # solar wind speed
     "mag": ("products/summary/solar-wind-mag-field.json", 300),     # interplanetary field Bt, Bz
@@ -63,6 +65,10 @@ FEEDS = {
 AUR_IMG_URL = BASE + "images/aurora-forecast-northern-hemisphere.jpg"
 AUR_IMG_TTL = 600
 _aur_img_lock = threading.Lock()
+# the Sun of the day (SDO HMI with the NOAA region numbers, 200 x 200 GIF) from spaceweather.com, shown beside the
+# aurora map; a new picture once a day, its address carries the date (today's not there yet: yesterday's)
+SUN_IMG_URL = "https://spaceweather.com/images{y}/{d}/hmi200.gif"
+SUN_IMG_TTL = 3 * 3600
 AUR_MIN_LAT = 30               # the aurora grid is kept only north of this (the map shows the northern hemisphere)
 AUR_OVAL_P = 10                 # OVATION probability (%) from which a cell counts as the oval
 
@@ -178,6 +184,46 @@ def aurora_image():
             except Exception as e:  # noqa: BLE001 - keep the old copy, try again later
                 _failed["aur_img"] = time.time()
                 _errors["aur_img"] = str(e)[:200]
+        try:
+            with open(path, "rb") as f:
+                return f.read()
+        except OSError:
+            return None
+
+
+def sun_image():
+    """The Sun of the day (bytes of the GIF, or None), as aurora_image: kept in data/spacewx, asked for again after
+    SUN_IMG_TTL; today's picture (UTC), yesterday's while today's is not published yet."""
+    path = os.path.join(DIR, "sun_hmi.gif")
+    with _aur_img_lock:
+        try:
+            age = time.time() - os.path.getmtime(path)
+        except OSError:
+            age = None
+        if (age is None or age >= SUN_IMG_TTL) and time.time() - _failed.get("sun_img", 0) >= RETRY_S:
+            err = None
+            for back in (0, 1):
+                day = datetime.now(timezone.utc) - timedelta(days=back)
+                mon = "jan feb mar apr may jun jul aug sep oct nov dec".split()[day.month - 1]   # not %b: locale
+                url = SUN_IMG_URL.format(y=day.year, d=f"{day.day:02d}{mon}{day.year % 100:02d}")
+                try:
+                    req = urllib.request.Request(url, headers={"User-Agent": "RADIMCOM"})
+                    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+                        raw = r.read(1_000_000)
+                    if raw[:3] != b"GIF":
+                        raise ValueError("not a GIF")
+                    os.makedirs(DIR, exist_ok=True)
+                    with open(path + ".tmp", "wb") as f:
+                        f.write(raw)
+                    os.replace(path + ".tmp", path)
+                    _errors.pop("sun_img", None)
+                    err = None
+                    break
+                except Exception as e:  # noqa: BLE001 - today's not there yet: yesterday's
+                    err = e
+            if err is not None:
+                _failed["sun_img"] = time.time()
+                _errors["sun_img"] = str(err)[:200]
         try:
             with open(path, "rb") as f:
                 return f.read()
@@ -357,14 +403,26 @@ def _daily():
 
 
 def _xray():
-    """GOES long channel (0.1-0.8 nm): the curve every 5 min and the newest value."""
+    """GOES long channel (0.1-0.8 nm): the curve of the last 48 h (the peak of each 10 min, so no flare is lost) and
+    the newest value."""
     pts = []
     for r in _get("xray") or []:
         if isinstance(r, dict) and r.get("energy") == "0.1-0.8nm" and _num(r.get("flux")):
             pts.append((_iso(r.get("time_tag")), _num(r["flux"])))
     if not pts:
         return None
-    curve = [{"t": t, "f": f} for i, (t, f) in enumerate(pts) if i % 5 == 0 or i == len(pts) - 1]
+    t_end = _epoch(pts[-1][0]) or 0
+    curve, slot = [], None
+    for t, f in pts:
+        e = _epoch(t)
+        if e is None or e < t_end - XRAY_SPAN_S:
+            continue
+        s = int(e // 600)
+        if s != slot:
+            curve.append({"t": t, "f": f})
+            slot = s
+        elif f > curve[-1]["f"]:
+            curve[-1]["f"] = f
     t, f = pts[-1]
     return {"flux": f, "cls": xray_class(f), "t": t, "curve": curve}
 

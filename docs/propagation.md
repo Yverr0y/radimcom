@@ -15,13 +15,15 @@ All parts are blocks in the style of SETTINGS › STATION:
   **SOLAR WIND** (speed, Bt, Bz), **GEOMAGNETIC** (Kp now and its estimate every minute, A index = mean ap of the last
   8 three-hour periods), **NOAA SCALES** (R / S / G yesterday, now and the next 3 days), **HF AT THE STATION** (the model,
   its correction by the ionosondes and the stations used) and **SPORADIC E** (foEs of the ionosondes, Es heard by FT8).
-- **Charts:** Kp for 3 days with the forecast (paler bars, a line at *now*), X-ray flux for 6 hours (log scale, classes
+- **Charts:** Kp for 3 days with the forecast (paler bars, a line at *now*), X-ray flux for 48 hours (the peak of each 10 min, a line every 6 h; log scale, classes
   A–X) and the **magnetogram of Kiruna** (X, Y, Z as the deviation from the 24 h median in nT; ΔX over the last 3 hours:
   under 150 nT quiet, 150–400 active, over 400 disturbed).
 - **Kp bars:** observed 3-hour values in full colour. NOAA marks the intervals of today as *estimated*, but they are its
   forecast, so they are pale like the rest of the forecast. An interval that has begun and is not observed yet shows the
   highest 1-minute estimated Kp measured in it so far; a dashed line over the bar marks what NOAA forecast for it (also in
   the tooltip and in the line under the head: *this 3 h max … , NOAA forecast …*).
+- **SUN · TODAY** (beside the aurora map): the Sun of the day as the SDO HMI instrument sees it, with the NOAA numbers
+  of the sunspot regions (the picture of spaceweather.com, a new one once a day); a click opens it in a new window.
 - **AURORA · OVATION · NORTH** (at the right, over the blocks and the charts): the aurora forecast map of NOAA for the
   northern hemisphere (OVATION model, about 30–90 minutes ahead) as NOAA draws it; a click opens it in full size. Above
   it, from the OVATION grid: the nearest place of the oval (10 % probability or more) with its distance and beam heading
@@ -64,6 +66,7 @@ Downloaded by the running program only, refreshed when older than their interval
 |---|---|---|
 | NOAA SWPC (<https://www.swpc.noaa.gov>, public domain) | Kp, F10.7, daily indexes, GOES X-ray, solar wind, scales, alerts | 5–60 min |
 | NOAA SWPC OVATION | the aurora grid (only the cells north of 30° N are kept, `aur.json`) and the aurora map of the northern hemisphere (`aurora_north.jpg`, served to the page as `/api/spacewx/aurora.jpg`) | 10 min |
+| spaceweather.com (<https://spaceweather.com>) | the Sun of the day, SDO HMI with the NOAA region numbers (`sun_hmi.gif`, ~20 kB, `/api/spacewx/sun.gif`; today's UTC picture, yesterday's until it is published) | 3 h |
 | GIRO ionosondes via KC2G (<https://prop.kc2g.com>, GIRO data CC BY-NC-SA 4.0, Reinisch & Galkin 2011) | MUF, foF2, foEs of the stations up to 1500 km | 15 min (the stations themselves report every 5–15 min, some lag hours) |
 | IRF Kiruna (<https://www2.irf.se/maggraphs/>) | 1-minute magnetometer X, Y, Z; the last 24 hours are kept in `data\spacewx\kir.json` | 5 min |
 

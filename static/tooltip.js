@@ -113,12 +113,27 @@
     box.hidden = true;
   }
 
-  document.addEventListener("mouseover", (e) => {
-    let t = tipOf(e.target);
+  /** The element under the mouse: e.target, or a disabled key in it under the mouse. The browser sends no mouse events
+   *  to a disabled control, so the function keys let them through to their bed (style.css: pointer-events: none) and
+   *  the key is found here by its place. */
+  function under(e) {
+    const n = e.target;
+    if (!(n instanceof Element)) return n;
+    for (const c of n.children) {
+      if (!c.disabled || getComputedStyle(c).pointerEvents !== "none") continue;
+      const r = c.getBoundingClientRect();
+      if (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) return c;
+    }
+    return n;
+  }
+
+  document.addEventListener("mouseover", (e) => over(e, under(e)), true);
+  function over(e, target) {
+    let t = tipOf(target);
     if (t === el && t) return;
     // still inside the element (its title is off it now, so the search finds none), unless an inner element has a
     // tooltip of its own
-    if (el && el.contains(e.target) && !(t && el.contains(t))) return;
+    if (el && el.contains(target) && !(t && el.contains(t))) return;
     // the element was drawn again (a chart redrawn every second): the new one with the same text keeps the tooltip up
     const st = t && svgTitle(t);
     if (t && el && !el.isConnected && (st ? st.textContent : t.getAttribute("title")) === text) {
@@ -129,19 +144,22 @@
       return;
     }
     leave();
-    t = tipOf(e.target);                                 // the titles are back now: an outer element may have one
+    t = tipOf(target);                                   // the titles are back now: an outer element may have one
     if (!t) return;
     el = t;
     x = mx = e.clientX; y = my = e.clientY;
     strip();
     take();
     if (!timer) timer = setTimeout(show, SHOW_MS);
-  }, true);
+  }
   document.addEventListener("mousemove", (e) => {
     mx = e.clientX; my = e.clientY;
     if (el && !el.isConnected && follow()) return;   // drawn again under the mouse: the new element keeps the tooltip
+    const u = under(e);
+    // onto / off a disabled key within its bed: no mouseover comes (the target stays the bed)
+    if (u !== e.target || (el && el.disabled)) { if (!el || !el.contains(u)) { over(e, u); return; } }
     if (!el) return;
-    if (!el.contains(e.target)) { leave(); return; }
+    if (!el.contains(u)) { leave(); return; }
     if (box.hidden) { x = e.clientX; y = e.clientY; }   // shown: it stays where it opened, as the browser's
   }, true);
   document.addEventListener("mouseleave", leave);

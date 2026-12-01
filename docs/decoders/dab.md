@@ -14,7 +14,8 @@ DAB and DAB+ are broadcast in Band III (174–240 MHz). One channel (e.g. 12C = 
   default 12C); after a few seconds the ensemble name with its country flag and the station list appear.
 - Click a station to listen, click it again to stop. Each VFO remembers the last channel and the last station of each channel, and the station plays again by itself; after a reload of the page the browser may wait for the first click.
   Audio plays through MAIN volume; REC does not record DAB.
-- The middle of the card shows the station: slideshow picture, programme type, DAB / DAB+, bitrate, language, error protection, codec, the DLS text ("now on air") and the decoding errors.
+- The middle of the card shows the station: slideshow picture, programme type, DAB / DAB+, bitrate, language, error protection, codec, the DLS text ("now on air") and the decoding errors. The magnifier next to the song searches it on **Spotify** or
+  **Apple Music** (a new browser tab).
 - Under it, **PLAYED** lists the songs of the station (DLS texts) with the time, newest first. The server records the DLS of all stations of the ensemble, also while the page is closed,
   into `data\dab_history\<SID> <station>.txt` (a line `YYYY-MM-DD HH:MM:SS<TAB>text`); a text repeated within 30 minutes (song / slogan alternating) is skipped.
 - The station playing is also in the **AD window** under the S-meter (in the place of RDS): DAB / DAB+ tag, station name, SNR in the colour of the signal quality and the DLS text, running when it is wider than the window. Errors and the rotor MONITOR have priority over it.

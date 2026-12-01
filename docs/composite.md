@@ -50,8 +50,10 @@ else an error shows in the window) and **Unlock** while the map follows a track.
 over the whole width of the map (remembered).
 
 Under them the **Maps** bar (Map memory): ten keys **MapMemo 1** … **MapMemo 10**, each recalling a stored setup of
-the maps (the vector maps with what is shown and their styles, the base map, the A/D map, the ADS-B range and the
-station); an empty memory is grey. A **right click** on a used memory opens a small window: **Rename** (a new name, Enter or the
+the maps (the vector maps with what is shown and their styles, the base map, the A/D map, the ADS-B range, the
+station, the weather (precipitation, clouds), the own layers and the look of the aircraft, radiosondes and ships: symbol,
+label, trails, colours, No position / Hide). Sources, Sharing, STCA and the list beside the map are not part of it; a
+memory stored before 1.2rc1 leaves the settings it does not hold as they are. An empty memory is grey. A **right click** on a used memory opens a small window: **Rename** (a new name, Enter or the
 key) or **Delete** (asked first; the key gets its default name MapMemo 1 … back). **Map info** (OFF at first, per browser) switches the info of a vector maps point or
 area under the mouse on and off; **Map edit** (OFF at first, per browser) switches the right click card of a point or area
 (own name, note, Hide this object) on and off; the right click on a track keeps its Track menu either way. **Save actual** opens a small window: the memory and its name (MapMemo 1 … at first);

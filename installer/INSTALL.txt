@@ -3,10 +3,13 @@ RADIMCOM - SDR receiver in the web browser
 
 Features
 --------
-- Up to 4 VFOs (A-D) side by side, each with its own SDR: RTL-SDR dongles, LimeSDR Mini and Airspy R2.
-  Fewer SDRs: the remaining VFO windows stay in place, greyed out ("NO SDR").
+- Up to 8 VFOs (A-H), four side by side in two banks (BANK A-D / E-H), each with its own SDR: RTL-SDR dongles,
+  LimeSDR Mini, Airspy R2, or a network source (rtl_tcp, SpyServer). Fewer SDRs: the remaining VFO windows stay in
+  place, greyed out ("NO SDR").
 - VFO chaining: one dongle can serve several VFOs (e.g. one dongle for VFO A-D, or two
   dongles with two VFOs each); a chained VFO listens inside the band of its dongle.
+- MULTIWATCH: up to 32 more demodulators in the band of one VFO, each with its own squelch.
+- SpyServer server: each VFO shares its dongle with SDR#, SDR++ or SDR Console. IQ PLAYER: IQ files as a virtual dongle.
 - Transceiver-style screen: S-meter, 7-segment frequency displays, spectrum and waterfall
   (zoom 1x-32x), frequency shown on mouse hover, tuning by click, drag and mouse wheel.
 - Modes AM, FM, WFM, LSB, USB, CW with adjustable filter width (drag the filter edge).
@@ -29,6 +32,9 @@ Features
 - DAB / DAB+ digital radio (Band III): station list, DLS text, slideshow (via welle-cli).
 - VDL2 (aircraft data link, via dumpvdl2): EU or US channels, all channels of the region at once.
 - ISM decoder: devices on 433 and 868 MHz, such as weather sensors (via rtl_433).
+- More decoders: ADS-B, AIS, HFDL, NAVTEX, WSPR, Q65 / JT65, MSK144, BPSK, GRAVES meteor echoes; COMPOSITE map of all
+  of them (with a local FR24 receiver and STCA); PROPAGATION (space weather, aurora, HF bands).
+- ATC speech to text (experimental, heavy on the CPU): the airband voice as text by a local Whisper model.
 - Satellite tracking in the SATELLITES tab: passes, world map, Doppler correction of the receiver
   and a K3NG antenna rotor over USB.
 - Remove DC peak and remove spurs from local sources.
@@ -80,123 +86,101 @@ Change log
 ----------
 (also in CHANGELOG.md)
 
-Ver. 1.2rc1
-(release candidate, GitHub branch 1.2rc1; continues 1.2beta6)
-
-Ver. 1.2beta6
-(test beta, GitHub branch 1.2beta6; continues 1.2beta5)
-- MULTIWATCH: Cmd+click on a Mac works like Ctrl+click.
-- MULTIWATCH: ATU (AM, SSB, CW) also on the added demodulators: added or dragged, each moves onto its carrier.
-- The waterfall scrolls evenly: rows on an even timeline ~0.1 s behind (as the GRAVES fine waterfall), no more short stops.
-- Eight VFOs (A-H) in two banks of four windows: BANK A-D / BANK E-H keys under the S-meter.
-- SpyServer like SDR#: only the narrow I/Q of the channel + the server's FFT for spectrum and waterfall (~83 kB/s instead
-  of ~3 MB/s, no more stutter); Full IQ and 8 / 16 bit in SETTINGS > VFO > RX CHAIN > Source.
-- Browser audio with an adaptive buffer (0.15-2 s), no stutter on an uneven network link.
-- MULTIWATCH REC SQ: files shorter than 1.5 s are not kept. WEFAX: saved images turned 90 degrees right.
-- Fixes: a shared SpyServer outside the VFO's frequency tunes the VFO into its band (no retry loop); a VFO that becomes
-  a chain owner by APPLY is restarted (chained VFOs got nothing).
-
-Ver. 1.2beta5
-(test beta, GitHub branch 1.2beta5; continues 1.2beta4)
-PROPAGATION
-- AURORA: NOAA aurora map of the northern hemisphere, distance and heading of the oval from the station (Au on 6 m / 2 m).
-- Kp chart: today's forecast no longer drawn as measured; a begun interval shows the Kp measured in it.
-COMPOSITE map
-- Photo of the selected aircraft from Planespotters.net; a click in the list no longer moves the map; STCA prediction 2 min.
-- Maps bar: a right click on a memory renames or deletes it (by Brano).
-ATC speech to text
-- AI · ATC block in SETTINGS > STATION; the text sooner (0.1 s gap, 8 CPU threads).
-- SETTINGS > DEBUG > ATC-AI: the transcripts whole with the callsign and "on the map", Whisper settings (beam, fallback,
-  gap, initial prompt, hotwords); daily log data\logs\atc.
-FR24 receiver
-- Registration, type and model of its aircraft from adsb.fi (ADS-B, COMPOSITE, FR24 layer); one request a minute at most.
-ISM (by Brano)
-- Three more narrow channels at 433.92 MHz with a lower level: about 2-3x more transmissions on test recordings.
-- One shared FFT for all channels: about 42 % -> 10 % of a CPU core.
-CW skimmer
-- SPAN Visible: stations in the whole spectrum shown on the waterfall, up to 64 at once (7-12 % of a CPU core
-  + about 1-2 % per station).
-- CTY column: flag and code of the country of the call.
-MULTIWATCH (MW key)
-- Up to 16 more demodulators in the band of a VFO: Ctrl+click adds / removes, Alt+click mutes, drag moves; FM narrow,
-  AM, LSB, USB, CW with the mode of the VFO, each its own squelch, the audio spread from left to right; MUTE / SOLO list
-  in SETTINGS > VFO > AUDIO. One shared FFT: 1 demodulator ~6 %, 16 ~15-17 % of a CPU core. REC SQ: each
-  demodulator its own file named by its frequency.
-SpyServer server
-- SETTINGS > SPYSERVER: each VFO shares its dongle with SDR#, SDR++ or SDR Console (port 5555 + VFO), each client its
-  own frequency and rate; client control, spectrum display, Airspy directory, router / firewall commands, log
-  data\logs\spyserver. About 1-10 % of a CPU core per client. Not yet tested with real clients.
-Country from the callsign (by the prefix, not the locator)
-- FT8: FROM and TO columns (flag + country code), WSPR: Country column; also in the map popups.
-General
-- Tooltips stay open while the panel under the mouse is drawn again.
-- MEMORIES > CHANNELS in pages of 200 rows: thousands of memories under All groups no longer slow down the whole UI.
-
-Ver. 1.2beta4
-(test beta, GitHub branch 1.2beta4; continues 1.2beta3)
+Ver. 1.2
+(what is new against 1.1; tested in the betas 1.2beta1 ... 1.2beta6 and the release candidate 1.2rc1)
 Main
-- ATC speech to text (AUDIO > ATC, airband AM): a local Whisper model fine-tuned on ATC, subtitle in the AD with the
-  callsigns, the aircraft heard selected on the COMPOSITE map. Optional download in the setup (about 1.7 GB).
-- Local FR24 receiver (SETTINGS > FR24 RECEIVER, TCP 30003): source FR24 on the COMPOSITE map, FR24 in ADS-B.
-- COMPOSITE map: STCA (Short Term Conflict Alert) and multiselect (Alt / Ctrl + click) with the separation of pairs.
-COMPOSITE map
-- ATC radar design in map memory 4; memories keep the look of the aircraft; climb / descent arrow after the FL.
-- New default settings for aircraft (ATC radar look, STCA on); point names of vector maps right under the symbol.
+- Eight VFOs (A-H) in two banks of four windows: BANK A-D / BANK E-H keys under the S-meter; all eight keep running.
+- MULTIWATCH (MW key): up to 32 more demodulators in the band of one VFO, each its own squelch, the audio spread from
+  left to right, REC SQ per demodulator; one shared FFT (16 ~15 %, 32 ~23 % of a CPU core).
+- ATC speech to text (EXPERIMENTAL, still being tuned; WATCH THE CPU): the airband voice written as text by a local
+  Whisper model fine-tuned on ATC, the callsigns matched to the aircraft and selected on the COMPOSITE map, the
+  callsigns of the aircraft around in the prompt. Optional download in the setup (about 1.7 GB).
+- COMPOSITE map: the station's own FR24 receiver as a source, STCA with multiselect, ATC radar design, map memories with
+  the whole look, photo of the selected aircraft.
+- SpyServer both ways: RADIMCOM as a SpyServer server for SDR# / SDR++ / SDR Console, and as a client like SDR#
+  (only the narrow I/Q of the channel + the server's FFT, ~83 kB/s instead of ~3 MB/s).
+- IQ PLAYER: an IQ file plays through a VFO as a virtual dongle (idea of Dano OM1ATS).
+- NAVTEX decoder; GRAVES rebuilt on physics and statistics; CW skimmer over the whole visible spectrum (64 stations).
+- PROPAGATION: aurora oval, the Sun of the day, X-ray flux of 48 h. Own colours of the spectrum / waterfall schemes.
+Receivers and sources
+- Eight VFOs: SDR SOURCES and the SDR setup take up to eight (ports 8441-8448); yellow LED = the shown bank, green LED
+  = an open squelch in the hidden bank. Each VFO is its own process as before.
+- SpyServer client (Full IQ off): the I/Q of the channel only (2x the filter, at least 12 kHz) and the server's FFT;
+  SETTINGS > VFO > RX CHAIN > Source: Full IQ (the old whole band), live I/Q kHz / % arrived / FFT/s, 8 / 16 bit.
+- SpyServer server (SETTINGS > SPYSERVER): each VFO with its own dongle shares it on port 5555 + VFO (A = 5555); each
+  client its own frequency and rate; client control, Follow, spectrum display, Airspy directory, router / firewall
+  commands, log data\logs\spyserver. About 1-10 % of a CPU core per client. Not yet tested with real clients.
+- Browser audio with an adaptive buffer (0.15-2 s): no stutter on an uneven network link.
+- The waterfall scrolls evenly (rows on an even timeline ~0.1 s behind), no more stops or jumps.
+- IQ PLAYER (RECORDINGS > IQ FILE..., or play at an IQ recording): SDR# / SDR++ / HDSDR / RADIMCOM WAV, HackRF /
+  PortaPack .C16 + .TXT, .cu8 / .cs8 / .c16 / .cf32, SigMF; bar with play / pause, seek, LOOP; BACK TO VFO returns
+  the whole earlier setting; a blue blinking IQ in the VFO window.
+MULTIWATCH
+- Ctrl+click (Cmd+click on a Mac) adds / removes, Alt+click mutes, drag moves; FM narrow, AM, LSB, USB, CW with the
+  mode and bandwidth of the first demodulator; each its own filter, ALC and squelch, ATU in AM / SSB / CW.
+- REC SQ: each demodulator its own file named by its frequency (shorter than 1.5 s not kept); REC records the mix.
+- SETTINGS > VFO > AUDIO > MULTIWATCH: level, stereo place, MUTE, SOLO, CLEAR ALL, the measured cost. Nothing runs
+  while it is off (1 demodulator ~6 % of a core, ~10 MB).
+ATC speech to text (EXPERIMENTAL)
+  !!! An experimental feature we are still tuning. Watch the CPU: while a transmission is transcribed Whisper takes
+  !!! several CPU cores at full load (about 40-70 core-seconds per transmission, ~0.9 GB RAM per VFO with ATC on);
+  !!! on a weaker PC the audio of the VFOs may skip - lower THREADS or switch ATC off. See docs\decoders\atc.md.
+- ATC key (AUDIO, AM on 118-137 MHz): each transmission transcribed by a local Whisper model (faster-whisper, CPU,
+  int8, no cloud); subtitle in the AD and the COMPOSITE transcript with the callsigns; the aircraft heard selected on
+  the map. AI - ATC block in SETTINGS > STATION.
+- ADS-B prompt (automatic): the callsigns of the aircraft around, as spoken by the controller, at the end of the prompt
+  (own ADS-B and FR24; adsb.fi within 160 NM after 60 s without any own aircraft); as many as fit after the PROMPT
+  into the 223 tokens Whisper keeps; a text with 3+ of them is noise read as the prompt: dropped.
+- SETTINGS > DEBUG > ATC-AI: START / STOP, LOG data\logs\atc, transcripts with the callsign and the navpoint said (or
+  "on the map"); BEAM, THREADS (1 ... CPU threads, default 8; fewer = safe audio, slower text), FALLBACK (one more try
+  at 0.4 only), NO TIMESTAMPS, ADS-B PROMPT, GAP, PROMPT, HOTWORDS (e.g. the FIR border waypoints); the prompt Whisper got.
+- Transmissions shorter than 1.5 s left out (~8 % less CPU, no callsign lost).
+COMPOSITE map and FR24 receiver
+- Local FR24 receiver (SETTINGS > FR24 RECEIVER, TCP 30003): source FR24 on the COMPOSITE map, FR24 in ADS-B;
+  registration, type and model from adsb.fi (one request a minute at most, only while an aircraft is unknown).
+- STCA (Short Term Conflict Alert, 2 min prediction) and multiselect (Alt / Ctrl + click) with the separation of pairs.
+- ATC radar design in map memory 4; map memories keep the whole look (base map, layers, weather, aircraft, sondes,
+  ships); a right click on a memory renames or deletes it (by Brano).
+- Half zoom steps (wheel and +/-): the map no longer jumps too far.
+- Photo of the selected aircraft from Planespotters.net; a click in the list no longer moves the map; climb / descent
+  arrow after the FL.
+Audio
+- TNF only in AM, SSB and CW: dimmed in the other modes and while there is no notch, with the reason in its tooltip.
+- ATU: a station you tune away from is no longer pulled back.
 GRAVES
-- Size of the meteoroid in the echo detail (line density, magnitude, mass, size); PREV / NEXT only to kept details.
-DAB
-- Magnifier next to the song: search it on Spotify or Apple Music.
-ATU
-- A station you tune away from is no longer pulled back (ATU: kept (station left)).
-RECORD / STATION
+- Rebuilt on physics and statistics (scientific work on meteor radar, bistatic radar, statistical decision, and our own
+  remarks from live echoes): physical bounds per target, Bayes factors with the orbital elements, robust drift
+  (Theil-Sen); slow satellites no longer counted as meteors.
+- A head echo always means a meteor; faint head echoes found along their line (~3.5 dB more sensitive).
+- Decay time tau and the size of the meteoroid in the detail; strong echoes no longer cut short.
+- SAT-TLE far fewer false satellites, weak ones with their real SNR; SAT-LINES: a line drifting 25 Hz/s+ is a satellite.
+- ? page: how each echo is classified; kind tags UNDER / OVER / PLANE / SAT / HEAD; PREV / NEXT in the detail.
+- REC: echoes of chosen kinds as MP3 (optionally IQ and PRE-REC); waterfall grid; the page stays on its VFO.
+Other decoders
+- NAVTEX: SITOR-B on 518 / 490 / 4209.5 kHz and HF MSI, AFC, DX / RX copies, ZCZC ... NNNN, filter, LOG.
+- CW skimmer SPAN Visible: up to 64 stations in the whole spectrum (7-12 % of a core + ~1-2 % per station); CTY column.
+- Country from the callsign prefix: FT8 FROM / TO, WSPR Country, map popups.
+- ISM (by Brano): three more narrow channels at 433.92 MHz (2-3x more transmissions), one shared FFT (42 % -> 10 %).
+- DAB: magnifier next to the song (Spotify / Apple Music). WEFAX: saved images turned 90 degrees right.
+PROPAGATION
+- AURORA: NOAA aurora map, distance and heading of the oval from the station (aurora scatter on 6 m / 2 m).
+- SUN - TODAY: the Sun of the day (SDO HMI, spaceweather.com) beside the aurora map, at most every 3 h (~20 kB).
+- X-ray of the last 48 hours (was 6 h), the peak of each 10 min.
+Page and controls
+- Own colours of the spectrum and waterfall schemes: double click (or right click) on a scheme; RESET.
+- Smaller keys: function keys and BANK / VFO / MUTE / CUE 22 px high, legend 10 px.
+- Tooltips also over disabled keys; they stay open while the panel under the mouse is drawn again.
+- VFO window: SQL dark while the squelch is closed, green only while open.
+- MEMORIES > CHANNELS in pages of 200 rows (thousands of memories no longer slow the UI).
 - PLAY opens the RECORDINGS tab; STATION shows TNF / APF / BIN, RECORDER and REC IQ / PRE-REC in their places.
 Setup
-- Tells that a dongle new to this PC needs Zadig and explains what to do in it; optional ATC speech to text download.
-
-Ver. 1.2beta3
-(test beta, GitHub branch 1.2beta3; continues 1.2beta2)
-GRAVES
-- ? next to i: how each echo is classified (meteor, aircraft, satellite, SAT-TLE, SAT-LINES, FAST), in the look of STATION.
-- Coloured kind tags UNDER / OVER / PLANE / SAT / HEAD in ECHOES, the detail and the ? page.
-- Detail: PREV / NEXT through the echoes the table shows; a head echo outside +-500 Hz shown whole in the upper spectrum.
-
-Ver. 1.2beta2
-(test beta, GitHub branch 1.2beta2; continues 1.2beta1)
-Main
-- IQ PLAYER: an IQ file plays through the current VFO as a virtual dongle (waterfall, demodulation, all decoders);
-  thanks to Dano OM1ATS for the idea.
-- NAVTEX decoder: maritime safety information on 518 / 490 / 4209.5 kHz and the HF MSI frequencies.
-- GRAVES: detection of meteors, satellites and aircraft rebuilt on physics and statistics. Tuning it is demanding: it
-  builds on scientific work (meteor radar, bistatic radar, statistical decision) and on our own remarks from live echoes.
-IQ PLAYER
-- IQ FILE... in RECORDINGS (or play at an IQ recording): SDR# / SDR++ / HDSDR / RADIMCOM WAV, HackRF / PortaPack .C16
-  + .TXT, .cu8 / .cs8 / .c16 / .cf32, SigMF; the rate fitted to the VFO.
-- PLAY switches to SPECTRUM; bar with play / pause, seek, LOOP; BACK TO VFO returns the whole earlier setting.
-- VFO display as usual, only a blue blinking IQ instead of the USB / network icon; STATION shows the virtual dongle.
-NAVTEX
-- SITOR-B (FEC mode B) from the baseband in any mode, AFC, DX / RX copies, messages ZCZC ... NNNN; frequency keys,
-  filter, LOG, in memories and STATION.
-GRAVES
-- Physical bounds per target (aircraft <= ~286 Hz and ~6 Hz/s, satellites >= ~18 Hz/s near the carrier); a drift
-  decides only when beyond the bound by two standard errors.
-- Meteors no longer taken for satellite pieces: Bayes factors of the own drift, the chance of a meteor there (own
-  meteor rate and Doppler, learnt live) and the orbital elements (TLE); tracks made of meteors are not satellites.
-- A head echo always means a meteor; faint head echoes found along their line (track-before-detect), ~3.5 dB more
-  sensitive, under ~1 false head in 1000 echoes.
-- REC: echoes of chosen kinds to RECORDINGS as MP3, optionally IQ of the echo and of the band (PRE-REC); SAVE in the detail.
-- Waterfall grid under the signal; the page stays on the VFO where GRAVES runs.
-- Robust drift (Theil-Sen): a head echo or noise at the ends no longer makes a still trail look drifting.
-- Decay time tau of the trail measured (exponential = underdense), shown in the detail of the echo.
-- Strong echoes no longer cut short (they lifted their own noise floor; their decay looked too fast).
-RECORDINGS
-- GRAVES and PRE-REC files recognised.
-
-Ver. 1.2beta1
-(test beta, GitHub branch 1.2beta1; continues the release 1.1)
-GRAVES
-- Slow satellites (drifting straight 25 Hz/s or more) and their next pieces are no longer counted as meteors.
-- SAT-TLE far fewer false satellites (z 10, median level 1.5 dB); weak satellites show their real SNR (was 6.0 dB).
-- SAT-LINES: a line near the carrier drifting 25 Hz/s or more is a satellite, not an aircraft.
+- Tells that a dongle new to this PC needs Zadig and what to do in it; optional ATC speech to text download.
+Fixes
+- Tooltips of the AUDIO keys disappeared after the mouse was over a key once.
+- A shared SpyServer outside the VFO's frequency tunes the VFO into its band (no retry loop).
+- A VFO that becomes a chain owner by APPLY is restarted (chained VFOs got nothing).
+- Kp chart: today's forecast no longer drawn as measured.
+- Map memories kept only a part of the map settings.
 
 Ver. 1.1
 (what is new against 1.0)
