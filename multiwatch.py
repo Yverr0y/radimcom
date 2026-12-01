@@ -2,8 +2,12 @@
 
 Ctrl+click in the spectrum or waterfall adds a demodulator on that frequency (Ctrl+click near one removes it), up to
 MAX per VFO. They all use the mode and bandwidth of the VFO's own (first) demodulator and follow it when it changes.
-Decoders, recordings for decoders, scanner, ATU, DNR, NF, HUM and NTH EXP stay on the first demodulator only; the
+Decoders, recordings for decoders, scanner, DNR, NF, HUM and NTH EXP stay on the first demodulator only; the
 others get their own channel filter, AGC (ALC, LIM) and a squelch with the level of the first one.
+
+ATU (with the VFO's ATU key on, in AM, LSB, USB and CW): a demodulator added or dragged listens to its own channel as
+the first one does (autotune.py, the same estimators and times) and moves onto the carrier it finds. One short FFT
+analysis per added / moved demodulator, nothing while none listens.
 
 Cost: one FFT of the whole dongle block (overlap-save, the same method as the MULTI mode of sonde.py) is shared by all
 added demodulators; each of them takes only the bins around its frequency with a small inverse FFT (4096 points at
@@ -21,6 +25,7 @@ import time
 import numpy as np
 import scipy.fft as sfft
 
+import autotune
 import sdr
 
 MAX = 16                     # demodulators added to one VFO (besides the first one)
@@ -81,11 +86,14 @@ class _Demod:
         self.inband = False
         self.phase = 0.0
         self.rot = None              # (step, rotation over one block) of the fine shift
+        self.atu = None              # autotune.AutoTune of this demodulator (made at its first ATU job)
 
 
 class MultiWatch:
     def __init__(self, rx):
         self.rx = rx
+        self.atu_want = {}           # id -> the Hz a drag started from (None for a click): an ATU job to start
+        self.atu_done = []           # (id, old Hz, new Hz) from the ATU threads, applied in the receiver thread
         self.chz = None
         self.demods = []
         self.fs = None
@@ -136,17 +144,28 @@ class MultiWatch:
                 if m["solo"] == near["hz"]:
                     m["solo"] = None
             elif len(m["ch"]) < MAX and abs(hz - self.rx.cfg["tune_hz"]) > tol:
-                m["ch"].append({"hz": hz, "mute": False, "id": self._next_id(m)})
+                i = self._next_id(m)
+                m["ch"].append({"hz": hz, "mute": False, "id": i})
                 m["ch"].sort(key=lambda d: d["hz"])
                 m["on"] = True
+                self.atu_want[i] = None
         if "mw_move" in changes:                     # dragged in the spectrum: the same demodulator, another frequency
             mv = changes["mw_move"]
             d = next((x for x in m["ch"] if x["id"] == mv["id"]), None)
             if d is not None:
-                if m["solo"] == d["hz"]:
-                    m["solo"] = mv["hz"]
-                d["hz"] = mv["hz"]
-                m["ch"].sort(key=lambda x: x["hz"])
+                self._move(m, d, mv["hz"])
+                self.atu_want[d["id"]] = mv.get("from")
+        if changes.get("mw_atu"):                    # ATU results (from its threads, through Receiver.update)
+            while self.atu_done:
+                i, old, new = self.atu_done.pop(0)
+                d = next((x for x in m["ch"] if x["id"] == i and x["hz"] == old), None)
+                if d is None:                        # removed or moved meanwhile: the result is old
+                    continue
+                near, _ = self._near(new)
+                if abs(new - self.rx.cfg["tune_hz"]) < autotune.LEFT_HZ or (near is not None and near is not d
+                                                                           and abs(near["hz"] - new) < autotune.LEFT_HZ):
+                    continue                         # the carrier of the first or another demodulator: stay
+                self._move(m, d, float(new))
         if "mw_mute" in changes:
             near, _ = self._near(float(changes["mw_mute"]))
             if near is not None:
@@ -160,6 +179,32 @@ class MultiWatch:
                 m["solo"] = near["hz"] if near is not None else None
         if changes.get("mw_clear"):
             m["ch"], m["solo"] = [], None
+
+    @staticmethod
+    def _move(m, d, hz):
+        if m["solo"] == d["hz"]:
+            m["solo"] = hz
+        d["hz"] = hz
+        m["ch"].sort(key=lambda x: x["hz"])
+
+    def _atu_result(self, ident, old, new):
+        """AutoTune.done of a demodulator (its analysis thread): handed to the receiver thread."""
+        self.atu_done.append((ident, old, new))
+        self.rx.update({"mw_atu": True})
+
+    def _atu_jobs(self, mode, center):
+        """Starts the wanted ATU jobs (ATU key on, a mode it knows), cancels the running ones when ATU is off."""
+        on = bool(self.rx.cfg.get("autotune")) and mode in autotune.MODES
+        want, self.atu_want = self.atu_want, {}
+        for d in self.demods:
+            if not on:
+                if d.atu is not None and d.atu.active:
+                    d.atu.cancel()
+                continue
+            if d.id in want:
+                if d.atu is None:
+                    d.atu = autotune.AutoTune(lambda old, new, i=d.id: self._atu_result(i, old, new))
+                d.atu.start(mode, d.hz, center, want[d.id])
 
     def _sync(self, fs):
         """The demodulators to the list in the settings (kept where the frequency stays, new ones created)."""
@@ -184,6 +229,7 @@ class MultiWatch:
         if self.running or self.chz is not None:
             self.running, self.chz, self.demods, self.fs = False, None, [], None
             self.ms, self.norm = 0.0, 1.0
+        self.atu_want = {}
 
     def _gate(self, d, sub_db, level, n):
         """The squelch of an added demodulator: as the first one's (per part of a block, 2 dB hysteresis, hang),
@@ -230,6 +276,7 @@ class MultiWatch:
         self.chz.frame(iq)
         c, m = rx.cfg, self.cfg()
         center = c["center_hz"]
+        self._atu_jobs(mode, center)
         n = len(audio)
         main = audio if audio.ndim == 1 else audio.mean(axis=1)
         level = rx.squelch_level(mode)
@@ -266,6 +313,8 @@ class MultiWatch:
                     d.rot = (step, np.exp(1j * step * np.arange(n)).astype(np.complex64))
                 y = y * d.rot[1] * np.complex64(np.exp(1j * d.phase))
                 d.phase = (d.phase + step * n) % (2 * np.pi)
+            if d.atu is not None and d.atu.active:
+                d.atu.feed(y, rate, d.hz, mode)      # ATU: its channel, as the first one's baseband
             ch = d.chan
             sdr.channel_setup(ch, c, mode, bw)
             ch.nr_on = ch.notch_on = ch.hum_on = ch.exp_on = False   # the costly / tuned ones: first demodulator only
@@ -312,6 +361,14 @@ class MultiWatch:
 
     # --- the state for the browser ---
 
+    @staticmethod
+    def _atu_info(d):
+        """The last ATU job of a demodulator: {"state": listen / done / none / left, "shift_hz", "how"}, or None."""
+        if d is None or d.atu is None:
+            return None
+        r = d.atu.info()
+        return {"state": r.get("state") or "", "shift_hz": r.get("shift_hz"), "how": r.get("how")} if r.get("state") else None
+
     def info(self):
         c = self.rx.cfg
         m = self.cfg()
@@ -324,7 +381,7 @@ class MultiWatch:
             d = live.get(x["hz"])
             ch.append({"id": x["id"], "hz": x["hz"], "mute": bool(x["mute"]), "open": bool(d and d.open and d.inband),
                        "db": round(d.db, 1) if d else None, "in": bool(d.inband) if d else None,
-                       "pan": round(pans.get(x["hz"], 0.0), 2)})
+                       "pan": round(pans.get(x["hz"], 0.0), 2), "atu": self._atu_info(d)})
         return {"on": bool(m["on"]), "max": MAX, "ch": ch, "solo": m["solo"],
                 "ok": mode in MODES and not (mode == "FM" and bw > sdr.FM_NARROW_MAX),
                 "running": self.running, "main_pan": round(pans.get("main", 0.0), 2),
@@ -343,9 +400,10 @@ def parse(body):
     if "mw_solo" in body:
         v = body["mw_solo"]
         ch["mw_solo"] = v if v in (None, "main") else float(v)
-    if "mw_move" in body:                            # {"id": demodulator id, "hz": new frequency}
+    if "mw_move" in body:                            # {"id": demodulator id, "hz": new frequency, "from": drag start Hz}
         v = body["mw_move"]
         if not isinstance(v, dict):
             raise ValueError("mw_move must be {id, hz}")
-        ch["mw_move"] = {"id": int(v.get("id")), "hz": float(v.get("hz"))}
+        ch["mw_move"] = {"id": int(v.get("id")), "hz": float(v.get("hz")),
+                         "from": float(v["from"]) if v.get("from") is not None else None}
     return ch

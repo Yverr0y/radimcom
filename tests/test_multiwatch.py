@@ -108,7 +108,7 @@ class MultiWatchTest(unittest.TestCase):
         import recorder
         if recorder.lameenc is None:
             self.skipTest("lameenc not installed")
-        n = 12800                                            # 0.4 s at 32 kHz: longer than SESSION_MIN_S
+        n = 25600                                            # 0.8 s at 32 kHz: two blocks are longer than MW_MIN_S
         loud = (np.sin(np.arange(n) * 0.3) * 8000).astype("<i2").repeat(2).tobytes()
         quiet = bytes(len(loud))
         with tempfile.TemporaryDirectory() as d:
@@ -139,6 +139,30 @@ class MultiWatchTest(unittest.TestCase):
         self.assertEqual(len(main), len(silent) * 4)         # 16-bit stereo
         self.assertEqual([p[:2] for p in parts], [(rx.cfg["mw"]["ch"][0]["id"], CENTER - 200_000)])
         self.assertIsNone(mw.rec_parts())                    # an out-of-band block after it gets nothing old
+
+    def test_atu_moves_onto_the_am_carrier(self):
+        import time
+        rx = FakeRx("AM", 8000)
+        rx.cfg["autotune"] = True
+        pending = []
+        rx.update = pending.append                           # Receiver.update: applied before the next block
+        mw = multiwatch.MultiWatch(rx)
+        car = -200_000.0
+        mw.apply({"mw_click": CENTER + car + 400})
+        rng = np.random.default_rng(4)
+        silent = np.zeros(S // sdr.DECIM, np.float32)
+        for i in range(30):
+            t = (np.arange(S) + i * S) / FS
+            x = 0.05 * (1 + 0.6 * np.sin(2 * np.pi * 900 * t)) * np.exp(2j * np.pi * car * t)
+            x = (x + 0.002 * (rng.standard_normal(S) + 1j * rng.standard_normal(S))).astype(np.complex64)
+            while pending:
+                mw.apply(pending.pop(0))
+            mw.process(x, silent, "AM", 8000, 0.0, False)
+            if rx.cfg["mw"]["ch"][0]["hz"] != CENTER + car + 400:
+                break
+            time.sleep(0.01)                                 # the analysis runs in its own thread
+        self.assertAlmostEqual(rx.cfg["mw"]["ch"][0]["hz"], CENTER + car, delta=5)
+        self.assertEqual(mw.info()["ch"][0]["atu"]["state"], "done")
 
     def test_parse(self):
         self.assertEqual(multiwatch.parse({"mw_click": "145000000", "mw_on": 1, "mw_solo": None}),

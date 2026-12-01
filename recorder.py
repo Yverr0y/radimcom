@@ -38,6 +38,7 @@ QUALITY = 2           # LAME: 2 = high quality (about 2 % of one CPU core per re
 MAX_FILE_S = 15 * 60  # cont: longer recordings continue in the next file
 SESSION_HOLD_S = 1.0  # squelch: a closed squelch ends the session after this long, so a short dip does not split it
 SESSION_MIN_S = 0.3   # squelch: a shorter session is a noise burst, its file is deleted
+MW_MIN_S = 1.5        # MULTIWATCH REC SQ: a shorter file is deleted (it would be listed as 0 s)
 SILENCE_PEAK = 1      # 16-bit samples: a block up to this level is silence (a closed squelch gives exactly 0)
 QUEUE_BLOCKS = 256    # about 16 s of audio
 SCAN_KBPS = 64        # MP3 of the scanner (scanner.REC_KBPS, mono): for the length of a scan file
@@ -191,8 +192,9 @@ def safe_name(text):
 class Track:
     """One recording. Only the recorder's thread touches the open file; `on` is the switch from outside."""
 
-    def __init__(self, gated, folder, split_hz=False):
+    def __init__(self, gated, folder, split_hz=False, min_s=SESSION_MIN_S):
         self.gated = gated
+        self.min_s = min_s            # gated: a shorter file is deleted when it closes
         self.split_hz = split_hz      # MULTIWATCH: another frequency (a dragged demodulator) starts a new file
         self.hz = None
         self.folder = folder          # callable: the root folder of the recordings (the file goes to its YYYY/MM/DD)
@@ -271,7 +273,7 @@ class Track:
                 out.write(enc.flush())
         finally:
             out.close()
-        if self.gated and enc is not RAW and frames < SESSION_MIN_S * self.rate:
+        if self.gated and enc is not RAW and frames < self.min_s * self.rate:
             os.remove(self.path)
             self.file = ""
         else:
@@ -382,6 +384,8 @@ class Recorder:
                         t.write_mp3(block[1], block[2], "DAB", block[3])
                     elif block:
                         pcm = mw[0] if mw and kind == "squelch" else block[0]
+                        if kind == "squelch" and t.enc is None:
+                            t.min_s = MW_MIN_S if mw else SESSION_MIN_S   # the first MULTIWATCH demodulator too
                         t.write(pcm, *block[1:4])
                     else:
                         t.idle()
@@ -400,7 +404,7 @@ class Recorder:
                 seen.add(ident)
                 t = self.mw_tracks.get(ident)
                 if t is None:
-                    t = self.mw_tracks[ident] = Track(True, lambda: self.folder, split_hz=True)
+                    t = self.mw_tracks[ident] = Track(True, lambda: self.folder, split_hz=True, min_s=MW_MIN_S)
                     t.on = True
                 try:
                     t.write(pcm, rate, hz, mode)

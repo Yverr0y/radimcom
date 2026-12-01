@@ -40,7 +40,7 @@ function drawMwMarks(ctx, w, h, spectrum) {
     ctx.beginPath(); ctx.moveTo(xm, 0); ctx.lineTo(xm, h); ctx.stroke();
     ctx.setLineDash([]);
     if (spectrum) {
-      const label = String(i + 2) + (c.mute ? "M" : "");
+      const label = String(i + 2) + (c.mute ? "M" : "") + (mwAtuListen(c) ? " ATU" : "");
       const tw = Math.max(14, ctx.measureText(label).width + 6), y = h - 16;
       ctx.beginPath(); ctx.roundRect(xm - tw / 2, y, tw, 13, 3);
       if (c.open) { ctx.fillStyle = col; ctx.fill(); ctx.fillStyle = "#0a0d12"; }
@@ -49,6 +49,18 @@ function drawMwMarks(ctx, w, h, spectrum) {
     }
   });
   ctx.restore();
+}
+
+function mwAtuListen(c) { return !!(c && c.atu && c.atu.state === "listen"); }
+
+/** The last ATU result of an added demodulator, as the passband label of the first one shows it. */
+function mwAtuTxt(c) {
+  const a = c && c.atu;
+  if (!a || a.state === "listen") return "";
+  if (a.state === "none") return "ATU: no signal";
+  if (a.state === "left") return "ATU: the station it left, stays";
+  const s = a.shift_hz || 0;
+  return `ATU ${s > 0 ? "+" : s < 0 ? "−" : ""}${Math.abs(s)} Hz${a.how ? ` (${a.how})` : ""}`;
 }
 
 function mwNear(f) {
@@ -64,7 +76,7 @@ function mwNear(f) {
  *  Returns true when MULTIWATCH took the click. */
 function mwPointer(e, f, spectrum) {
   if (!st || !st.mw) return false;
-  if (e.ctrlKey) {
+  if (e.ctrlKey || e.metaKey) {   // ⌘ on a Mac: Ctrl+click there is the right click (context menu)
     if (!st.mw.ok) { adError(`MULTIWATCH: not in ${st.mode} (FM narrow, AM, LSB, USB, CW)`); return true; }
     const near = mwNear(f);
     if (!near && st.mw.ch.length >= st.mw.max) { adError(`MULTIWATCH: ${st.mw.max} demodulators at most`); return true; }
@@ -97,7 +109,7 @@ function mwAt(x, w) {
 
 /** Pointer down in the spectrum on an added demodulator (no Ctrl / Alt / Shift): the drag that moves it, or null. */
 function mwGrab(e, r) {
-  if (e.ctrlKey || e.altKey || e.shiftKey) return null;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return null;
   const c = mwAt(e.clientX - r.left, r.width);
   return c ? { mw: c.id, x0: e.clientX, hz0: c.hz, tune0: st.tune_hz, moved: false } : null;
 }
@@ -115,7 +127,7 @@ function mwDragMove(drag, e, r) {
   clearTimeout(mwDragTimer);
   mwDragTimer = setTimeout(() => { mwDrag = null; drawOverlays(); }, 700);
   drawOverlays();
-  send({ mw_move: { id: drag.mw, hz } });
+  send({ mw_move: { id: drag.mw, hz, from: drag.hz0 } });   // from: ATU does not pull it back onto the station it left
 }
 
 function mwPanTxt(p) {
@@ -131,7 +143,7 @@ function renderMw() {
   key.disabled = !m.ok;
   key.classList.toggle("on", m.ok && m.on && m.ch.length > 0);
   const sig = JSON.stringify([m.ch.map((c) => [c.hz, c.mute]), m.solo, st.tune_hz]);
-  const dyn = JSON.stringify([m.on, m.ok, m.ch.map((c) => [c.open, c.in])]);
+  const dyn = JSON.stringify([m.on, m.ok, m.ch.map((c) => [c.open, c.in, mwAtuListen(c)])]);
   if (sig !== mwSig) {
     mwSig = sig;
     const row = (n, hz, col, id, mute, solo) =>
@@ -151,8 +163,11 @@ function renderMw() {
     const open = id === "main" ? st.squelch_open : c && c.open;
     const out = c && c.in === false;
     const dbCell = tr.querySelector(".mw-db");
-    dbCell.textContent = out ? "out" : db == null ? "–" : `${Math.round(db)} dB`;
-    dbCell.title = out ? "Outside the band the dongle receives now" : "Channel level (dBFS)";
+    const listen = mwAtuListen(c);
+    dbCell.textContent = out ? "out" : listen ? "ATU…" : db == null ? "–" : `${Math.round(db)} dB`;
+    dbCell.title = out ? "Outside the band the dongle receives now" : listen ? "ATU listens for the carrier" : "Channel level (dBFS)";
+    const fCell = tr.querySelector(".mw-f"), at = mwAtuTxt(c);
+    fCell.title = fCell.textContent + " MHz" + (at ? ` · ${at}` : "");
     tr.classList.toggle("mw-open", !!open && m.running);
     tr.querySelector(".mw-pan").textContent = m.running ? mwPanTxt(id === "main" ? m.main_pan : c && c.pan) : "";
   }
