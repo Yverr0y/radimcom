@@ -42,8 +42,8 @@ UPSAMPLED_KEEP = 0.85 # an upsampled band (a narrow SpyServer): the part of it s
 # (measured on an Airspy HF+ server at FFT_DB_OFFSET -40 and 23 Hz bins: noise byte ~79 = -90 dB)
 SPY_FFT_CAL = -137.0
 WF_SEGMENTS = READ_SAMPLES // WF_FFT   # = waterfall rows per block: one row per FFT, not their average (as SDR#)
-ZOOMS = (1, 2, 4, 8, 16, 32, 64)   # at 16× the section has exactly WF_BINS points of the fine FFT (32×: doubled)
-WF_FFT2 = 2 * WF_FFT  # 64×: a finer FFT (23 Hz/point at 1.536 MS/s, 3 segments with 50 % overlap), only when needed
+ZOOMS = (1, 2, 4, 8, 16, 32, 64)   # at 16× the section has exactly WF_BINS points of the fine FFT
+WF_FFT2 = 2 * WF_FFT  # 32× / 64×: a finer FFT (23 Hz/point at 1.536 MS/s, 3 segments with 50 % overlap), only when needed
 WF_DB_MIN = -130.0
 WF_DB_STEP = 0.5
 MODES = ("AM", "FM", "WFM", "LSB", "USB", "CW", "DSD", "DRM")
@@ -2793,7 +2793,7 @@ class Receiver:
                                    max(self.gains) if self.gains else None)
 
         def to_rows(p):
-            """(rows, points) power -> WF_BINS bytes per row; fewer points (64×) are repeated."""
+            """(rows, points) power -> WF_BINS bytes per row; fewer points (64×: 1024) are repeated."""
             n = p.shape[1]
             if n < WF_BINS:
                 p = np.repeat(p, WF_BINS // n, axis=1)
@@ -2813,7 +2813,7 @@ class Receiver:
             rows[:, oob[1]:] = oob[2]
         if spurs:
             rows *= self.spur_mask
-        if 2 * span_bins < WF_BINS and srv_rows is None:   # 64×: finer FFTs (at 32× the coarse points are doubled)
+        if span_bins < WF_BINS and srv_rows is None:   # 32× / 64×: finer FFTs (32×: 1 : 1, 64×: each point doubled)
             section = self._fine_section(iq, start, span_bins, spurs)
         else:
             section = rows[:, start:start + span_bins]
@@ -2821,11 +2821,11 @@ class Receiver:
         view_center = lo_edge + (start + span_bins / 2) * bin_hz
         # Zoomed in: also coarse lines of the whole band, so the browser can show the history of the parts hidden
         # by the zoom when zooming out. At 1× the line itself is the whole band.
-        full = to_rows(rows[:len(section)]) if zoom > 1 else None     # as many as the section (64×: 3)
+        full = to_rows(rows[:len(section)]) if zoom > 1 else None     # as many as the section (32× / 64×: 3)
         self.on_row(to_rows(section), view_center, span_bins * bin_hz, full, c["center_hz"], self.fs, len(section))
 
     def _fine_section(self, iq, start, span_bins, spurs):
-        """64×: the section has fewer points of the WF_FFT spectrum than half the waterfall line, so it is taken
+        """32× / 64×: the section has fewer points of the WF_FFT spectrum than the waterfall line, so it is taken
         from WF_FFT2 spectra (Hann, 50 % overlap, one row each: 3 a block) instead of stretching the coarse points.
         Sine-normalised like the coarse one: a carrier keeps its level, the noise per point is 3 dB lower."""
         k = WF_FFT2 // WF_FFT
