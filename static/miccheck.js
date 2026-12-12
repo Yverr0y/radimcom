@@ -7,11 +7,24 @@ var micChkTimer = null;
 var micChkOwnTest = false;          // CHECK started TEST itself: it ends it too
 var micChkLast = { d: null, eq: [0, 0, 0, 0, 0] };   // the last state and the EQ the faders show
 var micChkDrag = false;             // a fader is held: the polling does not move it
+// The saved EQs ("eq" of data\mictx.json: {microphone: [dB]}), shown while no microphone is open (the server knows
+// which microphone is this page's only once it was opened, e.g. after a restart): read again each time it is needed.
+var micChkSaved = null;
+
+/** {name, eq} saved for the Input chosen in MIC TX AUDIO (or the only one saved), null when none fits. */
+function micChkSavedEq() {
+  const all = micChkSaved || {}, names = Object.keys(all);
+  const sel = $("micTxDev"), lbl = sel && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : "";
+  const name = all[lbl] ? lbl : names.length === 1 ? names[0] : "";
+  return name ? { name, eq: all[name] } : null;
+}
 
 async function micChkLoad() {
   let d = null;
   try {
     d = await rigApi("/api/miccheck");
+    if (d.mic_now) micChkSaved = null;
+    else if (!micChkSaved) micChkSaved = ((await rigApi("/api/mictx/settings")).cfg || {}).eq || {};
     micChkRender(d);
   } catch (e) { micChkMsg(e.message, true); }
   const running = d && ["run", "analyse"].includes(d.state);
@@ -43,11 +56,13 @@ function micChkRender(d) {
   st.textContent = running ? `${d.state.toUpperCase()} ${Math.round(d.seconds)} / ${d.of} s` : d.state === "error" ? "ERROR" : "";
   st.classList.toggle("err", d.state === "error");
   micChkMsg(d.msg, d.state === "error");
-  set("micChkMic", (r && r.mic) || d.mic_now || "— (open the microphone: CHECK or TEST)");
+  const saved = d.mic_now ? null : micChkSavedEq();
+  set("micChkMic", (r && r.mic) || d.mic_now || (saved ? `${saved.name} · not open` : "— (open the microphone: CHECK or TEST)"));
   set("micChkLevel", r ? `${r.active_db} dBFS · peak ${r.peak_db} · SNR ${Math.round(r.active_db - r.noise_db)} dB · ${r.speech_s} s` : "—");
   const proposed = !!(r && !r.applied && r.mic === d.mic_now);
-  const eq = proposed ? r.eq : d.eq_now;
-  set("micChkEq", proposed ? "proposed · APPLY keeps it" : eq ? "in use" : d.mic_now ? "none (flat)" : "—");
+  const eq = proposed ? r.eq : d.eq_now || (saved && saved.eq);
+  set("micChkEq", proposed ? "proposed · APPLY keeps it" : d.eq_now ? "in use"
+    : saved ? `saved ${saved.eq.map(micChkDb).join(" / ")} dB · TEST opens it to change` : d.mic_now ? "none (flat)" : "—");
   const su = r && r.setup;
   micChkLast = { d, eq: eq || [0, 0, 0, 0, 0], treble: proposed && su ? su.ssb.treble_db : d.treble_now || 0 };
   set("micChkSsb", su ? `Comp ${su.ssb.comp_db} · Clip ${su.ssb.clip_db} · Treble ${micChkDb(su.ssb.treble_db)} · talk ${micChkDb(su.ssb.gain_db)} dB` : "—");

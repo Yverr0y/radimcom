@@ -35,8 +35,56 @@ Test beta (GitHub branch `1.4beta4`; continues 1.4beta3).
   Export **Cabrillo 3.0** and **EDI** (REG1TEST) per band. Every valid QSO is also in HAMLOG. Countries / zones from
   cty.dat (AD1C, CTY ⟳ downloads it). Cost: nothing in the background; the score 30 ms after a change at 2 000 QSOs
   (0.6 ms cached), 4 ms per typed call, cty.dat ~1 MB. F-keys not tried on the air yet. See [HAMLOG](docs/hamlog.md).
+- **DVK – digital voice keyer** (DVK key over PTT; A: TX group, B: TX CONTROL): recorded voice messages sent by the
+  FT-897 through the MIC TX chain (Comp, Clip, Treble, the EQ of the microphone, FM tones), at the MIC TX level, so a
+  change of MIC TX AUDIO changes the DVK too. Click = send the message marked KEY; right click = **DVK LOOP** (the
+  message again after a pause, 1–120 s, until DVK, PTT or SPACE, at most 10 min). Recordings (up to 20, 60 s each, a
+  name and a description typed by hand) in the own page **SETTINGS › TRANSCEIVER › DVK**, with **PLAY** as MIC, USB,
+  LSB, FM or AM sound it (nothing transmitted). MIC is armed for the message when it was not. USB, LSB and FM only.
+  Kept in `data\dvk\`. Cost: nothing while idle, 2.8 % of one core while sending. Not tried on the air yet.
+- **CW TX (experimental)** (DECODERS › CW › CW TX): typed text sent as Morse by the FT-897 of the VFO, 5–45 WPM, as a
+  keyed audio tone into the DATA input (DIG): on the air one carrier keyed on and off, as CW from the key jack. Marks
+  rise and fall in 5 ms (raised cosine, no key clicks), the level stays below the ALC. TX at the VFO's frequency or at
+  the station the CW decoder follows, reached by the tone alone (~−1.2 … +1.25 kHz around a CW VFO) without retuning
+  the radio. Prosigns `<AR> <SK> <BT> <KN>`. Not QSK: PTT stays keyed for the whole text. STOP ends the mark with its
+  normal fall. Cost: nothing while off, ~0.3 % of one core armed, +0.3 % while sending.
 
 ### Changes
+
+#### Layout B
+
+- **TOOLS group** (between RECORD and TX CONTROL): HAMLOG | SETTINGS, COM | COD. **AI group** right of DIGI with the ATC
+  key; the decoders group is now **DEC** (one key wide).
+- **COMPOSITE DECODER tab** (COD key; in layout A in DECODE): the decoders of all VFOs joined, a page per kind in the
+  tree of the DECODERS categories. ADS-B and ISM are placeholders for now; `static/cod.js` holds the template for
+  contributors' pages. The COMPOSITE tab is renamed **COMPOSITE MAP**. No cost while the tab is closed.
+
+#### Spectrum and waterfall
+
+- **Zoom 32×** takes its points from the finer FFT (65536 points, 23 Hz per point at 1.536 MS/s) as 64× did: 2048
+  real points instead of the 47 Hz points doubled. At 32× and 64× the waterfall has 3 rows per block (~35 per second)
+  instead of 4. Cost: +~1.5 % of one core per VFO (benchmark), only while the zoom is 32× or 64×.
+
+#### Transceiver (FT-897)
+
+- **HIGH SWR** ends TX only when 3 quick re-reads confirm it: keyed CW gave single garbled status bytes (HIGH SWR,
+  split on, not keyed) with a good SWR. A real high SWR stays and is confirmed within ~0.1 s.
+- **TX MON** (key beside DVK, which is now half wide; A: TX group, B: TX CONTROL): this page plays the audio going
+  to the radio's DATA input while it is sent (FT8, MIC, DVK, TUNE), after all the processing and levels of RADIMCOM,
+  ~0.4 s late (headphones). LSB voice, sent turned over, is turned back as spoken. Volume in SETTINGS › FT-897 › AUDIO
+  › TX MON, −20 … +30 dB, kept by the browser. Cost: nothing while off or while nothing is sent; on and sending
+  measured 17 µs per 10 ms block (~0.2 % of one core) on the server, ~10 small requests a second, ~25 KB.
+- **SETTINGS › FT-897 in three sub-pages:** CAT (follow, port, PTT, calibration, repeater shifts; RADIO), FT8 (FT8 TX
+  AUDIO, HUNT) and AUDIO (TX MON, MIC TX AUDIO, BW TEST, MIC CHECK), each the whole width of the tab. In AUDIO the
+  blocks are one under the other with bigger graphs: the MIC TX sliders in two columns with the TEST spectrum beside
+  them, the BW TEST and MIC CHECK graphs half the width and 120 px high; graphs are drawn again when the width changes.
+- **MIC CHECK** shows the saved EQ of the chosen microphone also before the microphone is opened (after a restart the
+  faders stood at 0 although the EQ was kept and used).
+
+#### Decoders
+
+- **FT8**: the audio waterfall works also on a VFO without the radio (RX only); without the radio no TX / RX marks
+  and no click to set them.
 
 #### HAMLOG
 

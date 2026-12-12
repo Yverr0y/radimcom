@@ -12494,7 +12494,7 @@ function setSubOpened(name) {
   if (name === "" && !document.querySelector('[data-set-panel="mqtt"]').hidden) setTimeout(mqttSetStart);   // MQTT (mqttwx.js)
   if (name === "" && !document.querySelector('[data-set-panel="wx"]').hidden) setTimeout(wxSetStart);   // WEATHER (wxset.js)
   if (name === "" && !document.querySelector('[data-set-panel="spy"]').hidden) setTimeout(spyStart);   // SPYSERVER (spyshare.js)
-  if (name === "" && !document.querySelector('[data-set-panel="rig"]').hidden) setTimeout(rigSetStart);   // FT-897 (rig.js)
+  if (name.startsWith("rig:")) setTimeout(() => { if (!rigTimer) rigSetStart(); });   // FT-897 › CAT / FT8 / AUDIO (rig.js): loaded when opened, not on each sub-page
   if (name === "" && !document.querySelector('[data-set-panel="src"]').hidden) setTimeout(srcsStart);  // SDR SOURCES
 }
 /** The rotor settings (RCTRL › SETTINGS; SETTINGS › GENERAL › ROTOR until 1.0beta2) are on the screen. */
@@ -12613,6 +12613,8 @@ for (const b of document.querySelectorAll("[data-set-sub]")) {
   if (logsSub && document.querySelector(`[data-set-sub="${logsSub}"]`)) showSetSub(logsSub);
   const dbgSub = recall("setSub_dbg");
   if (dbgSub && document.querySelector(`[data-set-sub="${dbgSub}"]`)) showSetSub(dbgSub);
+  const rigSub = recall("setSub_rig");   // SETTINGS › FT-897 › CAT / FT8 / AUDIO
+  if (rigSub && document.querySelector(`[data-set-sub="${rigSub}"]`)) showSetSub(rigSub);
   showSetTab(t === "vfo" || (oldTab && oldTab.startsWith("vfo:")) ? "vfo" : t === "my" || t === "sta" || t === "rtl" || t === "logs" || t === "src" || t === "dbg" ? t
     : !t || t === "home" ? "home" : "gen");   // "home" = the category panels (setcat.js)
 }
@@ -15931,6 +15933,17 @@ function setCue(v, on) {
 
 // (the CUE key of the AUDIO group is gone since 1.0beta2: CUE of each VFO is the key under its VFO window)
 
+const LOWLAT_FLOOR = 0.06;   // s: the smallest browser buffer in low latency (pumpStream)
+/** Low latency for the audio of receiver `base`: the page comes from this computer or the LAN, and the VFO's dongle
+ *  is local (a SpyServer or rtl_tcp source comes in bursts: the large buffer stays). */
+function audioLowLatency(base) {
+  const h = location.hostname;
+  if (!(h === "localhost" || h === "[::1]" || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(h))) return false;
+  const v = vfos.find((x) => x.base === base);
+  const s = v ? v.st : base === vbase ? st : null;
+  return !(s && (s.driver === "spyserver" || s.driver === "rtltcp"));
+}
+
 /** Reads the stream and schedules playback; returns true if the stream was stopped on purpose. */
 async function pumpStream(ctx, base, me, isMain) {
   const { gain, ctrl } = me;
@@ -15961,22 +15974,40 @@ async function pumpStream(ctx, base, me, isMain) {
         for (let i = 0; i < n; i++) ch[i] = dv.getInt16(i * frame + c * 2, true) / 32768;
       }
       const now = ctx.currentTime;
-      // Adaptive buffer against dropouts (as the SpyServer source of SDR#): 150 ms; each time the sound ran dry (the
-      // samples come in bursts, e.g. a SpyServer over the internet) it grows by 250 ms up to 2 s, after 30 s without a
-      // dropout it shrinks by 50 ms. If latency builds up over the buffer, a bit is dropped.
-      if (me.jbuf == null) { me.jbuf = 0.15; me.calmAt = now; }
-      if (me.playTime < now + 0.03) {
-        if (me.playTime) { me.jbuf = Math.min(2, me.jbuf + 0.25); me.calmAt = now; }
-        me.playTime = now + me.jbuf;
-      } else if (now - me.calmAt > 30 && me.jbuf > 0.15) {
-        me.jbuf = Math.max(0.15, me.jbuf - 0.05); me.calmAt = now;
+      if (me.jbuf == null) { me.low = audioLowLatency(base); me.jbuf = me.low ? LOWLAT_FLOOR : 0.15; me.calmAt = now; }
+      let speed = 1;
+      if (me.low) {
+        // Low latency (this computer or the LAN, a local dongle; TX monitoring): 60 ms, the jitter of the 64 ms blocks
+        // of the server itself (~35 ms); a dropout adds 40 ms (up to 0.5 s), 5 s without one takes 20 ms off. Audio
+        // over the buffer (the page stalled, a burst came after it): over +0.15 s (above the usual jitter) dropped,
+        // a smaller surplus played 5 % faster until gone (no click).
+        if (me.playTime < now + 0.02) {
+          if (me.playTime) { me.jbuf = Math.min(0.5, me.jbuf + 0.04); me.calmAt = now; }
+          me.playTime = now + me.jbuf;
+        } else if (now - me.calmAt > 5 && me.jbuf > LOWLAT_FLOOR) {
+          me.jbuf = Math.max(LOWLAT_FLOOR, me.jbuf - 0.02); me.calmAt = now;
+        }
+        const ahead = me.playTime - now;
+        if (ahead > me.jbuf + 0.15) continue;
+        if (ahead > me.jbuf + 0.04) speed = 1.05;
+      } else {
+        // Adaptive buffer against dropouts (as the SpyServer source of SDR#): 150 ms; each time the sound ran dry (the
+        // samples come in bursts, e.g. a SpyServer over the internet) it grows by 250 ms up to 2 s, after 30 s without a
+        // dropout it shrinks by 50 ms. If latency builds up over the buffer, a bit is dropped.
+        if (me.playTime < now + 0.03) {
+          if (me.playTime) { me.jbuf = Math.min(2, me.jbuf + 0.25); me.calmAt = now; }
+          me.playTime = now + me.jbuf;
+        } else if (now - me.calmAt > 30 && me.jbuf > 0.15) {
+          me.jbuf = Math.max(0.15, me.jbuf - 0.05); me.calmAt = now;
+        }
+        if (me.playTime > now + me.jbuf + 0.65) continue;
       }
-      if (me.playTime > now + me.jbuf + 0.65) continue;
       const src = ctx.createBufferSource();
       src.buffer = buf;
+      if (speed !== 1) src.playbackRate.value = speed;
       src.connect(gain);
       src.start(me.playTime);
-      me.playTime += buf.duration;
+      me.playTime += buf.duration / speed;
     }
   } catch (e) {
     if (e.name === "AbortError") return true;
@@ -20657,7 +20688,7 @@ function sdgRig() {
   const ptt = String(c.ptt || "off").toUpperCase();
   const swr = r.high_swr || fault;
   const chips = sdgChip(tx ? "TX" : "RX", tx ? "bad" : on ? "on" : "", tx ? "transmitting" : "receiving") +
-    sdgChip(ptt === "OFF" ? "PTT OFF" : `PTT ${ptt}`, ptt === "OFF" ? "" : "on", ptt === "OFF" ? "no transmitting (SETTINGS › FT-897 › PTT)" : "PTT key, SPACE, FT8 TX, MIC, TUNE") +
+    sdgChip(ptt === "OFF" ? "PTT OFF" : `PTT ${ptt}`, ptt === "OFF" ? "" : "on", ptt === "OFF" ? "no transmitting (SETTINGS › FT-897 › CAT › PTT)" : "PTT key, SPACE, FT8 TX, MIC, TUNE") +
     (swr ? sdgChip("HIGH SWR", "bad", fault ? `${fault.msg}; TX blocked until OK under the clock` : "the radio reports a high SWR") : "");
   const stTxt = { connecting: "connecting…", error: "error" }[d.status] || d.status || "–";
   return sdgBlk("FT-897", `<span class="v">${on ? `${escHtml(mhz(r.hz))} ${escHtml(r.mode || "")}` : escHtml(stTxt)}</span>` +
@@ -20700,7 +20731,7 @@ function sdgTx() {
   const lv = s.tx_mod, vol = s.tx_vol;
   const card = sdgBlk("TX AUDIO", `<span class="v" title="${escHtml(t.device || "")}">${escHtml(t.device || "no card chosen")}</span>` +
     `<span>${lv != null ? `peak ${minusSign(lv)} dBFS${vol && vol.db != null ? ` · Windows ${minusSign(vol.db)} dB` : ""}` : "→ DATA jack"}</span>`,
-  `${!t.device ? "lit warn" : lv != null ? "lit bad" : "lit"} k-out`, "SETTINGS › FT-897 › FT8 TX AUDIO: the sound card to the radio's DATA jack (FT8, MIC, TUNE)");
+  `${!t.device ? "lit warn" : lv != null ? "lit bad" : "lit"} k-out`, "SETTINGS › FT-897 › FT8 › FT8 TX AUDIO: the sound card to the radio's DATA jack (FT8, MIC, TUNE)");
   return `<div class="sdg-txsrc-col">${sdgFt8Tx()}${mic}</div>${card}${sdgRig()}`;
 }
 

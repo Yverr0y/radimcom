@@ -792,7 +792,7 @@ def cors(resp):
     resp.headers["Access-Control-Allow-Origin"] = "*"
     resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, DELETE, OPTIONS"
-    resp.headers["Access-Control-Expose-Headers"] = "X-Sample-Rate, X-Channels"
+    resp.headers["Access-Control-Expose-Headers"] = "X-Sample-Rate, X-Channels, X-Rate, X-Seq"   # X-Rate / X-Seq: /api/txmon
     return resp
 
 
@@ -1314,6 +1314,8 @@ bw_test = bwtest.BwTest(data(bwtest.RESULT_FILE), rig_follow, mic_tx, bw_capture
 bwtest.register(app, bw_test, bw_capture, same_host)   # /api/bwtest, /api/bwtest/rx
 import txaudio  # noqa: E402
 txaudio.register(app)   # /api/txfft: the AF FFT of the page while transmitting
+import txmon  # noqa: E402
+txmon.register(app, lambda: (mic_tx.session or {}).get("mode") == "LSB")   # /api/txmon: TX MON key (LSB turned back)
 import outvol  # noqa: E402
 outvol.register(app, data(outvol.SETTINGS_FILE), lambda: ft8_station.cfg["device"], same_host)   # /api/outvol
 import dbgstats  # noqa: E402

@@ -25,7 +25,7 @@ const SET_INFO = {
   wx: "Weather in the AD: MQTT or Open-Meteo",
   src: "Dongle / rtl_tcp / SpyServer of each VFO", vfo: "Dongle, audio and TX of one VFO",
   rtl: "Dongles to other programs over rtl_tcp", spy: "Dongles to SDR#, SDR++ as a SpyServer",
-  fr24: "Local ADS-B receiver (SBS)", mqtt: "MQTT server, your weather in the AD", rig: "Frequency follow, FT8 TX, HUNT, MIC TX",
+  fr24: "Local ADS-B receiver (SBS)", mqtt: "MQTT server, your weather in the AD", rig: "CAT follow, FT8 TX, HUNT, MIC TX, TX MON",
   dvk: "Digital voice keyer: recorded messages",
   logs: "Browse, export, import; which logs run", dbg: "Where the time goes: page and servers",
 };
@@ -103,6 +103,8 @@ const SET_SUB_INFO = {
   "logs:history": "The whole station, live",
   "dbg:global": "Where RADIMCOM spends its time", "dbg:atc": "ATC speech to text, each transmission",
   "dbg:cat": "FT-897 CAT commands and replies",
+  "rig:cat": "Follow, port, PTT, calibration", "rig:ft8": "FT8 TX output and level, HUNT",
+  "rig:audio": "MIC TX, TX MON, BW TEST, MIC CHECK",
 };
 const setSubRows = [...$("settingsCard").querySelectorAll(".set-subtabs")].filter((r) => r.querySelector("[data-set-sub]"));
 const setSubPage = (row) => row.querySelector("[data-set-sub]").dataset.setSub.split(":")[0];

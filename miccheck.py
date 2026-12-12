@@ -40,6 +40,8 @@ TARGET_DB = -20.0                   # the active speech level (RMS of the speech
 CLIP_PPM = 20                       # more clipped samples than this = the microphone clips
 AUTO_ROUNDS = 3                     # a clipping microphone on this PC: lowered in Windows and checked again, at most so often
 CLIP_LEVEL = 0.999
+DEXP_OVER_NOISE_DB = 12.0           # MIC TX DEXP threshold proposed this far over the room's noise (after Mic)
+DEXP_UNDER_SPEECH_DB = 15.0         # … but at least this far under the active speech
 
 
 def peaking(fs, f0, gain_db, q=EQ_Q):
@@ -260,6 +262,11 @@ def proposal(cfg, r, eq=None):
         eq = dict(cfg.get("eq") or {})
         eq[r["mic"]] = r["eq"]
     c = dict(cfg, eq=eq, mic_db=r["mic_db"])
+    if "noise_db" in r and "active_db" in r:
+        # DEXP threshold: over the room's noise after Mic by DEXP_OVER_NOISE_DB (the gate's 1 ms peak of noise is
+        # ~9 dB over its RMS), but always DEXP_UNDER_SPEECH_DB under the active speech, so quiet words still open it
+        thr = min(r["noise_db"] + r["mic_db"] + DEXP_OVER_NOISE_DB, r["active_db"] + r["mic_db"] - DEXP_UNDER_SPEECH_DB)
+        c["dexp_db"] = float(np.clip(round(thr), -70, -20))
     st = r.get("setup")
     if st:
         c.update(comp_db=float(st["ssb"]["comp_db"]), clip_db=float(st["ssb"]["clip_db"]),

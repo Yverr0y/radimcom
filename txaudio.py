@@ -16,6 +16,8 @@ import time
 
 import numpy as np
 
+import txmon
+
 API_ORDER = ("Windows WASAPI", "Windows DirectSound", "MME")
 BLOCK = 2048
 # Outputs that are no card of their own: the Windows default output (whatever it is now) and Remote Desktop's
@@ -44,6 +46,7 @@ def _measure(x, rate):
     t = _tail
     if now - t["want"] < SPEC_WANT_S:          # the last samples, only while the AF FFT of the page asks for them
         t["x"], t["rate"] = np.concatenate((t["x"], x))[-SPEC_N:], rate
+    txmon.feed(x, rate)                         # TX MON: kept only while a page listens
 
 
 def level():

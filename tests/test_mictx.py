@@ -260,6 +260,56 @@ class TestFlow(Base):
         self.assertAlmostEqual(np.max(np.abs(out)), mictx.TONE_PEAK, delta=0.02)
         f.ptt(False)
 
+    def test_two_tone(self):
+        """2-TONE in USB and LSB (Clip on: SsbProc's output, and Clip 0: the Inverter): two equal tones at TWO_TONE_HZ
+        (LSB: SHIFT - f), the envelope's peak = TONE's PEP, no 3rd-order products of our own."""
+        f1, f2 = mictx.TWO_TONE_HZ
+        for mode, clip in (("USB", 3.0), ("LSB", 3.0), ("LSB", 0.0)):
+            f, mic = self.make(mode)
+            mic.set_settings(dict(mic.cfg, clip_db=clip))
+            mic.arm(True)
+            self.run_steps(f)
+            mic.tone, mic.two_tone = True, True
+            f.ptt(True)
+            for _ in range(40):
+                mic.audio(self.pcm(), 16000)
+            out = np.concatenate(self.streams[-1].out)[48000 // 2:]
+            # the card's audio is real: a product at -500 Hz (2 f1 - f2) is heard at 500 Hz
+            at = (lambda hz: abs(SHIFT - hz)) if mode == "LSB" else (lambda hz: abs(hz))
+            a, b = level_db(out, at(f1), 48000), level_db(out, at(f2), 48000)
+            self.assertAlmostEqual(a, b, delta=0.5, msg=f"{mode} clip {clip}")
+            self.assertAlmostEqual(a, 20 * np.log10(mictx.TONE_PEAK / 2), delta=1.0, msg=f"{mode} clip {clip}")
+            self.assertLess(np.max(np.abs(out)), mictx.TONE_PEAK + 0.03)
+            for imd in (2 * f1 - f2, 2 * f2 - f1):              # -500 / 3100 Hz: 3rd order, 1200 Hz out of each tone
+                self.assertLess(level_db(out, at(imd), 48000), a - 50, msg=f"{mode} clip {clip} IMD {imd}")
+            self.assertTrue(mic.status()["two"])
+            f.ptt(False)
+
+    def test_dexp(self):
+        """DEXP: a pause (room noise under the threshold) after speech goes down by the depth, in SSB and FM; depth 0
+        leaves it; noise over the threshold is not touched."""
+        rng = np.random.default_rng(5)
+        voice = tone(400, FS, amp=0.3) + tone(1100, FS, amp=0.2)          # 1 s of a loud "voice"
+        noise = rng.normal(0, 10 ** (-72 / 20), 3 * FS)                   # 3 s of room noise at -72 dBFS RMS
+        # FM's MicChain: its power envelope falls ~1.4 dB per 50 ms block, the gate closes ~1.3 s after loud speech
+        # (its 1 ms peaks ~ -62 dBFS: under the -50 dBFS threshold, over a -80 one)
+        x = np.concatenate([voice, noise])
+        for mode in ("USB", "FM"):
+            out = {}
+            for depth in (0.0, 20.0, 40.0):
+                c = dict(mictx.DEFAULTS, dexp_db=-50.0, dexp_depth_db=depth)
+                s = mictx.build(c, FS, mode)
+                y = blocks(lambda b: mictx.voice(s, b), x)
+                tail = y[int(3.0 * FS):]                                  # 2 s into the pause: the gate is closed
+                out[depth] = 20 * np.log10(np.sqrt(np.mean(tail ** 2)) + 1e-12)
+            self.assertAlmostEqual(out[0] - out[20], 20, delta=1.5, msg=f"{mode} {out}")
+            self.assertAlmostEqual(out[0] - out[40], 40, delta=2.0, msg=f"{mode} {out}")
+            # the noise over the threshold stays (FM's detector is the RMS, -72 dBFS; SSB's the 1 ms peak, ~ -62)
+            c = dict(mictx.DEFAULTS, dexp_db=-80.0, dexp_depth_db=40.0)
+            s = mictx.build(c, FS, mode)
+            y = blocks(lambda b: mictx.voice(s, b), x)[int(3.0 * FS):]
+            self.assertAlmostEqual(20 * np.log10(np.sqrt(np.mean(y ** 2)) + 1e-12), out[0], delta=1.5, msg=mode)
+
     def test_not_a_card(self):
         import ft8qso
         import txaudio

@@ -1,0 +1,49 @@
+/* TX MON: the key beside DVK (static/txmon.js, txmon.py) and the FT-897 sub-pages CAT · FT8 · AUDIO */
+
+/* layout A, TX group: DVK | TX MON half wide over PTT (as wide as the two), MIC over TUNE beside them */
+.r-keys .keys > #dvkKey { grid-column: 1; grid-row: 1; min-width: 0; }
+.r-keys .keys > #txMonKey { grid-column: 2; grid-row: 1; min-width: 0; }
+.r-keys .keys > #pttKey { grid-column: 1 / span 2; grid-row: 2; }
+.r-keys .keys > #micKey { grid-column: 3; grid-row: 1; }
+.r-keys .keys > #tuneKey { grid-column: 3; grid-row: 2; }
+.r-keys .keys > :is(#dvkKey, #txMonKey) { padding-left: 2px; padding-right: 2px; font-size: 9px; letter-spacing: 0; }
+/* layout B, TX CONTROL: MIC | TUNE, DVK | TX MON, PTT whole wide */
+html[data-layout="b"] .rig > .r-master .vol > #dvkKey { grid-column: auto; }
+#dvkKey, #txMonKey { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* something is being heard: the legend glows */
+#txMonKey.on.txmon-live { text-shadow: 0 0 6px color-mix(in srgb, var(--kc, #ff4b3e) 80%, transparent); }
+
+/* SETTINGS › FT-897 sub-pages (1.4beta4): CAT | RADIO; FT8 TX AUDIO | HUNT; AUDIO (below). Container queries: the panel
+   is narrow also in a wide window (the SETTINGS tree beside it) */
+.rig-panel { container: rigp / inline-size; }   /* named: MIC TX is a container of its own too */
+.rig-panel > .set-subpanel { max-width: none; }   /* the whole width of the tab, no frame of its own (only the blocks) */
+.rig-grid { display: grid; gap: 10px; align-items: stretch; }
+.rig-g-cat { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-areas: "cat radio"; }
+.rig-g-ft8 { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "ft8 hunt"; }
+/* AUDIO: one under the other, each the whole width (the graphs big): TX MON a thin bar, MIC TX (sliders in two columns,
+   the TEST spectrum right of them as tall), BW TEST, MIC CHECK */
+.rig-g-audio { grid-template-columns: minmax(0, 1fr); grid-template-areas: "mon" "mic" "bw" "mc"; }
+#txMonSetB { grid-area: mon; }
+.rig-g-audio #micTxSetB { container-type: inline-size; }
+@container (min-width: 520px) {
+  .rig-g-audio #micTxSetB .mic-sl { grid-template-columns: max-content minmax(0, 1fr) 54px max-content minmax(0, 1fr) 54px; column-gap: 8px; }
+}
+@container rigp (min-width: 900px) {
+  .rig-g-audio #micTxSetB { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); column-gap: 16px; align-content: start; }
+  .rig-g-audio #micTxSetB > * { grid-column: 1; }
+  .rig-g-audio #micTxSetB > b { grid-column: 1 / -1; }
+  .rig-g-audio #micTxSetB > canvas.mic-test { grid-column: 2; grid-row: 2 / span 4; height: 100%; min-height: 84px; contain: size; aspect-ratio: auto; }   /* as tall as the sliders, its own size not counted */
+  /* BW TEST, MIC CHECK: the graph gets the most of the width and more height */
+  .rig-g-audio .bw-row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }
+  .rig-g-audio #bwTestB canvas.bw-test, .rig-g-audio #micChkB canvas.bw-test { height: 120px; }
+  .rig-g-audio .mc-eq input[type=range] { height: 94px; }
+}
+/* TX MON: one line, a short fader */
+.txmon-row > input[type=range] { flex: 0 1 200px; min-width: 80px; margin: 0; }
+.txmon-row > output { flex: none; width: 48px; text-align: right; font: 700 12px ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.txmon-row > .note { flex: 1 1 0; }
+@container (max-width: 980px) {
+  .rig-g-cat { grid-template-columns: minmax(0, 1fr); grid-template-areas: "cat" "radio"; }
+  .rig-g-ft8 { grid-template-columns: minmax(0, 1fr); grid-template-areas: "ft8" "hunt"; }
+}
+@container (max-width: 640px) { .rig-g-audio .bw-row { grid-template-columns: minmax(0, 1fr); } }

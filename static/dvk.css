@@ -1,11 +1,6 @@
 /* DVK – digital voice keyer: the DVK key over PTT and SETTINGS › TRANSCEIVER › DVK (static/dvk.js, dvk.py) */
 
-/* layout A, TX group: DVK over PTT on the left (PTT one key high now), MIC over TUNE beside them */
-.r-keys .keys > #dvkKey { grid-column: 1; grid-row: 1; min-width: 63px; }   /* wide enough for DVK LOOP: nothing jumps */
-.r-keys .keys > #pttKey { grid-row: 2; }
-/* layout B, TX CONTROL: MIC | TUNE, then DVK and PTT each whole wide */
-html[data-layout="b"] .rig > .r-master .vol > #dvkKey { grid-column: 1 / -1; font-size: 11px; letter-spacing: .04em; }
-#dvkKey { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the place of the key (half wide, TX MON beside it) in layouts A and B: txmon.css */
 /* the pause of DVK LOOP: the key blinks in its colour */
 #dvkKey.dvk-wait { animation: dvk-blink 1s steps(2, jump-none) infinite; }
 @keyframes dvk-blink { 0% { color: var(--kc, #ff4b3e); } 100% { color: inherit; } }

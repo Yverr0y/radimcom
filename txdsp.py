@@ -19,10 +19,11 @@ class MicChain:
     LIMIT_SHARE = 0.72      # a fully limited tone is nearly square: its fundamental after the low-pass is 4/pi higher
 
     def __init__(self, fs=48000, low_hz=300.0, high_hz=2700.0, gate_db=-50.0, threshold_db=-30.0, ratio=4.0,
-                 makeup_db=10.0, attack_ms=5.0, release_ms=150.0, ceiling=0.9, gain_db=0.0):
+                 makeup_db=10.0, attack_ms=5.0, release_ms=150.0, ceiling=0.9, gain_db=0.0, gate_floor=0.0):
         self.fs = fs
         self.gain = 10 ** (gain_db / 20)
         self.gate = 10 ** (gate_db / 20)
+        self.gate_floor = gate_floor    # the gate's gain in a pause (0 = muted; MIC TX's DEXP depth)
         self.thr = 10 ** (threshold_db / 20)
         self.ratio = ratio
         self.makeup = 10 ** (makeup_db / 20)
@@ -50,7 +51,7 @@ class MicChain:
         self.env = a * self.env + (1 - a) * p
         rms = np.sqrt(self.env)
         # gate: opens fast, closes with the release time
-        self.gate_gain = 1.0 if rms > self.gate else self.rel ** n * self.gate_gain
+        self.gate_gain = 1.0 if rms > self.gate else max(self.gate_floor, self.rel ** n * self.gate_gain)
         # compressor gain for this block, ramped from the previous block's gain to avoid steps
         if rms > self.thr:
             gr = (self.thr / rms) ** (1 - 1 / self.ratio)

@@ -42,10 +42,14 @@ SETTINGS_FILE = "mictx.json"
 # comp_db / treble_db / clip_db: USB / LSB; fm_comp_db / fm_treble_db: FM (its own: no talk power to win there, a
 # steady deviation; MIC CHECK sets both sets from one test)
 DEFAULTS = {"mic_db": 0.0, "comp_db": 10.0, "ssb_db": -10.0, "fm_db": -10.0, "low_hz": 300, "high_hz": 2700,
-            "preemph": False, "treble_db": 10.0, "clip_db": 3.0, "fm_comp_db": 6.0, "fm_treble_db": 0.0, "eq": {}}
+            "preemph": False, "treble_db": 10.0, "clip_db": 3.0, "fm_comp_db": 6.0, "fm_treble_db": 0.0, "eq": {},
+            "dexp_db": ssbproc.GATE_DB, "dexp_depth_db": -ssbproc.GATE_FLOOR_DB}
+# DEXP (downward expander, USB / LSB / FM): under dexp_db (dBFS after Mic) the voice is a pause and goes down by
+# dexp_depth_db (0 = off): the room's noise between the words; MIC CHECK proposes the threshold from the room's noise
 LIMITS = {"mic_db": (-20.0, 40.0), "comp_db": (0.0, 20.0), "ssb_db": (-40.0, 0.0), "fm_db": (-40.0, 0.0),
           "low_hz": (100, 500), "high_hz": (2000, 3000), "treble_db": (0.0, 15.0), "clip_db": (0.0, 12.0),
-          "fm_comp_db": (0.0, 20.0), "fm_treble_db": (0.0, 15.0)}
+          "fm_comp_db": (0.0, 20.0), "fm_treble_db": (0.0, 15.0), "dexp_db": (-70.0, -20.0),
+          "dexp_depth_db": (0.0, 40.0)}
 HEADROOM = 4.0          # the page sends the microphone ×1/HEADROOM (12 dB), so no peak is cut in its 16-bit samples
 # Treble: a presence peak (RBJ peaking EQ) at TREBLE_HZ, the consonants that carry the words on HF SSB; the rest of the
 # voice stays (+3.5 dB at 1.5 kHz, -2.5 dB at 300-500 Hz against 1 kHz with 10 dB). Q chosen against the target curve
@@ -53,6 +57,9 @@ HEADROOM = 4.0          # the page sends the microphone ×1/HEADROOM (12 dB), so
 TREBLE_HZ, TREBLE_Q = 2200.0, 0.9
 TONE_HZ = 1000.0        # TONE: this steady tone goes out instead of the voice
 TONE_PEAK = 0.8         # its peak = the voice's peak after the limiter (~ -2 dBFS)
+# 2-TONE: two equal tones (the ARRL test pair) whose envelope peaks at TONE_PEAK, so the PEP is TONE's; the average
+# power is half of it. On the air the transmitter's IMD shows as products at f1 - (f2 - f1) and f2 + (f2 - f1)
+TWO_TONE_HZ = (700.0, 1900.0)
 SUB_LEVEL = 0.12        # CTCSS / DCS under the FM voice: ~15 % of the voice's peak
 # The sound card + the FT-897's DATA input (PKT) turn the deviation over: a DCS 023N sent as tonesq decodes it came
 # back on the air as 023I (IQ of another VFO, phase of the code's harmonics, 2026-12-05). The code goes out inverted.
@@ -245,13 +252,16 @@ def build(c, fs, mode, eq_gains=None, t0=0.0):
     fm = mode == "FM"
     comp = c["fm_comp_db"] if fm else c["comp_db"]
     treble = c["fm_treble_db"] if fm else c["treble_db"]
+    dexp_db, depth = c.get("dexp_db", DEFAULTS["dexp_db"]), c.get("dexp_depth_db", DEFAULTS["dexp_depth_db"])
     chain = txdsp.MicChain(fs=fs, low_hz=c["low_hz"], high_hz=c["high_hz"], threshold_db=-6.0 - comp, ratio=4.0,
-                           makeup_db=0.75 * comp, gain_db=c["mic_db"])
+                           makeup_db=0.75 * comp, gain_db=c["mic_db"], gate_db=dexp_db,
+                           gate_floor=10 ** (-depth / 20))
     # USB / LSB: the envelope processor (ssbproc.py: most talk power for the PEP, envelope = TONE's); FM: MicChain
     # Clip 0 = the plain MicChain (+ Inverter in LSB), as before ssbproc
     ssb = None if fm or c["clip_db"] <= 0 else ssbproc.SsbProc(fs, c["low_hz"], c["high_hz"], mic_db=c["mic_db"],
                                                                comp_db=comp, clip_db=c["clip_db"], ceiling=TONE_PEAK,
-                                                               lsb_shift_hz=rigfollow.LSB_SHIFT_HZ if mode == "LSB" else None)
+                                                               lsb_shift_hz=rigfollow.LSB_SHIFT_HZ if mode == "LSB" else None,
+                                                               gate_db=dexp_db, gate_floor_db=depth)
     return {"mode": mode, "t0": t0, "chain": chain, "stream": None, "ssb": ssb, "z": None,
             "pre": PreEmphasis(fs) if fm and c["preemph"] else None,
             "eq": Presence(fs, treble) if treble > 0 else None,
@@ -297,6 +307,8 @@ class MicTx:
         self.last = {}                  # summary of the last transmission (_keep_last)
         self.tone = False               # TONE: a steady TONE_HZ instead of the voice, for setting the levels
         self._tone_phi = 0.0
+        self.two_tone = False           # 2-TONE (with tone): TWO_TONE_HZ instead of TONE_HZ, the same PEP
+        self._two_phi = [0.0, 0.0]
         self.tuning = False             # TUNE: keyed by the page without the microphone (USB / LSB a tone, FM a carrier)
         self._tune_armed = False        # TUNE armed MIC itself: disarmed again when TUNE ends
         self._tune_thread = None
@@ -487,7 +499,17 @@ class MicTx:
                     raise ValueError(self.error) from e
                 s = self.session
             x_in, y = self._process(s, pcm)
-            if self.tone:               # TONE: the same peak as the processed voice, steady (PO, ALC, deviation)
+            if self.tone and self.two_tone:     # 2-TONE: two tones of TONE_PEAK / 2, the envelope's peak TONE_PEAK
+                z = np.zeros(len(y), complex)
+                for i, hz in enumerate(TWO_TONE_HZ):     # (not `f`: that is the radio's follower here)
+                    w = 2 * np.pi * hz / self.rate_in
+                    ph = self._two_phi[i] + w * np.arange(len(y))
+                    self._two_phi[i] = float((self._two_phi[i] + w * len(y)) % (2 * np.pi))
+                    z += TONE_PEAK / 2 * np.exp(1j * (ph - np.pi / 2))
+                y = np.real(z)
+                if s.get("ssb") is not None:
+                    s["z"] = z
+            elif self.tone:             # TONE: the same peak as the processed voice, steady (PO, ALC, deviation)
                 ph = self._tone_phi + 2 * np.pi * TONE_HZ / self.rate_in * np.arange(len(y))
                 self._tone_phi = float((ph[-1] + 2 * np.pi * TONE_HZ / self.rate_in) % (2 * np.pi)) if len(y) else 0.0
                 y = TONE_PEAK * np.sin(ph)
@@ -602,7 +624,8 @@ class MicTx:
     def status(self):
         sub = sub_tone(1000, self.vfo_cfg()) if self.follow.get_vfo()[1] == "FM" else None
         return {"armed": self.armed, "in_rate": self.rate_in, "on_air": self.session is not None, "error": self.error,
-                "tone": self.tone, "sub": sub.label if sub else "", "tune": self.tuning,
+                "tone": self.tone, "two": self.tone and self.two_tone, "sub": sub.label if sub else "",
+                "tune": self.tuning,
                 "tune_armed": self._tune_armed or getattr(self, "dvk_armed", False)}   # armed by TUNE / DVK: no microphone
 
 
@@ -622,8 +645,9 @@ def register(app, mic, same_host):
             try:
                 if "tune" in body:
                     mic.tune(bool(body["tune"]))
-                elif "tone" in body:
+                elif "tone" in body:    # {tone: true} TONE, {tone: true, two: true} 2-TONE, {tone: false} off
                     mic.tone = bool(body["tone"])
+                    mic.two_tone = mic.tone and bool(body.get("two"))
                 elif "test" in body:
                     mic.set_test(bool(body["test"]))
                 elif "mic" in body:
