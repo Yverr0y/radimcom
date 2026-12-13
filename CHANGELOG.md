@@ -114,6 +114,12 @@ Test beta (GitHub branch `1.4beta4`; continues 1.4beta3).
   per VFO looking at the echoes in memory every 10 s, CPU ~0 (measured), ~0.5 kB of index per echo in memory,
   ~70 kB on disk per echo (~350 MB for 48 h at ~100 echoes an hour, more in a big shower). Echoes younger than 150 s
   at a server restart are not kept.
+- **GRAVES › STATS: LAST HOUR and LAST DAY** (`static/mtstats.js`): meteor echoes per minute over the last hour and
+  per 15 minutes over the last day (underdense / overdense, the sum and the rate in the title), from the HISTORY
+  archive; the time before the archive started is shaded "no data". Over the 48-hour and the year charts (2 × 2).
+  Fetched every 10 s only while STATS is shown, ~10 ms per request (measured, with HTTP), nothing else.
+- **GRAVES**: no tooltip over the waterfall and its chart any more; what they show (and the THR mouse wheel) is in
+  the **i** panel, which also explains HISTORY and STATS now.
 - **GRAVES › BUBBLES** (SETTINGS › BUBBLES under RECEIVER; `static/mtbubble.js`): info bubbles on the LIVE waterfall
   at 1 M and shorter, each with a faint dashed line to a thin ring around its trace. A meteor: UNDER / OVER / HEAD,
   dB, length, the estimated magnitude, size and mass, **EYE** up to +5 mag (would be seen by the naked eye on a dark

@@ -58,6 +58,21 @@ class HistTest(unittest.TestCase):
             self.assertLess(left["total"], 250)
             self.assertEqual(len(os.listdir(d)), len({mh.Archive.hour_of(e["ts"]) for e in left["events"]}))
 
+    def test_counts(self):
+        with tempfile.TemporaryDirectory() as d:
+            c = FakeCounter()
+            a = mh.Archive(c, "C", root=d)
+            for i in range(30):                           # one every 2 minutes, every third overdense
+                c.events.append(echo(NOW - 120 * i - 5, "over" if i % 3 == 0 else "under"))
+            c.events.append(echo(NOW - 10, "plane"))     # not a meteor
+            a.scan(NOW)
+            r = mh.counts(a, 3600, 60, now=NOW)
+            self.assertEqual(len(r["under"]), 60)
+            self.assertEqual(sum(r["under"]) + sum(r["over"]), 30)
+            self.assertEqual(sum(r["over"]), 10)
+            self.assertLessEqual(r["t0"], NOW - 3600 + 60)
+            self.assertAlmostEqual(r["since"], NOW - 120 * 29 - 5, places=1)
+
     def test_no_double(self):
         with tempfile.TemporaryDirectory() as d:
             c = FakeCounter()

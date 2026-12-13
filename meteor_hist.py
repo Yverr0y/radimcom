@@ -223,6 +223,31 @@ class Archive:
                 "since": cut, "error": self.error}
 
 
+def counts(arch, span_s, bin_s, now=None):
+    """Meteor echoes (underdense, overdense) per bin of bin_s over the last span_s, from the archive and the echoes in
+    memory not archived yet (STATS › LAST HOUR / LAST DAY) -> {"t0", "bin", "under", "over", "since"}; since: the
+    oldest echo known (the archive may be younger than the span)."""
+    now = now or time.time()
+    arch._load()
+    n = max(1, int(round(span_s / bin_s)))
+    t1 = now - now % bin_s + bin_s                  # the end of the current bin
+    t0 = t1 - n * bin_s
+    under, over = [0] * n, [0] * n
+    with arch.lock:
+        by = dict(arch.index)
+    with arch.counter.lock:
+        mem = list(arch.counter.events)
+    for e in mem:
+        by.setdefault(round(float(e["ts"]), 2), e)
+    since = min(by) if by else now
+    for ts, e in by.items():
+        k = e.get("kind")
+        if ts >= t0 and k in ("under", "over"):
+            i = min(n - 1, int((ts - t0) // bin_s))
+            (under if k == "under" else over)[i] += 1
+    return {"t0": t0, "bin": bin_s, "under": under, "over": over, "since": since, "now": now}
+
+
 def register(app, counter, tag):
     """GET /api/meteors/hist?page=&n=&kind=&min=: one page of the last KEEP_H hours (newest first)."""
     from flask import jsonify, request
@@ -237,4 +262,14 @@ def register(app, counter, tag):
         except ValueError:
             return jsonify({"error": "page, n and min must be numbers"}), 400
         return jsonify(hist.page(page, n, a.get("kind", "all"), mn))
+
+    @app.route("/api/meteors/histcounts")
+    def api_meteors_histcounts():
+        """?span=<s>&bin=<s>: meteor echoes per bin (STATS › LAST HOUR, LAST DAY); span at most KEEP_H hours."""
+        try:
+            span = min(KEEP_H * 3600.0, max(60.0, float(request.args.get("span", 3600))))
+            b = min(span, max(10.0, float(request.args.get("bin", 60))))
+        except ValueError:
+            return jsonify({"error": "span and bin must be numbers"}), 400
+        return jsonify(counts(hist, span, b))
     return hist

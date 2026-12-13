@@ -142,6 +142,8 @@ Decoders
 - GRAVES > BUBBLES (SETTINGS > BUBBLES): info bubbles on the LIVE waterfall at 1 M and shorter - meteor magnitude,
   size and mass (EYE up to +5 mag, FIREBALL under -4), satellite name and position, aircraft flight and level;
   click = its detail. No measurable CPU.
+- GRAVES > STATS: LAST HOUR (per minute) and LAST DAY (per 15 minutes) charts from the HISTORY archive, only while
+  STATS is shown. No tooltip over the GRAVES waterfall any more: its explanation is in the i panel.
 HAMLOG
 - SPEC + WF: spectrum and waterfall in the top third of HAMLOG / CONTEST (2 : 3), without memory tags and settings.
 Audio
