@@ -15933,17 +15933,6 @@ function setCue(v, on) {
 
 // (the CUE key of the AUDIO group is gone since 1.0beta2: CUE of each VFO is the key under its VFO window)
 
-const LOWLAT_FLOOR = 0.06;   // s: the smallest browser buffer in low latency (pumpStream)
-/** Low latency for the audio of receiver `base`: the page comes from this computer or the LAN, and the VFO's dongle
- *  is local (a SpyServer or rtl_tcp source comes in bursts: the large buffer stays). */
-function audioLowLatency(base) {
-  const h = location.hostname;
-  if (!(h === "localhost" || h === "[::1]" || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(h))) return false;
-  const v = vfos.find((x) => x.base === base);
-  const s = v ? v.st : base === vbase ? st : null;
-  return !(s && (s.driver === "spyserver" || s.driver === "rtltcp"));
-}
-
 /** Reads the stream and schedules playback; returns true if the stream was stopped on purpose. */
 async function pumpStream(ctx, base, me, isMain) {
   const { gain, ctrl } = me;
@@ -15974,40 +15963,25 @@ async function pumpStream(ctx, base, me, isMain) {
         for (let i = 0; i < n; i++) ch[i] = dv.getInt16(i * frame + c * 2, true) / 32768;
       }
       const now = ctx.currentTime;
-      if (me.jbuf == null) { me.low = audioLowLatency(base); me.jbuf = me.low ? LOWLAT_FLOOR : 0.15; me.calmAt = now; }
-      let speed = 1;
-      if (me.low) {
-        // Low latency (this computer or the LAN, a local dongle; TX monitoring): 60 ms, the jitter of the 64 ms blocks
-        // of the server itself (~35 ms); a dropout adds 40 ms (up to 0.5 s), 5 s without one takes 20 ms off. Audio
-        // over the buffer (the page stalled, a burst came after it): over +0.15 s (above the usual jitter) dropped,
-        // a smaller surplus played 5 % faster until gone (no click).
-        if (me.playTime < now + 0.02) {
-          if (me.playTime) { me.jbuf = Math.min(0.5, me.jbuf + 0.04); me.calmAt = now; }
-          me.playTime = now + me.jbuf;
-        } else if (now - me.calmAt > 5 && me.jbuf > LOWLAT_FLOOR) {
-          me.jbuf = Math.max(LOWLAT_FLOOR, me.jbuf - 0.02); me.calmAt = now;
-        }
-        const ahead = me.playTime - now;
-        if (ahead > me.jbuf + 0.15) continue;
-        if (ahead > me.jbuf + 0.04) speed = 1.05;
-      } else {
-        // Adaptive buffer against dropouts (as the SpyServer source of SDR#): 150 ms; each time the sound ran dry (the
-        // samples come in bursts, e.g. a SpyServer over the internet) it grows by 250 ms up to 2 s, after 30 s without a
-        // dropout it shrinks by 50 ms. If latency builds up over the buffer, a bit is dropped.
-        if (me.playTime < now + 0.03) {
-          if (me.playTime) { me.jbuf = Math.min(2, me.jbuf + 0.25); me.calmAt = now; }
-          me.playTime = now + me.jbuf;
-        } else if (now - me.calmAt > 30 && me.jbuf > 0.15) {
-          me.jbuf = Math.max(0.15, me.jbuf - 0.05); me.calmAt = now;
-        }
-        if (me.playTime > now + me.jbuf + 0.65) continue;
+      // Adaptive buffer against dropouts (as the SpyServer source of SDR#): 150 ms; each time the sound ran dry (the
+      // samples come in bursts, e.g. a SpyServer over the internet) it grows by 250 ms up to 2 s, after 30 s without a
+      // dropout it shrinks by 50 ms. If latency builds up over the buffer, a bit is dropped.
+      // (A 60 ms low-latency buffer for local dongles was tried in 1.4beta4 and removed: the server's own 64 ms blocks
+      // come with gaps up to ~175 ms (VFO A, measured), so it ran dry ~7× and dropped ~80 blocks a minute, audible,
+      // for only ~80 ms less latency; playing the surplus 5 % faster shifted the pitch and a CW tone wobbled.)
+      if (me.jbuf == null) { me.jbuf = 0.15; me.calmAt = now; }
+      if (me.playTime < now + 0.03) {
+        if (me.playTime) { me.jbuf = Math.min(2, me.jbuf + 0.25); me.calmAt = now; }
+        me.playTime = now + me.jbuf;
+      } else if (now - me.calmAt > 30 && me.jbuf > 0.15) {
+        me.jbuf = Math.max(0.15, me.jbuf - 0.05); me.calmAt = now;
       }
+      if (me.playTime > now + me.jbuf + 0.65) continue;
       const src = ctx.createBufferSource();
       src.buffer = buf;
-      if (speed !== 1) src.playbackRate.value = speed;
       src.connect(gain);
       src.start(me.playTime);
-      me.playTime += buf.duration / speed;
+      me.playTime += buf.duration;
     }
   } catch (e) {
     if (e.name === "AbortError") return true;
