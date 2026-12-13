@@ -183,6 +183,10 @@ look of the map). See [COMPOSITE map](composite.md).
   (or no tag); groups with notes (add, rename, copy, merge, delete); duplicates shown; import from SDR#, JSON or CSV and export to
   JSON or CSV, both through a list to edit and choose from first. See [Memory editor](controls.md#memory-editor).
 - **☕ DONATE** under the version below the logo (and in the "What's new" window): a few words about the project and a key to our [Ko-fi page](https://ko-fi.com/radimcom); RADIMCOM stays free.
+- **CALENDAR** (SETTINGS › STATION-WIDE › CALENDAR): METEORS – the meteor showers of the next 12 months (IMO, peak times
+  computed here, radiant altitude at the station; the active ones also in the head of DECODERS › GRAVES); CONTESTS – the
+  ham contests of the next 12 months from built-in rules, `data\hamcal.json`, the SZR calendars of hamradio.sk and the
+  WA7BNM Contest Calendar, this weekend lit, filters OK · OM / HF / VHF+; ▶ CONTEST LOG opens one in HAMLOG › CONTEST.
 - **Audio** starts automatically when the page opens and comes from the active VFO.
 - **CUE:** keep listening to other VFOs at a separate CUE level while one VFO is selected;
   MAIN and CUE volume faders with a dB scale, stereo level meter with peak hold and CLIP LEDs, MUTE; a MUTE key of each VFO

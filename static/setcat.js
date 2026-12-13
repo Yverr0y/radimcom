@@ -7,7 +7,7 @@
 
 const SET_CATS = [
   { id: "sta", title: "STATION-WIDE", note: "Your station, look, antennas, overview of RADIMCOM", color: "#7fd88a", ico: "home", groups: [
-    ["STATION", ["my"]], ["LOOK · OVERVIEW", ["gen", "sta"]], ["WEATHER", ["wx"]]] },
+    ["STATION", ["my"]], ["LOOK · OVERVIEW", ["gen", "sta"]], ["WEATHER", ["wx"]], ["CALENDAR", ["cal"]]] },
   { id: "rx", title: "RECEIVERS", note: "SDR sources and the settings of each VFO", color: "#3fd6e6", ico: "rx", groups: [
     ["SOURCES", ["src"]], ["PER VFO", ["vfo"]]] },
   { id: "net", title: "NETWORK", note: "Share the dongles, take in other receivers", color: "#8c8cff", ico: "net", groups: [
@@ -22,7 +22,7 @@ for (const c of SET_CATS) c.keys = c.groups.flatMap(([, k]) => k);
 const SET_INFO = {
   my: "Callsign, operator, QTH, locator, antenna",
   gen: "Skins, S-meter, tuning, spots, antennas", sta: "Overview of RADIMCOM, its state",
-  wx: "Weather in the AD: MQTT or Open-Meteo",
+  wx: "Weather in the AD: MQTT or Open-Meteo", cal: "Meteor showers, ham contests",
   src: "Dongle / rtl_tcp / SpyServer of each VFO", vfo: "Dongle, audio and TX of one VFO",
   rtl: "Dongles to other programs over rtl_tcp", spy: "Dongles to SDR#, SDR++ as a SpyServer",
   fr24: "Local ADS-B receiver (SBS)", mqtt: "MQTT server, your weather in the AD", rig: "CAT follow, FT8 TX, HUNT, MIC TX, TX MON",
@@ -105,6 +105,7 @@ const SET_SUB_INFO = {
   "dbg:cat": "FT-897 CAT commands and replies",
   "rig:cat": "Follow, port, PTT, calibration", "rig:ft8": "FT8 TX output and level, HUNT",
   "rig:audio": "MIC TX, TX MON, BW TEST, MIC CHECK",
+  "cal:met": "Showers of the year, next peak (IMO)", "cal:con": "World-wide and OK / OM, this weekend",
 };
 const setSubRows = [...$("settingsCard").querySelectorAll(".set-subtabs")].filter((r) => r.querySelector("[data-set-sub]"));
 const setSubPage = (row) => row.querySelector("[data-set-sub]").dataset.setSub.split(":")[0];

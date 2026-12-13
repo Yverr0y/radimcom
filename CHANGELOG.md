@@ -48,6 +48,23 @@ Test beta (GitHub branch `1.4beta4`; continues 1.4beta3).
   the station the CW decoder follows, reached by the tone alone (~−1.2 … +1.25 kHz around a CW VFO) without retuning
   the radio. Prosigns `<AR> <SK> <BT> <KN>`. Not QSK: PTT stays keyed for the whole text. STOP ends the mark with its
   normal fall. Cost: nothing while off, ~0.3 % of one core armed, +0.3 % while sending.
+- **SETTINGS › CALENDAR – meteor showers and ham contests** (STATION-WIDE › CALENDAR, `hamcal.py`, `static/hamcal.js`):
+  - **METEORS:** the 23 showers of the IMO working list for the next 12 months (daytime ones marked DAY: radio / GRAVES
+    only). The peak time is computed here from the solar longitude of each shower (no internet, ±1 h), with the highest
+    altitude of the radiant at the station. Blocks NEXT PEAK (countdown), ACTIVE NOW, AT THE STATION.
+  - **CONTESTS:** the next 12 months from four sources, each contest shown once: built-in rules (39 recurring contests,
+    the big world-wide ones and the Czech / Slovak series: OM Activity, SSB Liga, KV / VKV provozní aktiv, FM pohár,
+    subregional contests (Polní den), OK/OM DX, OK DX RTTY…; with their summer times; offline too), own ones in
+    `data\hamcal.json`, the **SZR calendars of hamradio.sk** (KV and VKV, iCal: the Czech and Slovak contests with their
+    times, modes, bands) and the **WA7BNM Contest Calendar** (contestcalendar.com). The online calendars are downloaded at
+    most once a day while the page is used and kept in `data\`. Blocks THIS WEEKEND (lit), CONTEST (the clicked one:
+    time, bands, modes, exchange and rules link from WA7BNM), SOURCES (⟳ WA7BNM); filters ALL / OK · OM / HF / VHF+, and
+    SERIES for the weekly ones.
+  - **▶ CONTEST LOG** in the CONTEST block: opens the contest in HAMLOG › CONTEST, a new log "<name> <year>" with its
+    template (the rule's, or VHF+ = EDI, HF = general) the first time, the same log the next times.
+
+  Cost: nothing in the background; meteors ~1 ms, contests ~15 ms when the page opens; the calendars parsed (~35 ms)
+  once a day; ~2.3 MB.
 
 ### Changes
 
@@ -85,6 +102,9 @@ Test beta (GitHub branch `1.4beta4`; continues 1.4beta3).
 
 - **FT8**: the audio waterfall works also on a VFO without the radio (RX only); without the radio no TX / RX marks
   and no click to set them.
+- **GRAVES**: the meteor showers active now in the head of the page (beside LOG): the strongest with its peak date (a
+  countdown and lit within a day of the peak) and ZHR, the others after it; all of them in its tooltip. From SETTINGS ›
+  CALENDAR › METEORS; redrawn once a minute only while the head is on the screen.
 
 #### HAMLOG
 

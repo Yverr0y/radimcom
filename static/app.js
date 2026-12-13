@@ -12495,6 +12495,7 @@ function setSubOpened(name) {
   if (name === "" && !document.querySelector('[data-set-panel="wx"]').hidden) setTimeout(wxSetStart);   // WEATHER (wxset.js)
   if (name === "" && !document.querySelector('[data-set-panel="spy"]').hidden) setTimeout(spyStart);   // SPYSERVER (spyshare.js)
   if (name.startsWith("rig:")) setTimeout(() => { if (!rigTimer) rigSetStart(); });   // FT-897 › CAT / FT8 / AUDIO (rig.js): loaded when opened, not on each sub-page
+  if (name.startsWith("cal:")) setTimeout(() => { if (typeof hcOpened === "function") hcOpened(name); });   // CALENDAR › METEORS / CONTESTS (hamcal.js)
   if (name === "" && !document.querySelector('[data-set-panel="src"]').hidden) setTimeout(srcsStart);  // SDR SOURCES
 }
 /** The rotor settings (RCTRL › SETTINGS; SETTINGS › GENERAL › ROTOR until 1.0beta2) are on the screen. */
@@ -12615,7 +12616,9 @@ for (const b of document.querySelectorAll("[data-set-sub]")) {
   if (dbgSub && document.querySelector(`[data-set-sub="${dbgSub}"]`)) showSetSub(dbgSub);
   const rigSub = recall("setSub_rig");   // SETTINGS › FT-897 › CAT / FT8 / AUDIO
   if (rigSub && document.querySelector(`[data-set-sub="${rigSub}"]`)) showSetSub(rigSub);
-  showSetTab(t === "vfo" || (oldTab && oldTab.startsWith("vfo:")) ? "vfo" : t === "my" || t === "sta" || t === "rtl" || t === "logs" || t === "src" || t === "dbg" ? t
+  const calSub = recall("setSub_cal");   // SETTINGS › CALENDAR › METEORS / CONTESTS
+  if (calSub && document.querySelector(`[data-set-sub="${calSub}"]`)) showSetSub(calSub);
+  showSetTab(t === "vfo" || (oldTab && oldTab.startsWith("vfo:")) ? "vfo" : t === "my" || t === "sta" || t === "rtl" || t === "logs" || t === "src" || t === "dbg" || t === "cal" ? t
     : !t || t === "home" ? "home" : "gen");   // "home" = the category panels (setcat.js)
 }
 

@@ -113,6 +113,11 @@ Main Features
 - CW TX (experimental, DECODERS > CW > CW TX): text as Morse, 5-45 WPM, a keyed tone into the FT-897 DATA input (one
   keyed carrier on the air), 5 ms raised-cosine edges, level below the ALC; TX at the VFO or at the station the CW
   decoder follows, by the tone alone; prosigns <AR> <SK> <BT> <KN>; no QSK. Armed ~0.3 % CPU, sending +0.3 %.
+- SETTINGS > CALENDAR: METEORS - the IMO showers of the next 12 months, peak times computed here (no internet),
+  next peak, active now, radiant altitude at the station. CONTESTS - the next 12 months from built-in rules (world-wide
+  and Czech / Slovak series), data\hamcal.json, the SZR calendars of hamradio.sk (KV + VKV) and the WA7BNM calendar
+  (downloaded at most once a day), each contest once; this weekend lit, filters OK.OM / HF / VHF+; CONTEST LOG opens
+  the contest in HAMLOG > CONTEST. Nothing in the background, ~15 ms when opened, ~2.3 MB.
 Layout B
 - TOOLS group: HAMLOG | SETTINGS, COM | COD; AI group with ATC right of DIGI; the decoders group is now DEC.
 - COMPOSITE DECODER tab (COD key): decoders of all VFOs joined, a page per kind (ADS-B, ISM placeholders for now,
@@ -129,6 +134,7 @@ Transceiver (FT-897)
 - MIC CHECK shows the saved EQ of the chosen microphone also before it is opened (after a restart it showed 0).
 Decoders
 - FT8: the audio waterfall also on a VFO without the radio (RX only, no TX / RX marks).
+- GRAVES: the meteor showers active now (peak, ZHR) in the head of the page.
 HAMLOG
 - SPEC + WF: spectrum and waterfall in the top third of HAMLOG / CONTEST (2 : 3), without memory tags and settings.
 Audio

@@ -92,6 +92,8 @@ def main():
     hamlog.register(app)                    # /api/hamlog: the HAMLOG tab (LOG key), one log for the station
     import contest
     contest.register(app)                   # /api/contest: HAMLOG › CONTEST, contest log (Cabrillo / EDI)
+    import hamcal
+    hamcal.register(app)                    # /api/hamcal: SETTINGS › CALENDAR (meteor showers, contests)
     import pskheard
     pskheard.register(app)                  # /api/pskheard: who heard our signal (PSK Reporter), FT8 TX › HEARD
     import mqtt

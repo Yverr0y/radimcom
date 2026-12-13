@@ -24,6 +24,7 @@
 <link rel="stylesheet" href="/static/txmon.css"><!-- TX MON key + SETTINGS › FT-897 sub-pages (txmon.js) -->
 <link rel="stylesheet" href="/static/nc.css"><!-- QRM local interference remover: key + RX CHAIN card (nc.js) -->
 <link rel="stylesheet" href="/static/contest.css"><!-- HAMLOG › CONTEST (contest.js) -->
+<link rel="stylesheet" href="/static/hamcal.css"><!-- SETTINGS › CALENDAR (hamcal.js) -->
 <!-- SET → SKINS: the chosen finish is applied before the first paint (app.js keeps it up to date) -->
 <script>try { const d = document.documentElement, k = localStorage.getItem("skin"), c = localStorage.getItem("skinPaint");
   if (k) d.dataset.skin = k; if (c) d.style.setProperty("--paint", c);
@@ -907,6 +908,7 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
         <label class="key small toggle" data-dec-on="meteor" title="Meteor counter on/off"><input id="meteorOn" type="checkbox">ON</label>
         <span id="meteorInfo" class="muted"></span>
         <label class="wf-opt log-opt" title="Write every echo to the daily log data\logs\meteor\YYYY\MM\DD\meteor_YYYY-MM-DD.txt (UTC, shared by all VFOs)"><input type="checkbox" data-log="meteor">LOG</label>
+        <span id="mtShower" class="mt-shower" hidden></span><!-- the active meteor showers (hamcal.js, SETTINGS › CALENDAR › METEORS) -->
         <button type="button" class="set-i mt-ibtn mt-qbtn" id="mtHowBtn" aria-label="How echoes are classified" title="How echoes are classified (meteor, aircraft, satellite, SAT·TLE, SAT·LINES, FAST)">?</button>
         <button type="button" class="set-i mt-ibtn" id="mtInfoBtn" aria-label="How it works" title="How it works">i</button>
       </div>
@@ -2210,6 +2212,7 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
           <button class="key small" data-set-tab="rtl" role="tab" aria-selected="false">RTL_TCP SERVER</button>
           <button class="key small" data-set-tab="spy" role="tab" aria-selected="false" title="Share the dongle of a VFO (or of all VFOs) with SDR#, SDR++ or SDR Console as a SpyServer">SPYSERVER</button>
           <button class="key small" data-set-tab="fr24" role="tab" aria-selected="false" title="The local ADS-B receiver of the station (a Flightradar24 box, a Raspberry Pi with dump1090 / readsb…): its aircraft on the COMPOSITE map and in the ADS-B decoder (FR24)">ADS-B RECEIVER</button>
+          <button class="key small" data-set-tab="cal" role="tab" aria-selected="false" title="Meteor showers (IMO) and ham contests (built-in, own, WA7BNM) of the next 12 months">CALENDAR</button>
           <button class="key small" data-set-tab="mqtt" role="tab" aria-selected="false" title="One MQTT connection for the station; MQTT WEATHER: your weather station in the AD under the S-meter">MQTT</button>
           <button class="key small" data-set-tab="rig" role="tab" aria-selected="false" title="The Yaesu FT-897 follows the frequency and mode of a VFO over CAT">FT-897</button>
           <button class="key small" data-set-tab="dvk" role="tab" aria-selected="false" title="DVK – digital voice keyer: the recorded messages the DVK key transmits">DVK</button>
@@ -3447,6 +3450,45 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
               core with the MIC TX chain, the message in memory only while it goes out; PLAY 0.2 s of CPU per 10 s. Files in <code>data\dvk\</code>.</p>
           </div>
         </div>
+        <!-- ===== CALENDAR: meteor showers and ham contests (hamcal.py, static/hamcal.js / hamcal.css) ===== -->
+        <div class="set-panel hc-panel has-sub" data-set-panel="cal" role="tabpanel" hidden>
+          <div class="set-subtabs" role="tablist">
+            <button class="key small on" data-set-sub="cal:met" role="tab" aria-selected="true" title="METEORS: the meteor showers of the next 12 months (IMO), the next peak, the active ones; for meteor scatter and the GRAVES counter">METEORS</button>
+            <button class="key small" data-set-sub="cal:con" role="tab" aria-selected="false" title="CONTESTS: the ham contests of the next 12 months, world-wide and Czech / Slovak; the coming weekend lit">CONTESTS</button>
+          </div>
+          <!-- ===== CALENDAR › METEORS ===== -->
+          <div class="set-subpanel" data-set-subpanel="cal:met" role="tabpanel">
+            <div class="hc-top">
+              <div class="sdg-b hc-b" id="hcNextB"><b><span>NEXT PEAK</span><span class="rig-st" id="hcNextSt"></span></b><div class="hc-next" id="hcNext"></div></div>
+              <div class="sdg-b hc-b" id="hcActB"><b><span>ACTIVE NOW</span><span class="rig-st" id="hcActSt"></span></b><div class="hc-act" id="hcAct"></div></div>
+              <div class="sdg-b hc-b" id="hcMetInfoB"><b><span>AT THE STATION</span><span class="rig-st" id="hcMetLat"></span></b><div class="hc-info" id="hcMetInfo"></div></div>
+            </div>
+            <div class="sdg-b hc-b hc-list-b"><b><span>METEOR SHOWERS · NEXT 12 MONTHS · UTC</span><span class="rig-st">IMO working list</span></b>
+              <div class="hc-scroll"><table class="hc-tab hc-met-tab">
+                <colgroup><col class="hc-c-code"><col class="hc-c-name"><col class="hc-c-act"><col class="hc-c-peak"><col class="hc-c-lam"><col class="hc-c-zhr"><col class="hc-c-v"><col class="hc-c-rad"><col class="hc-c-alt"></colgroup>
+                <thead><tr><th title="IMO code of the shower">CODE</th><th title="Meteor shower">SHOWER</th><th title="Activity period">ACTIVE</th><th title="Peak (maximum), UTC, from the solar longitude">PEAK UTC</th><th title="Solar longitude of the peak (J2000.0)">λ⊙</th><th title="Zenithal hourly rate at the peak (var = variable)">ZHR</th><th title="Speed in the atmosphere, km/s">V</th><th title="Radiant: right ascension, declination">RADIANT</th><th title="Highest altitude of the radiant at the station (— = never rises)">MAX ALT</th></tr></thead>
+                <tbody id="hcMetList"></tbody>
+              </table></div>
+            </div>
+          </div>
+          <!-- ===== CALENDAR › CONTESTS ===== -->
+          <div class="set-subpanel" data-set-subpanel="cal:con" role="tabpanel" hidden>
+            <div class="hc-top">
+              <div class="sdg-b hc-b" id="hcWkB"><b><span>THIS WEEKEND</span><span class="rig-st" id="hcWkSt"></span></b><div class="hc-wk" id="hcWk"></div></div>
+              <div class="sdg-b hc-b" id="hcDetB"><b><span>CONTEST</span><span class="rig-st" id="hcDetSt">click a row</span></b><div class="hc-det" id="hcDet"></div></div>
+              <div class="sdg-b hc-b" id="hcSrcB"><b><span>SOURCES</span><span class="rig-st" id="hcSrcSt"></span></b><div class="hc-info" id="hcSrc"></div>
+                <div class="rig-ctl"><div class="keys rc-keys"><button class="key" id="hcRefresh" title="Download the WA7BNM Contest Calendar now (otherwise once a day while this page is used)">⟳ WA7BNM</button></div></div></div>
+            </div>
+            <div class="sdg-b hc-b hc-list-b"><b><span>CONTESTS · NEXT 12 MONTHS · UTC</span>
+              <span class="keys rc-keys hc-filt" id="hcFilt"><button class="key" data-f="all" title="All contests">ALL</button><button class="key" data-f="okom" title="Czech and Slovak contests only">OK · OM</button><button class="key" data-f="hf" title="HF contests only">HF</button><button class="key" data-f="vhf" title="VHF, UHF and microwave contests only">VHF+</button><button class="key" id="hcWeekly" title="Also the weekly / monthly series and sprints (CWT, SST, MWC…): many short ones">SERIES</button></span></b>
+              <div class="hc-scroll"><table class="hc-tab hc-con-tab">
+                <colgroup><col class="hc-c-date"><col class="hc-c-time"><col class="hc-c-cname"><col class="hc-c-bands"><col class="hc-c-modes"><col class="hc-c-cc"></colgroup>
+                <thead><tr><th title="Start date, UTC">DATE</th><th title="Start – end, UTC">TIME UTC</th><th title="Contest (click: its details above)">CONTEST</th><th title="Bands">BANDS</th><th title="Modes">MODES</th><th title="Czech / Slovak contest">OK/OM</th></tr></thead>
+                <tbody id="hcConList"></tbody>
+              </table></div>
+            </div>
+          </div>
+        </div>
         <!-- ===== DEBUG: where RADIMCOM spends its time (static/debug.js, dbgstats.py) ===== -->
         <div class="set-panel dbg-panel has-sub" data-set-panel="dbg" role="tabpanel" hidden>
           <div class="set-subtabs" role="tablist">
@@ -3702,5 +3744,6 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
 <script src="/static/cwtx.js"></script><!-- DECODERS › CW › CW TX (experimental, cwtx.py) -->
 <script src="/static/hoverline.js"></script><!-- the green line of the frequency bubble over the waterfall and spectrum -->
 <script src="/static/contest.js"></script><!-- HAMLOG › CONTEST: contest log (contest.py, contest.css) -->
+<script src="/static/hamcal.js"></script><!-- SETTINGS › CALENDAR: meteor showers, contests (hamcal.py, hamcal.css) -->
 </body>
 </html>

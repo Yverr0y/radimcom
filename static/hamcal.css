@@ -1,0 +1,104 @@
+/* SETTINGS › CALENDAR: meteor showers and ham contests (static/hamcal.js, hamcal.py) */
+
+/* the whole width of the tab: three blocks of the same height on top, the table of the year under them */
+.hc-panel { container: hcp / inline-size; }
+.hc-panel > .set-subpanel { max-width: none; grid-template-columns: minmax(0, 1fr); }
+.hc-top { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.hc-top .hc-b { height: 160px; overflow: hidden; }          /* sized for 6 lines + a key row: nothing jumps when the data comes */
+.hc-b { gap: 4px; }
+.hc-b > b { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
+.hc-b > b > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-b .rig-st { flex-shrink: 1; font-weight: 600; letter-spacing: 0; color: var(--text); }
+.hc-b .rig-st.err { color: var(--red); }
+.hc-b .rig-ctl { margin-top: auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hc-det { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.hc-b .rig-ctl .note { min-width: 0; }
+.hc-b .rc-keys { display: flex; gap: 3px; }
+.hc-b .rc-keys .key { min-width: 0; height: 22px; padding: 0 8px; font: 700 10px/1.2 system-ui, sans-serif; letter-spacing: .04em; white-space: nowrap; }
+
+/* a line of a block: a small label, the value cut with … (the whole in the tooltip) */
+.hc-l { display: flex; gap: 6px; align-items: baseline; min-width: 0; font-size: 12px; line-height: 19px; }
+.hc-l > small { flex: 0 0 60px; font: 700 10px system-ui, sans-serif; letter-spacing: .06em; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-l > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-l > em { flex: none; font-style: normal; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.hc-l a { color: var(--accent); }
+.hc-big { font: 700 14px/20px system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.hc-big b { color: var(--accent); margin-right: 4px; }
+.hc-pick { cursor: pointer; }
+.hc-pick:hover > span { text-decoration: underline; }
+.hc-pick.run > small { color: var(--ok); }
+.hc-b .note { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc-cc, .hc-tag { flex: none; display: inline-block; font: 700 9px/13px system-ui, sans-serif; font-style: normal; padding: 0 4px;
+  border-radius: 3px; border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); color: var(--accent); letter-spacing: .04em; }
+.hc-tag { border-color: var(--dim); color: var(--muted); }
+
+/* the filter keys in the head of the contest table */
+.hc-filt { display: flex; flex: none; gap: 3px; }
+.hc-filt .key { height: 20px; min-width: 0; padding: 0 7px; font: 700 10px/1.2 system-ui, sans-serif; letter-spacing: .04em; white-space: nowrap; }
+
+/* the table of the year: scrolls inside the block, its head stays */
+.hc-scroll { height: max(240px, calc(var(--vh, 100vh) - 440px)); overflow: auto; }
+.hc-tab { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; }
+.hc-tab th { position: sticky; top: 0; z-index: 1; background: #0b1214; font: 700 10px system-ui, sans-serif; letter-spacing: .08em;
+  color: var(--muted); text-align: left; padding: 3px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc-tab td { padding: 2px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-top: 1px solid rgba(255, 255, 255, .06);
+  font-variant-numeric: tabular-nums; }
+.hc-tab tr.run td { background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.hc-tab tr.wk td { background: color-mix(in srgb, var(--amber) 11%, transparent); }
+.hc-tab tr.run.wk td { background: color-mix(in srgb, var(--ok) 16%, transparent); }
+.hc-tab tr.next td { color: var(--accent); font-weight: 700; }
+.hc-tab tr.sel td { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.hc-con-tab tr[data-i] { cursor: pointer; }
+.hc-con-tab tr[data-i]:hover td { background: rgba(255, 255, 255, .05); }
+/* the month (and the empty note): text in the first cell running over its empty neighbours (a colspan would make Chrome keep
+   the width of the left-out columns of a narrow panel) */
+.hc-tab tr.hc-mon td { font: 700 10px system-ui, sans-serif; letter-spacing: .08em; color: var(--yellow); padding-top: 7px; border-top: 0; overflow: visible; }
+.hc-tab tr.hc-empty td { overflow: visible; }
+.hc-tab tr.hc-empty td { color: var(--muted); padding: 8px 5px; }
+.hc-tab col.hc-c-code { width: 50px; }
+.hc-tab col.hc-c-act { width: 112px; }
+.hc-tab col.hc-c-peak { width: 118px; }
+.hc-tab col.hc-c-lam { width: 58px; }
+.hc-tab col.hc-c-zhr { width: 48px; }
+.hc-tab col.hc-c-v { width: 40px; }
+.hc-tab col.hc-c-rad { width: 86px; }
+.hc-tab col.hc-c-alt { width: 66px; }
+.hc-tab col.hc-c-date { width: 92px; }
+.hc-tab col.hc-c-time { width: 128px; }
+.hc-tab col.hc-c-bands { width: 96px; }
+.hc-tab col.hc-c-modes { width: 96px; }
+.hc-tab col.hc-c-cc { width: 54px; }
+
+/* a narrower panel (the SETTINGS tree beside it, a small window): the blocks two / one in a row, fewer columns.
+   A left-out column: its <col> and cells display: none, the <col> also width 0 (else Chrome still keeps its width aside). */
+@container hcp (max-width: 980px) {
+  .hc-top { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hc-top > .hc-b:last-child { grid-column: 1 / -1; }
+  .hc-tab col.hc-c-lam, .hc-tab col.hc-c-v, .hc-tab col.hc-c-rad { display: none; width: 0; }
+  .hc-met-tab :is(th, td):is(:nth-child(5), :nth-child(7), :nth-child(8)) { display: none; }
+}
+@container hcp (max-width: 640px) {
+  .hc-top { grid-template-columns: minmax(0, 1fr); }
+  .hc-b > b { flex-wrap: wrap; }
+  .hc-tab col.hc-c-act, .hc-tab col.hc-c-bands { display: none; width: 0; }
+  .hc-met-tab :is(th, td):nth-child(3), .hc-con-tab :is(th, td):nth-child(4) { display: none; }
+  .hc-tab col.hc-c-modes { width: 64px; }
+  .hc-tab col.hc-c-cc { width: 52px; }
+  .hc-tab col.hc-c-time { width: 112px; }
+  .hc-tab col.hc-c-date { width: 82px; }
+  .hc-tab col.hc-c-peak { width: 104px; }
+}
+/* a phone-wide panel: the contest name needs the room more than its modes / country tag */
+@container hcp (max-width: 480px) {
+  .hc-tab col.hc-c-modes, .hc-tab col.hc-c-cc { display: none; width: 0; }
+  .hc-con-tab :is(th, td):is(:nth-child(5), :nth-child(6)) { display: none; }
+  .hc-tab col.hc-c-code { width: 40px; }
+}
+
+/* DECODERS › UTILITY › GRAVES: the active meteor showers in the free room of the head (hamcal.js) */
+.meteor .ft8-head .mt-shower { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; color: var(--muted); }
+.meteor .ft8-head .mt-shower b { color: var(--accent); margin-right: 2px; }
+.meteor .ft8-head .mt-shower.near { color: var(--text); }
+.meteor .ft8-head .mt-shower .hc-tag { vertical-align: 1px; }

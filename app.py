@@ -1226,6 +1226,8 @@ import hamlog  # noqa: E402
 hamlog.register(app)        # /api/hamlog: the HAMLOG tab (LOG key), for a receiver without the launcher (the launcher has its own)
 import contest  # noqa: E402
 contest.register(app)       # /api/contest: HAMLOG › CONTEST, for a receiver without the launcher (the launcher has its own)
+import hamcal  # noqa: E402
+hamcal.register(app)        # /api/hamcal: SETTINGS › CALENDAR, for a receiver without the launcher (the launcher has its own)
 import pskheard  # noqa: E402
 pskheard.register(app)      # /api/pskheard: who heard our signal (PSK Reporter), for a receiver without the launcher
 import sunnoise  # noqa: E402
