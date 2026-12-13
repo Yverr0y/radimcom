@@ -1,0 +1,17 @@
+/* DECODERS › GRAVES: LIVE = the waterfall over the whole width; HISTORY = ECHOES (48 h in pages) | DETAIL (mthist.js) */
+.meteor .mt-live { grid-template-columns: minmax(0, 1fr); }
+.meteor .mt-histp { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); overflow: hidden; }
+.meteor .mt-histp > .sdg-b { min-width: 0; min-height: 0; flex-direction: column; align-items: stretch; padding: 5px 8px 6px; }
+.meteor .mt-histp > #mtDetBlk > b { padding-right: 22px; }
+.meteor #mtDetBlk .mt-det { flex: 1 1 0; min-height: 0; margin: 2px 0 0; }
+.meteor #mtDetBlk .mt-detbox:not([hidden]) { flex: 1 1 0; min-height: 130px; }
+.meteor #mtDetBlk .mt-detcv { height: 100%; }
+.meteor #mtDetBlk > .ft8-empty { flex: 1 1 0; }
+.meteor #mtDetBlk > .ft8-empty[hidden] { display: none; }
+.meteor .mt-pager { align-items: center; margin-left: auto; }
+.meteor .mt-pager[hidden] { display: none; }
+.meteor .mt-pgt { font: 10.5px system-ui, sans-serif; color: var(--muted); padding: 0 4px; white-space: nowrap; max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1100px) {      /* stacked, the page scrolls */
+  .meteor .mt-histp { grid-template-columns: 1fr; overflow: visible; }
+  .meteor #mtDetBlk .mt-detbox:not([hidden]) { flex: none; height: 200px; }
+}

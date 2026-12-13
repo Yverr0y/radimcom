@@ -25,6 +25,8 @@
 <link rel="stylesheet" href="/static/nc.css"><!-- QRM local interference remover: key + RX CHAIN card (nc.js) -->
 <link rel="stylesheet" href="/static/contest.css"><!-- HAMLOG › CONTEST (contest.js) -->
 <link rel="stylesheet" href="/static/hamcal.css"><!-- SETTINGS › CALENDAR (hamcal.js) -->
+<link rel="stylesheet" href="/static/mtbubble.css"><!-- GRAVES: info bubbles over the LIVE waterfall (mtbubble.js) -->
+<link rel="stylesheet" href="/static/mthist.css"><!-- GRAVES: LIVE over the whole width, HISTORY = echoes | detail (mthist.js) -->
 <!-- SET → SKINS: the chosen finish is applied before the first paint (app.js keeps it up to date) -->
 <script>try { const d = document.documentElement, k = localStorage.getItem("skin"), c = localStorage.getItem("skinPaint");
   if (k) d.dataset.skin = k; if (c) d.style.setProperty("--paint", c);
@@ -962,7 +964,8 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
              the counts as a thin strip next to the tabs, on every page -->
         <div class="mt-top">
           <div class="set-subtabs mt-tabs" id="mtTabs" role="tablist">
-            <button class="key small on" data-mt-tab="live" role="tab" aria-selected="true" title="The waterfall and the echoes">LIVE</button>
+            <button class="key small on" data-mt-tab="live" role="tab" aria-selected="true" title="The waterfall over the whole width">LIVE</button>
+            <button class="key small" data-mt-tab="hist" role="tab" aria-selected="false" title="The echoes of the last 48 hours in pages, the detail of the one clicked beside them">HISTORY</button>
             <button class="key small" data-mt-tab="stats" role="tab" aria-selected="false" title="Echoes per hour over 48 hours and per day over the year">STATS</button>
             <button class="key small" data-mt-tab="set" role="tab" aria-selected="false" title="Rotor, receiver and detector (THR, AFC, HEAD ECHO, ADS-B)">SETTINGS</button></div>
           <div class="mt-cnt" id="mtCntB">
@@ -1008,6 +1011,15 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
               <label class="key small toggle" title="IQ ECHO: also the IQ around the carrier (±8 kHz, ~16 kS/s) from 1 s before to 1 s after the echo, as an IQ WAV in the iq folder (IQ PLAYER, SDR#)"><input id="mtRecIq" type="checkbox">IQ ECHO</label>
               <label class="key small toggle" title="IQ BAND: also the raw IQ of the whole dongle band at that time (from PRE-REC, which it switches on with at least 30 s; at most 8 s an echo, ~5 MB/s at 2.4 MS/s)"><input id="mtRecBand" type="checkbox">IQ BAND</label></div>
             <small id="mtRecSub">RECORDINGS tab › the day folder, source GRAVES; SAVE in the detail of an echo saves that one</small></div>
+          <!-- info bubbles over the LIVE waterfall (mtbubble.js) -->
+          <div class="sdg-b k-bub" id="mtBubB"><b>BUBBLES</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="7.5" rx="2"/><path d="M5 10l-1 3.5 4-3.5M4.5 5.5h7M4.5 7.8h4.5"/></svg></i>
+            <span class="v" id="mtBubV">off</span>
+            <div class="chips">
+              <label class="key small toggle" title="BUBBLES: on the LIVE waterfall (1 M and shorter) a bubble at each echo with its kind, SNR and length; a meteor with its estimated magnitude and meteoroid size, a satellite with its name, an aircraft with its flight. Click a bubble: the detail of the echo"><input id="mtBubOn" type="checkbox">BUBBLES</label>
+              <label class="key small toggle" title="Bubbles at meteors (underdense, overdense, head echo)"><input data-bubkind="met" type="checkbox">METEORS</label>
+              <label class="key small toggle" title="Bubbles at satellites"><input data-bubkind="sat" type="checkbox">SAT</label>
+              <label class="key small toggle" title="Bubbles at aircraft"><input data-bubkind="plane" type="checkbox">PLANE</label></div>
+            <small>LIVE waterfall at 1 M and shorter; mag and size are estimates (within a factor of a few)</small></div>
         </div></div>
         <!-- ? (mtHowBtn): how an echo is classified, the rules of meteor.py / meteor_sat.py / meteor_weak.py -->
         <div class="mt-page mt-howp" data-mt-page="how" hidden>
@@ -1071,10 +1083,13 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
               </div>
               <span class="mt-wfl t" id="mtWfT">+500 Hz</span><span class="mt-wfl m">0</span><span class="mt-wfl b" id="mtWfB">−500 Hz</span></div>
             <svg id="mtScope" class="mt-chart" title="The strongest bin above its floor; dashed: the detection threshold THR. Mouse wheel here: THR up / down by 0.5 dB"></svg></div>
+        </div>
+        <!-- HISTORY: the echoes of the last 48 hours in pages (meteor_hist.py), the detail of the one clicked beside them -->
+        <div class="mt-page mt-histp" data-mt-page="hist" hidden>
           <div class="sdg-b k-log" id="mtEchoB"><i class="sdg-ico"><svg viewBox="0 0 16 16"><path d="M5.5 4h8M5.5 8h8M5.5 12h8"/><circle cx="2.8" cy="4" r=".9"/><circle cx="2.8" cy="8" r=".9"/><circle cx="2.8" cy="12" r=".9"/></svg></i><div class="mt-echohead"><b>ECHOES</b>
               <!-- which echoes: now (the last 500 in memory), one day of the log, the marked ones -->
               <span class="mt-spans" id="mtSrc" role="group" aria-label="Which echoes">
-                <button class="key small on" data-src="live" title="The echoes since the start (the last 500)">NOW</button>
+                <button class="key small on" data-src="live" title="The echoes of the last 48 hours with their details (kept on disk), newest first, in pages">48 H</button>
                 <select id="mtDay" title="An earlier UTC day from the daily log (only with LOG on; no detail unless marked)"><option value="">DAY…</option></select>
                 <button class="key small" data-src="marks" title="The marked echoes (☆ at a row): kept for good with their detail">★ MARKED</button></span>
               <span class="mt-spans" id="mtFilt" role="group" aria-label="Kinds shown">
@@ -1082,8 +1097,20 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
               <label class="mt-thr" title="Only echoes at least this strong">≥ <input id="mtMinSnr" type="number" min="0" max="60" step="1" value="0"> dB</label>
               <label class="key small toggle mt-reck" title="REC: the echoes into the recordings folder as MP3 (kinds and IQ in SETTINGS › RECORDINGS); the RECORDINGS tab shows them as GRAVES"><input class="mt-rec" type="checkbox">REC</label>
               <button id="mtClear" class="key small" title="Clear the list of echoes of NOW (the hourly statistics, the log and the marked ones stay)">CLR</button>
-              <span class="muted" id="mtCountT"></span></div>
-            <!-- the detail of one echo (meteor.py _cut): full resolution ±500 Hz, with HEAD ECHO also ±5 kHz before it -->
+              <span class="muted" id="mtCountT"></span>
+              <!-- the pages of 48 H (mthist.js) -->
+              <span class="mt-spans mt-pager" id="mtPg"><button type="button" class="key small" id="mtPgNew" title="Newer echoes (the page before)">◀ NEWER</button><span id="mtPgT" class="mt-pgt"></span><button type="button" class="key small" id="mtPgOld" title="Older echoes (the next page)">OLDER ▶</button></span></div>
+            <div class="ft8-table mt-tablebox">
+              <table class="ft8-tbl mt-tbl">
+                <thead><tr><th class="mt-star" title="Mark: keep the echo and its detail for good">☆</th><th>UTC</th><th class="num" title="Peak: strongest bin above its noise floor, dB">SNR</th><th class="num" title="Duration">s</th>
+                  <th class="num" title="Doppler: offset from 143.050 MHz at the peak, Hz">Dopp</th><th class="num" title="Doppler drift, Hz/s">Drift</th><th>Type</th></tr></thead>
+                <tbody id="mtRows"></tbody>
+              </table>
+              <div id="mtEmpty" class="ft8-empty">No echoes yet.</div>
+            </div></div>
+          <!-- the detail of one echo (meteor.py _cut): full resolution ±500 Hz, with HEAD ECHO also ±5 kHz before it -->
+          <div class="sdg-b k-cmt" id="mtDetBlk"><b>DETAIL</b><i class="sdg-ico"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10 10l4 4"/></svg></i>
+            <div class="ft8-empty" id="mtDetNone">Click an echo on the left: its detail here.</div>
             <div class="mt-det" id="mtDet" hidden>
               <div class="mt-dethead">
                 <button type="button" class="key small" id="mtDetPrev" title="The echo before this one (of those the table shows: its source, kinds and min SNR; only those whose detail is still kept)">◀ PREV</button>
@@ -1097,15 +1124,7 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
                 <canvas id="mtDetCv" class="mt-detcv"></canvas></div>
               <div class="mt-detbox" id="mtDetHB" title="HEAD ECHO: ±5 kHz, ~15 ms frames, from 1.5 s before the echo to 0.5 s after its start. A head echo = a steep streak ending at the trail echo (two green dashed lines over and under it: the one found)">
                 <canvas id="mtDetHv" class="mt-detcv"></canvas></div>
-              <small id="mtDetSub"></small></div>
-            <div class="ft8-table mt-tablebox">
-              <table class="ft8-tbl mt-tbl">
-                <thead><tr><th class="mt-star" title="Mark: keep the echo and its detail for good">☆</th><th>UTC</th><th class="num" title="Peak: strongest bin above its noise floor, dB">SNR</th><th class="num" title="Duration">s</th>
-                  <th class="num" title="Doppler: offset from 143.050 MHz at the peak, Hz">Dopp</th><th class="num" title="Doppler drift, Hz/s">Drift</th><th>Type</th></tr></thead>
-                <tbody id="mtRows"></tbody>
-              </table>
-              <div id="mtEmpty" class="ft8-empty">No echoes yet.</div>
-            </div></div>
+              <small id="mtDetSub"></small></div></div>
         </div>
         <!-- STATS: 48 hours | the year -->
         <div class="mt-page mt-statsp" data-mt-page="stats" hidden>
@@ -3745,5 +3764,7 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
 <script src="/static/hoverline.js"></script><!-- the green line of the frequency bubble over the waterfall and spectrum -->
 <script src="/static/contest.js"></script><!-- HAMLOG › CONTEST: contest log (contest.py, contest.css) -->
 <script src="/static/hamcal.js"></script><!-- SETTINGS › CALENDAR: meteor showers, contests (hamcal.py, hamcal.css) -->
+<script src="/static/mtbubble.js"></script><!-- DECODERS › GRAVES: info bubbles over the LIVE waterfall (mtbubble.css) -->
+<script src="/static/mthist.js"></script><!-- DECODERS › GRAVES › HISTORY: 48 hours of echoes in pages (meteor_hist.py, mthist.css) -->
 </body>
 </html>

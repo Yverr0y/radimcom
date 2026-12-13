@@ -24215,6 +24215,7 @@ function mtReset() {
   $("mtStats").innerHTML = mtStatsHtml(null);
   mtWf = mtWfNew();
   mtWfDraw(0);
+  if (typeof mtBubRender === "function") mtBubRender(null);
 }
 
 // ---------- GRAVES › the small waterfall: ±500 Hz around the carrier (the whole watched band), 2 minutes, the same time axis as the chart under it ----------
@@ -24580,6 +24581,7 @@ function mtRender() {
   // only what is shown: drawing the hidden STATS / SETTINGS every second costs frames of the waterfall
   const tab = ["live", "stats", "set"].includes(recall("mtTab")) ? recall("mtTab") : "live";
   mtScope(d); mtTable(d);
+  if (typeof mtBubRender === "function") mtBubRender(d);      // info bubbles over the waterfall (mtbubble.js)
   if (tab === "stats") { mtHours(d); mtDays(d); }
   if (tab === "set") { mtRenderRx(); mtRenderRot(); rotDialDraw("mt", rotorInfo); }
 }
@@ -24630,6 +24632,7 @@ function mtScope(d) {
 }
 /** Moves the curve and the echo marks to the moment t1 (the clock of the waterfall). */
 function mtScopeShift(t1) {
+  if (typeof mtBubShift === "function") mtBubShift(t1);
   const g = document.getElementById("mtScopeMv"), a = mtScopeAt;
   if (!g || !a) return;
   g.setAttribute("transform", `translate(${(-((t1 - a.now) / a.span) * a.W).toFixed(2)},0)`);
@@ -24689,6 +24692,7 @@ const mtFilt = () => recall("mtFilt") || "all";
 function mtSrcList(d) {
   if (mtView.src === "day") return mtView.hist;
   if (mtView.src === "marks") return mtView.marks;
+  if (typeof mtHistList === "function") return mtHistList();     // 48 H in pages (mthist.js)
   return d ? d.events : [];
 }
 async function mtMarksLoad(v) {
@@ -24778,7 +24782,7 @@ async function mtMarkToggle(ts) {
 }
 /** The sub-pages LIVE · STATS · SETTINGS (remembered); the charts are drawn again at their real width when shown. */
 function mtTabShow() {
-  const t = ["live", "stats", "set", "how"].includes(recall("mtTab")) ? recall("mtTab") : "live";
+  const t = ["live", "hist", "stats", "set", "how"].includes(recall("mtTab")) ? recall("mtTab") : "live";
   $("mtHowBtn").classList.toggle("open", t === "how");
   for (const b of $("mtTabs").querySelectorAll("[data-mt-tab]")) {
     b.classList.toggle("on", b.dataset.mtTab === t);
@@ -24881,7 +24885,7 @@ function mtDetClose() {
   $("mtDetAudio").pause();
   mtDet = null;
   $("mtDet").hidden = true;
-  $("mtRows").closest(".mt-tablebox").hidden = false;     // the table back in place of the detail
+  $("mtDetNone").hidden = false;                          // HISTORY: the detail beside the table, the hint in its place
   for (const r of $("mtRows").querySelectorAll("tr.sel")) r.classList.remove("sel");
 }
 async function mtDetOpen(ts) {
@@ -24902,7 +24906,7 @@ async function mtDetOpen(ts) {
 function mtDetShow() {
   const m = mtDet;
   $("mtDet").hidden = !m;
-  $("mtRows").closest(".mt-tablebox").hidden = !!m;       // the detail in place of the table it was picked from (× brings it back)
+  $("mtDetNone").hidden = !!m;                            // HISTORY: the detail beside the table it was picked from
   if (!m) return;
   const d = m.d, e = d ? d.echo : (mtSrcList(mtData) || []).find((x) => x.ts === m.ts);
   // no detail (loading, or gone: only the last ones are kept): no picture, not the one of the echo shown before

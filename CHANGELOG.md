@@ -105,6 +105,21 @@ Test beta (GitHub branch `1.4beta4`; continues 1.4beta3).
 - **GRAVES**: the meteor showers active now in the head of the page (beside LOG): the strongest with its peak date (a
   countdown and lit within a day of the peak) and ZHR, the others after it; all of them in its tooltip. From SETTINGS ›
   CALENDAR › METEORS; redrawn once a minute only while the head is on the screen.
+- **GRAVES › HISTORY** (new tab beside LIVE; `meteor_hist.py`, `static/mthist.js`): LIVE now shows only the waterfall
+  over the whole width. HISTORY holds the ECHOES table on the left and the detail of the clicked echo on the right,
+  both the same size. Source **48 H** (was NOW): every echo of the last 48 hours with its detail (spectrogram, head
+  echo) and its sound. Pages of 100, newest first, ◀ NEWER / OLDER ▶; kinds and min SNR filtered by the server, the
+  first page refreshed every 5 s. Each echo is written 150 s after its start to `data\meteor_hist\<VFO>\<UTC hour>\`
+  (detail gzip ~36 kB + WAV ~35 kB); hours older than 48 h are deleted. DAY… and ★ MARKED stay. Cost: one thread
+  per VFO looking at the echoes in memory every 10 s, CPU ~0 (measured), ~0.5 kB of index per echo in memory,
+  ~70 kB on disk per echo (~350 MB for 48 h at ~100 echoes an hour, more in a big shower). Echoes younger than 150 s
+  at a server restart are not kept.
+- **GRAVES › BUBBLES** (SETTINGS › BUBBLES under RECEIVER; `static/mtbubble.js`): info bubbles on the LIVE waterfall
+  at 1 M and shorter, each with a faint dashed line to a thin ring around its trace. A meteor: UNDER / OVER / HEAD,
+  dB, length, the estimated magnitude, size and mass, **EYE** up to +5 mag (would be seen by the naked eye on a dark
+  night), **FIREBALL** under −4 mag; a satellite: its name, EL / AZ, distance; an aircraft: flight, FL, type,
+  distance. Kinds METEORS / SAT / PLANE chosen there; a click on a bubble opens the detail on HISTORY. Built only
+  when the echoes change, moved with the waterfall by one transform: no measurable CPU.
 
 #### HAMLOG
 

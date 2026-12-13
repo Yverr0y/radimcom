@@ -135,6 +135,13 @@ Transceiver (FT-897)
 Decoders
 - FT8: the audio waterfall also on a VFO without the radio (RX only, no TX / RX marks).
 - GRAVES: the meteor showers active now (peak, ZHR) in the head of the page.
+- GRAVES > HISTORY (new tab): LIVE shows only the waterfall over the whole width; HISTORY = the echoes on the left,
+  the detail of the clicked one on the right. 48 H: every echo of the last 48 hours with its detail and sound, in
+  pages of 100 (NEWER / OLDER), stored in data\meteor_hist (~70 KB per echo, ~350 MB for 48 h, older hours deleted).
+  CPU ~0.
+- GRAVES > BUBBLES (SETTINGS > BUBBLES): info bubbles on the LIVE waterfall at 1 M and shorter - meteor magnitude,
+  size and mass (EYE up to +5 mag, FIREBALL under -4), satellite name and position, aircraft flight and level;
+  click = its detail. No measurable CPU.
 HAMLOG
 - SPEC + WF: spectrum and waterfall in the top third of HAMLOG / CONTEST (2 : 3), without memory tags and settings.
 Audio
