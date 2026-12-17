@@ -1,5 +1,397 @@
 # Changelog
 
+## Ver. 1.4
+
+What is new against 1.3 (tested in the betas `1.4beta1` … `1.4beta4`).
+
+### Main Features
+
+- **QRM – local interference remover** (QRM key in AUDIO, card SETTINGS › VFO › RX CHAIN, quick group on right click
+  in layout B): a second antenna on another VFO is the reference. The interference that both antennas hear (the comb of a
+  switching supply, its lines f0 + n·Δ) is subtracted from the **whole I/Q band** of the VFO (2.048 MHz). Each 1 kHz bin
+  has its own adaptive weight (Wiener, STFT 2048), before the spectrum, AGC, squelch, the audio and every decoder.
+  The comb is found by itself every second (coherent and steady bins fitted to a grid), so a new interference source is taken the
+  next day without any setting. Stations stay (0.0 dB on FT8 3573 kHz and AM 3855 / 3955 kHz).
+  Two unsynchronised dongles: QRM finds the time offset (GCC-PHAT ±64 ms) and the frequency offset (whitened spectra, ±5 kHz; no
+  calibration on RWM needed) by itself and follows the drift of both crystals. The reference VFO is borrowed while QRM is on (tuned
+  here, its decoders and AGC+ off, its gain set by QRM itself from its A/D peak, REF gain AUTO, or by hand, with its A/D peak shown)
+  and given back as it was, also after a restart. **DEEP** 0–30 dB (default 30) and width ±1–15 kHz
+  (default 2) turn down what the subtraction leaves of the lines and their humps, never under the noise floor (noise
+  of the floor fills in, no hole). Measured on 80 m with the 47 kHz comb:
+  - V/UHF yagi as the reference: −8 … −11 dB;
+  - keychain RTL-SDR behind a 100 MHz upconverter as the reference: −13.5 … −15 dB (on 14 MHz, where it hears the comb
+    weakly, ~−7 dB); its smooth clock drift (0.9 ppm) is followed by a 2nd-order delay loop;
+  - with DEEP: lines −13 … −30 dB.
+
+  Cost: ~16–19 % of one core while on, DEEP ~5 % more, +11 MB; nothing while off. Works after the A/D converter: it does
+  not relieve the converter, it cleans everything after it. See [QRM](docs/qrm.md).
+- **HAMLOG › CONTEST – a contest log** (CONTEST key in the LIST / MAP / STATS row of HAMLOG): contests from templates
+  (General HF, CQ WW DX SSB / CW, CQ WPX SSB / CW, IARU HF, OK-OM DX CW by the 2025 rules, VHF / UHF IARU Region 1; own
+  ones in `data\contests.json`). Serial numbers given when a QSO is logged, one counter or **one per band** (VHF);
+  DUPE and what would be new (zone, country, prefix, district) while the call is typed, the received zone / locator
+  filled in; FREQ and MODE follow the VFO. SCORE (QSOs, points, multipliers, claimed score, per band) and RATE (10 /
+  60 min, ODX on VHF). **F1–F8**: CW text through CW TX, or a DVK message in SSB / FM, with `{MYCALL} {CALL} {EXCH} {NR}`.
+  A row is never deleted: **× = X-QSO** (not scored, its number stays, Cabrillo `X-QSO:`, out of HAMLOG; ↺ back).
+  Export **Cabrillo 3.0** and **EDI** (REG1TEST) per band. Every valid QSO is also in HAMLOG. Countries / zones from
+  cty.dat (AD1C, CTY ⟳ downloads it). Cost: nothing in the background; the score 30 ms after a change at 2 000 QSOs
+  (0.6 ms cached), 4 ms per typed call, cty.dat ~1 MB. F-keys not tried on the air yet. See [HAMLOG](docs/hamlog.md).
+- **DVK – digital voice keyer** (DVK key over PTT; A: TX group, B: TX CONTROL): recorded voice messages sent by the
+  FT-897 through the MIC TX chain (Comp, Clip, Treble, the EQ of the microphone, FM tones), at the MIC TX level, so a
+  change of MIC TX AUDIO changes the DVK too. Click = send the message marked KEY; right click = **DVK LOOP** (the
+  message again after a pause, 1–120 s, until DVK, PTT or SPACE, at most 10 min). Recordings (up to 20, 60 s each, a
+  name and a description typed by hand) in the own page **SETTINGS › TRANSCEIVER › DVK**, with **PLAY** as MIC, USB,
+  LSB, FM or AM sound it (nothing transmitted). MIC is armed for the message when it was not. USB, LSB and FM only.
+  Kept in `data\dvk\`. Cost: nothing while idle, 2.8 % of one core while sending. Not tried on the air yet.
+- **CW TX (experimental)** (DECODERS › CW › CW TX): typed text sent as Morse by the FT-897 of the VFO, 5–45 WPM, as a
+  keyed audio tone into the DATA input (DIG): on the air one carrier keyed on and off, as CW from the key jack. Marks
+  rise and fall in 5 ms (raised cosine, no key clicks), the level stays below the ALC. TX at the VFO's frequency or at
+  the station the CW decoder follows, reached by the tone alone (~−1.2 … +1.25 kHz around a CW VFO) without retuning
+  the radio. Prosigns `<AR> <SK> <BT> <KN>`. Not QSK: PTT stays keyed for the whole text. STOP ends the mark with its
+  normal fall. Cost: nothing while off, ~0.3 % of one core armed, +0.3 % while sending.
+- **SETTINGS › CALENDAR – meteor showers and ham contests** (STATION-WIDE › CALENDAR, `hamcal.py`, `static/hamcal.js`):
+  - **METEORS:** the 23 showers of the IMO working list for the next 12 months (daytime ones marked DAY: radio / GRAVES
+    only). The peak time is computed here from the solar longitude of each shower (no internet, ±1 h), with the highest
+    altitude of the radiant at the station. Blocks NEXT PEAK (countdown), ACTIVE NOW, AT THE STATION.
+  - **CONTESTS:** the next 12 months from four sources, each contest shown once: built-in rules (39 recurring contests,
+    the big world-wide ones and the Czech / Slovak series: OM Activity, SSB Liga, KV / VKV provozní aktiv, FM pohár,
+    subregional contests (Polní den), OK/OM DX, OK DX RTTY…; with their summer times; offline too), own ones in
+    `data\hamcal.json`, the **SZR calendars of hamradio.sk** (KV and VKV, iCal: the Czech and Slovak contests with their
+    times, modes, bands) and the **WA7BNM Contest Calendar** (contestcalendar.com). The online calendars are downloaded at
+    most once a day while the page is used and kept in `data\`. Blocks THIS WEEKEND (lit), CONTEST (the clicked one:
+    time, bands, modes, exchange and rules link from WA7BNM), SOURCES (⟳ WA7BNM); filters ALL / OK · OM / HF / VHF+, and
+    SERIES for the weekly ones.
+  - **▶ CONTEST LOG** in the CONTEST block: opens the contest in HAMLOG › CONTEST, a new log "<name> <year>" with its
+    template (the rule's, or VHF+ = EDI, HF = general) the first time, the same log the next times.
+
+  Cost: nothing in the background; meteors ~1 ms, contests ~15 ms when the page opens; the calendars parsed (~35 ms)
+  once a day; ~2.3 MB.
+
+### Changes
+
+#### Layout B
+
+- **TOOLS group** (between RECORD and TX CONTROL): HAMLOG | SETTINGS, COM | COD. **AI group** right of DIGI with the ATC
+  key; the decoders group is now **DEC** (one key wide).
+- **COMPOSITE DECODER tab** (COD key; in layout A in DECODE): the decoders of all VFOs joined, a page per kind in the
+  tree of the DECODERS categories. ADS-B and ISM are placeholders for now; `static/cod.js` holds the template for
+  contributors' pages. The COMPOSITE tab is renamed **COMPOSITE MAP**. No cost while the tab is closed.
+- **The VFO window behind the glass** has one even brightness: the whole window dimmed by one factor (0.9), the white
+  digits, the name of the memory / band and the VFO tag set to the same brightness as the green ones (they all measure
+  the same on the screen).
+- **Tooltip of the VFO keys A–H:** the VFO with its name and state (selected, squelch open, transmitting, paused,
+  offline or the error), frequency · mode · filter, the memory or band, the gain (AGC+ / RF dB) and REC, the decoders
+  that run. Updated live with the VFO windows, from what the page already has.
+
+#### Performance
+
+- **~18 % less CPU for the whole station** (5 running VFOs measured live: 114 → 93 % of one core). The channel
+  decimator runs one matrix product instead of one per filter phase (5.7× faster, ~3.3 → ~0.4 % per VFO); the GRAVES
+  fine waterfall computes its three spectra in one complex64 FFT (2.5× faster, ~3.5 → ~1.5 %); the spur filter and the
+  32× / 64× waterfall section run without Python loops (2.7× faster). The output stays the same (differences at the
+  float32 rounding level; GRAVES waterfall 0.003 % of the cells by one step of 255).
+- **Audio ~50 ms sooner**: the page's audio buffer starts at 100 ms instead of 150 (it still grows by itself after a
+  dropout, as before). With the faster DSP the gaps between the server's audio blocks are at most ~116 ms (was
+  ~175 ms); 11 one-minute recordings on 5 VFOs at once, replayed with the page's logic: 0 dropouts, latency ~170 →
+  ~120 ms. Checked live in Chrome (no dropout, no dropped block in 60 s).
+
+#### Spectrum and waterfall
+
+- **WEBGL waterfall** (WATERFALL SETTINGS › WEBGL, on by default, per browser): the main waterfall is shown by WebGL2.
+  A new row goes into the picture as one line of a ring and one line of a texture, instead of moving the whole picture
+  down by a row; zoom, a moved section and a new height work on the picture as before. Off = the 2D drawing as before;
+  without WebGL2 the 2D drawing is used by itself. Measured (Chrome, GT 1030, 2048 × 550): no measurable difference
+  in browser CPU (the 2D copy already ran on the graphics card; the waterfall costs ~1 % of the page's main thread
+  either way), +4.5 MB of video memory. Kept as a switch for weaker graphics; the FT8, GRAVES, RTTY and phone
+  waterfalls stay 2D.
+- **3D SPECTRUM without gaps:** under the front edge of the surface and beside its narrower back part (left and right)
+  the lowest colour of the waterfall scheme fills in, so the spectrum background no longer shows through under the
+  surface. No measurable cost (three strips more in the same draw).
+- **Zoom 32×** takes its points from the finer FFT (65536 points, 23 Hz per point at 1.536 MS/s) as 64× did: 2048
+  real points instead of the 47 Hz points doubled. At 32× and 64× the waterfall has 3 rows per block (~35 per second)
+  instead of 4. Cost: +~1.5 % of one core per VFO (benchmark), only while the zoom is 32× or 64×.
+- **3D SPECTRUM glides with the waterfall:** the history moves back with every waterfall line, by parts of a row,
+  instead of a whole row every few events (it jumped irregularly while the waterfall below ran smoothly). One draw a
+  waterfall line, measured ~0.1 ms of the main thread each (~0.4 % of one core).
+- **Hover line:** while the frequency bubble under the mouse is shown, a line marks that frequency over the whole
+  waterfall and up through the spectrum, straight in 2D, along the surface to its back edge in the 3D SPECTRUM. Its
+  colour in WATERFALL SETTINGS › Hover line (↺ = green), kept in the browser (`static/hoverline.js`). Nothing runs while
+  no bubble is shown.
+- **The passband** of the filter on the spectrum and waterfall is more transparent (fill 9 % / 5 %, edges 60 %).
+
+#### Transceiver (FT-897)
+
+- **HIGH SWR** ends TX only when 3 quick re-reads confirm it: keyed CW gave single garbled status bytes (HIGH SWR,
+  split on, not keyed) with a good SWR. A real high SWR stays and is confirmed within ~0.1 s.
+- **TX MON** (key beside DVK, which is now half wide; A: TX group, B: TX CONTROL): this page plays the audio going
+  to the radio's DATA input while it is sent (FT8, MIC, DVK, TUNE), after all the processing and levels of RADIMCOM,
+  ~0.4 s late (headphones). LSB voice, sent turned over, is turned back as spoken. Volume in SETTINGS › FT-897 › AUDIO
+  › TX MON, −20 … +30 dB, kept by the browser. Cost: nothing while off or while nothing is sent; on and sending
+  measured 17 µs per 10 ms block (~0.2 % of one core) on the server, ~10 small requests a second, ~25 KB.
+- **SETTINGS › FT-897 in three sub-pages:** CAT (follow, port, PTT, calibration, repeater shifts; RADIO), FT8 (FT8 TX
+  AUDIO, HUNT) and AUDIO (TX MON, MIC TX AUDIO, BW TEST, MIC CHECK), each the whole width of the tab. In AUDIO the
+  blocks are one under the other with bigger graphs: the MIC TX sliders in two columns with the TEST spectrum beside
+  them, the BW TEST and MIC CHECK graphs half the width and 120 px high; graphs are drawn again when the width changes.
+- **MIC CHECK** shows the saved EQ of the chosen microphone also before the microphone is opened (after a restart the
+  faders stood at 0 although the EQ was kept and used).
+- **MIC NR – spectral noise reduction of the microphone** (SETTINGS › FT-897 › AUDIO › MIC TX AUDIO › NR, `micnr.py`):
+  the room's noise (fan, PC, hum) is taken out of the voice also under the words, in USB, LSB and FM; DEXP only turns
+  down the pauses. **DNR** (minimum statistics + Wiener, for a steady noise) or **NR4** (SPP-MMSE, follows a changing
+  noise), the receiver's two algorithms with 32 ms frames for the 16 kHz microphone; level 1–10 = 6–30 dB less noise
+  where there is no voice. Right after the microphone's EQ, before the compressor, so the compressor does not lift the
+  noise again. The noise learnt stays from one over to the next (the microphone is heard only while PTT is held).
+  Measured on synthetic speech with pink noise 20 dB under it: DNR level 3 / 6 lowers the noise in the pauses by
+  7.4 / 10.6 dB and the voice comes out cleaner (SNR 17.5 → 21 dB); NR4 by 8–9 dB with a little distortion of the
+  voice. Cost: +1.6 % (DNR) / +2 % (NR4) of one core while transmitting or in TEST, < 100 kB, +32 ms delay; nothing
+  while off. Not tried on the air yet.
+- **DEXP in FM cut quiet syllables:** FM's gate compared the block's RMS (and after the pre-emphasis), 3–15 dB under
+  the 1 ms peak that USB / LSB measure; with the same threshold FM opened only ~11 dB higher. Now FM measures the same
+  1 ms peak before the pre-emphasis: one DEXP threshold for all three modes (FM within ~3 dB of USB).
+- **MIC TX AUDIO without tooltips:** the explanation of every control is in the **i** bubble of the block's title
+  (long bubbles scroll).
+- **PWR on the S-meter while transmitting:** the needle or bar of every S-meter style (also the phone page and the PWR
+  row of the VFO window) shows the output power in watts on a printed W scale (0–100 W), the reading under the S-meter
+  `PWR 60 W · PO 7 / 15`. The radio's PO meter (CAT, 0–15) turned into watts with a table measured on the real radio
+  (FT8 TUNE, 40 m): PO 2 = 5 W, 3 = 10, 4 = 20, 6 = 40, 7 = 60, 9 = 80, 10 = 100 W (5 and 8 in between). The PO meter
+  is coarse (whole steps), so the needle moves in steps; other bands may differ a little. No measurable cost (a table
+  look-up per status).
+- **MIC CHECK – the whole microphone chain from 20 s of speech** (SETTINGS › FT-897, `miccheck.py`, `micsetup.py`):
+  speak 20 s as on the air (nothing is transmitted) and RADIMCOM sets MIC TX AUDIO for the most of the radio's power
+  on SSB. The microphone's long-term spectrum against the standard speech spectrum (ANSI S3.5-1997) gives an EQ kept
+  per microphone (five peaking bands, shown as vertical faders, adjustable) and the Mic level; then the recording runs
+  through the real MIC TX chain with each Comp × Clip (USB / LSB) and FM Comp: the most talk power with distortion
+  SDR ≥ 15 dB and the room's noise ≥ 20 dB under the speech (FM: the speech 14 dB under the peak deviation). Treble
+  +6 (SSB) / 0 (FM); the voice band: High at the radio's upper edge from BW TEST, Low 200 Hz (300 with mains hum), and
+  the LSB shift centred again. Measured on a real voice: Comp 6, Clip 6 dB, +11.5 dB talk power against no processing.
+  A clipping microphone is lowered in Windows by the check itself (`winmic.py`, Core Audio, page on this PC) and the
+  20 s start again. ▶ MIC / ▶ USB / ▶ LSB / ▶ FM play the recording as it came and as receivers hear it (USB / LSB
+  through the radio's passband measured by BW TEST, LSB at the shift − f as on the air). APPLY sets it all. No factory
+  radio or SDR program was found doing this. Cost: ~0.9 % of one core for the 20 s and ~1.3 MB, then once ~8 s of one
+  core (53 runs of 10 s) and < 5 MB; the EQ while transmitting ~0.1 % of one core (0.055 ms per 50 ms block).
+- **BW TEST – the radio's TX passband** (SETTINGS › FT-897, `bwtest.py`): the radio transmits a sweep 100–3300 Hz for
+  ~4 s (at most 4.5 s) on a free frequency into a dummy load at low power, another VFO receives it (raw IQ in RAM) and
+  draws the passband from 0 dB. It sets the LSB shift of MIC TX (the voice band centred), the FT8 TX range (signal
+  inside the −3 dB edges, chosen by itself 100 Hz inside) and lowers MIC TX's High to the upper edge; saved in
+  `data\bwtest.json`, every VFO applies it at its start. Refused when the channel is busy (a signal 12 dB over its
+  floor) and not applied when the receiver was overloaded (it clipped over 100 ppm more during the sweep). Measured on
+  the FT-897's DATA input: flat 100–2750 Hz. Cost: nothing while idle; a test ~25 MB of IQ for ~6 s and ~1.3 s of one
+  core once.
+- **From the measured passband:** LSB shift 2900 Hz (was 3000), FT8 TX 200–2650 Hz (chosen by itself 200–2550) until a
+  BW TEST is made. **Treble** is a presence peak at 2.2 kHz (was a shelf), so the voice keeps its body.
+- **FM has its own Comp and Treble** (FM Comp, FM Treble in MIC TX AUDIO): FM has no talk power to win, a steady
+  deviation; USB / LSB keep Comp / Clip / Treble.
+
+#### Settings
+
+- **SETTINGS › RADIMCOM › AUDIO LATENCY** (`audiolat.py`, `static/audiolat.js`): how old the sound of the MAIN VFO is
+  when the speaker plays it, part by part from the dongle to the sound card (the dongle's block, the DSP, the server's
+  queue, the network, the page's buffer, the card). The server stamps each audio block only while the block is shown
+  (asked once a second); otherwise two clock reads per block.
+
+#### Decoders
+
+- **FT8**: the audio waterfall works also on a VFO without the radio (RX only); without the radio no TX / RX marks
+  and no click to set them.
+- **GRAVES**: the meteor showers active now in the head of the page (beside LOG): the strongest with its peak date (a
+  countdown and lit within a day of the peak) and ZHR, the others after it; all of them in its tooltip. From SETTINGS ›
+  CALENDAR › METEORS; redrawn once a minute only while the head is on the screen.
+- **GRAVES › HISTORY** (new tab beside LIVE; `meteor_hist.py`, `static/mthist.js`): LIVE now shows only the waterfall
+  over the whole width. HISTORY holds the ECHOES table on the left and the detail of the clicked echo on the right,
+  both the same size. Source **48 H** (was NOW): every echo of the last 48 hours with its detail (spectrogram, head
+  echo) and its sound. Pages of 100, newest first, ◀ NEWER / OLDER ▶; kinds and min SNR filtered by the server, the
+  first page refreshed every 5 s. Each echo is written 150 s after its start to `data\meteor_hist\<VFO>\<UTC hour>\`
+  (detail gzip ~36 kB + WAV ~35 kB); hours older than 48 h are deleted. DAY… and ★ MARKED stay. Cost: one thread
+  per VFO looking at the echoes in memory every 10 s, CPU ~0 (measured), ~0.5 kB of index per echo in memory,
+  ~70 kB on disk per echo (~350 MB for 48 h at ~100 echoes an hour, more in a big shower). Echoes younger than 150 s
+  at a server restart are not kept.
+- **GRAVES › STATS: LAST HOUR and LAST DAY** (`static/mtstats.js`): meteor echoes per minute over the last hour and
+  per 15 minutes over the last day (underdense / overdense, the sum and the rate in the title), from the HISTORY
+  archive; the time before the archive started is shaded "no data". Over the 48-hour and the year charts (2 × 2).
+  Fetched every 10 s only while STATS is shown, ~10 ms per request (measured, with HTTP), nothing else.
+- **GRAVES 60 MIN** counts from the HISTORY archive: right also after a server restart (it counted only the echoes in
+  memory since the start, fewer than HOUR).
+- **GRAVES**: no tooltip over the waterfall and its chart any more; what they show (and the THR mouse wheel) is in
+  the **i** panel, which also explains HISTORY and STATS now.
+- **GRAVES › BUBBLES** (SETTINGS › BUBBLES under RECEIVER; `static/mtbubble.js`): info bubbles on the LIVE waterfall
+  at 1 M and shorter, each with a faint dashed line to a thin ring around its trace. A meteor: UNDER / OVER / HEAD,
+  dB, length, the estimated magnitude, size and mass, **EYE** up to +5 mag (would be seen by the naked eye on a dark
+  night), **FIREBALL** under −4 mag; a satellite: its name, EL / AZ, distance; an aircraft: flight, FL, type,
+  distance. Kinds METEORS / SAT / PLANE chosen there; a click on a bubble opens the detail on HISTORY. Built only
+  when the echoes change, moved with the waterfall by one transform: no measurable CPU.
+- **The maps of FT8, WSPR and HFDL as a globe:** the Earth turned with the mouse (drag) and zoomed with the wheel,
+  with day, night and the gray line (sun 0 to −6°, darker to −18°) of this moment, sharp coasts and borders when zoomed
+  in, the WW locator fields with GRID (FT8, WSPR). A click opens the popup of a mark and draws the great circle from
+  the QTH with the distance and azimuth; a row of the list turns the globe to it. FT8: WE HEARD / HEARD US as before
+  (double click calls the station). WSPR: the stations with our SNR chip. HFDL: the aircraft turned to their heading
+  with the track of their positions, the ground stations green when heard (their name under the mouse). WebGL2; the map
+  tiles are no longer downloaded (the precipitation radar and the □ map in a new tab are not shown on the globe).
+  Measured: one redraw 0.1–0.5 ms (~3.5 ms zoomed in with the coasts), only on a change, nothing while the tab is
+  hidden; ~11 MB of graphics memory for each globe opened (the Earth texture, 2048 × 1024 with mipmaps).
+- **SETTINGS › FR24 RECEIVER is now SETTINGS › ADS-B RECEIVER**, in the page, the tooltips and the docs: it takes any
+  local ADS-B receiver with a BaseStation stream (TCP 30003), a Flightradar24 box or a Raspberry Pi with dump1090 /
+  readsb. The short tags FR24 (COMPOSITE source, ADS-B checkbox) stay. Only the name; no cost.
+
+#### HAMLOG
+
+- **SPEC + WF** (HAMLOG and CONTEST, each remembers its own): the frequency scale, spectrum and waterfall in the top
+  third of the tab (heights 2 : 3), the log in the rest; there without memory tags and without the spectrum / waterfall
+  settings. No extra cost.
+
+#### Audio
+
+- **BPF key in place of the HPF and LPF keys:** one key for the audio band-pass. Click = both on / off, lit while either is
+  on; mouse wheel over its left half sets the HPF cutoff, over the right half the LPF cutoff. Right click (layout B) =
+  AF SETTINGS, where the HPF / LPF labels switch each side alone. Frees a place in the AUDIO group (now QRM). No cost.
+- **ALC+ – the ALC follows QSB** (SETTINGS › VFO › AUDIO › ALC, switch ALC+, default on; the ALC chip of the
+  SETTINGS › RADIMCOM scheme reads ALC+). AM: the carrier is the reference of the fading – the audio is put back at once
+  against the carrier's level of the last ~3 s (at most 15 dB), and the carrier is also the DC, so a fade does not thump.
+  SSB / CW: while the peaks of the last 0.3 s stay 6 dB over the noise ceiling, a lower level is a fade, not a pause,
+  and the gain comes up within ~0.15 s without the hold; in a pause (noise only) the hold works as before, so the noise
+  is not pumped up. Off = the plain ALC. Synthetic QSB of 15 dB: SSB syllables spread 11.4 → 6.0 dB (0.5 Hz fading),
+  AM level spread 8.8 → 2.4 dB and the fade thump −10.5 dB (2 Hz fading); the noise in a pause unchanged. Cost: +0.04 %
+  of one core per VFO in SSB / CW, +0.11 % in AM. The parameters will be tuned on the air.
+- **AGC+ LINK – the ALC follows the RF gain steps of AGC+** (same card, switch AGC+ LINK, default on; the line
+  AGC+ → ALC in the SETTINGS › RADIMCOM scheme). A lower RF gain used to make the sound quieter until the ALC hold ran
+  out (SLOW ~1.6 s), and fooled its noise floor for ~2 s. The step is now found in the raw samples where it lands
+  (to 128 samples) and the ALC, its noise floor, DNR, NTH and the AM carrier move by it at that very sample. A 10 dB
+  step: the sound −10 dB → ±0.1 dB (USB), AM −12.6 → −1.3 dB, with DNR −1.7 dB in one 10 ms window. Live steps of AGC+
+  are found (e.g. 28.0 → 29.7 dB measured +2.2 dB). Cost: 0.18 % of one core per VFO while AGC+ runs in AM / SSB / CW,
+  nothing otherwise.
+- **While transmitting only the transmitting VFO is silent:** the VFO with PTT held (or reporting TX) goes quiet in
+  the page, as MAIN or as CUE; the other VFOs play on and the main MUTE is no longer lit (it was: all VFOs silent).
+  With a microphone near the speakers the other receivers can feed our signal back: use headphones. No cost.
+- **NTH settings as three sliders:** SENS (1–10, how weak a voice still opens the expander), CUT (3–30 dB, how much
+  the noise between words is turned down) and HOLD (20–1000 ms, how long it stays open after the voice), each with its
+  name, unit and value, the mouse wheel steps them; a sentence under them says what the values do. In AUTO they are
+  locked and show what AUTO uses now. The curve only shows the result (it was dragged, and HOLD could be changed only
+  with the wheel over a small number). No cost.
+- **NF card in SETTINGS › VFO › AUDIO:** the automatic notch now has settings: *Level* 6–30 dB (how far a tone must
+  stand above its neighbourhood to be cut, default 15) and *Response* 0.3–3 s (how long it is averaged, default 1),
+  DEFAULT, and *Now* with the number of tones cut. Per VFO, also used by RETRO and MULTIWATCH. NF itself still
+  ~6 % of one core per VFO while on; the settings add nothing measurable.
+- **AF groups in the NEW RC head:** under TX CONTROL the master column opens small groups, stacked in the order they
+  were opened and closed by their red ×: **AF SETTINGS** (right click on HPF / LPF: the passband as a graph, drag an
+  edge or turn the wheel), **AF FFT** (the new AFFT key of AUDIO: the audio spectrum of the active VFO), **DNR** (right
+  click: algorithm, level, the noise taken out now) and **NTH** (right click: EXP / AUTO / FAST / LIM and the
+  expander's curve, drag for sensitivity and depth). When the column is full, a short note says so instead. The AUDIO
+  keys have their own colour (#ff8a65); NF left the VFO block (it stays in AUDIO and in its card). Nothing runs while
+  closed; AF FFT ~0.2 % of one core in the page while open.
+
+#### MQTT and weather
+
+- **MQTT (SETTINGS › NETWORK › COMMUNITY › MQTT):** one MQTT connection for the whole station (paho-mqtt 2.1, a new
+  requirement), the base for later community functions. Server, port, user, password (never sent back to the page),
+  TLS, ON, SAVE and TEST, the state of the connection. It reconnects by itself (2–60 s). Nothing is loaded or running
+  while it is off or no server is set. Measured: connected +3.2 MB, 0.00 % CPU; off +0.1 MB.
+- **MQTT WEATHER (on the same page):** a topic and a JSON key for the temperature, humidity, pressure, wind speed and
+  wind direction, and the wind unit. A topic can be a plain number, JSON with a key path, or a topic that sends one
+  message per quantity (`{"sensor":"pressure","value":978.2}`); a message of another quantity does not clear the last
+  value. Pa are turned into hPa. **Pressure to sea level** (on by default) with the barometric formula, from the QTH
+  altitude (SETTINGS › LOCATION) and the MQTT temperature (15 °C without it); checked against the METAR of LZPP within
+  1 hPa. TEST reads the topics for 8 s with its own connection and shows what it found. The last values on the page.
+- **Weather in the AD:** when nothing else is shown there and there is no RDS: temperature (big, yellow), humidity
+  (blue), pressure in hPa, wind with an arrow and the compass letters, a trend arrow for each from the last 30 minutes
+  (dead bands 0.2 °C, 1 %, 0.3 hPa, 0.5 m/s), slightly muted. The history is kept over a restart (`data\mqttwx_hist.json`).
+- **SETTINGS › STATION-WIDE › WEATHER:** what the AD shows: OFF, MQTT (the own sensor, tag WX), ONLINE (tag NET) or
+  AUTO (MQTT, the online source when MQTT has no fresh values), and the wind unit. The online source is Open-Meteo
+  "best match" (in Central Europe the ICON-D2 model, 15-minute values, CC-BY), with the sky and gusts in the tooltip;
+  only the position rounded to 0.01° is sent. At most one request every 15 minutes, only while a page asks for it.
+
+#### Look
+
+RADIMCOM grew step by step: new functions kept coming and the interface was getting hard to find one's way in. The
+new head and the trees in SETTINGS and the other tabs are the answer to that, one of the steps towards a clearer and
+more pleasant UI.
+
+- **Keys in the tabs as the keys of the NEW RC head:** the legend 700 10 px everywhere (was 11–12 px), raised (3D);
+  a lit key has its frame and legend lit in its colour with a glow, no longer pressed in with a line at the bottom.
+  FT8 TX keys: red = they transmit (ENABLE TX, CQ, CQ DX, AUTO CQ, TUNE, HUNT; HALT red legend), amber = how TX works
+  (SPLIT, AUTO Hz, TX1, AUTO ANS). CSS only, no cost.
+- **SETTINGS › FT-897 keys as the NEW RC keys** (SAVE, TEST, TONE, RUN, CHECK, APPLY…: 22 px, 700 10 px, in their
+  bed). CSS only, no cost.
+- **MUTE and CUE in AUDIO (NEW RC):** the last row of AUDIO, MUTE / CUE of the selected VFO, lit in their own red /
+  orange.
+- **VFO window (NEW RC):** REC, MUTE, CUE and kHz / MHz one above the other beside the frequency, REC, MUTE and CUE
+  equally wide; MUTE is no longer in the top row (a click on it still switches it). No cost.
+- **The callsign under the logo:** the callsign of the station between the clock and the version, drawn in the
+  letters of the RADIMCOM logo (the same strokes; the other letters, digits and `/` drawn in their style), gold like
+  the PROP / DX keys, smaller than the logo, muted as if behind glass. Empty line while no callsign is set. No cost (drawn once per change).
+- **DX key keeps the shown tab:** switching DX on adds the DX CLUSTER tab and loads the spots, but the waterfall (or
+  the tab shown) stays open; DX CLUSTER is opened with its tab. No cost.
+- **NEW RC / OLD RC:** the new head (layout B) is now the default, named **NEW RC** in SETTINGS › GENERAL › SKINS;
+  the original head stays as **OLD RC** and is remembered in the browser when chosen.
+- **SETTINGS as a tree:** a tree on the left in the STATION style, category › page › sub-page (VFO with its keys A–H,
+  then RX CHAIN, AUDIO, TX) › card. One branch is open at a time, a card picked in the tree is shown alone, LEDs mark
+  what is on. Each category has its colour: the frame of the page, its title (CATEGORY › PAGE › CARD) and the cards,
+  keys and SAVE inside take it (STATION, RX CHAIN and AUDIO keep their own colours). SPYSERVER › NETWORKING SETUP is
+  its own node. The look of SETTINGS was reworked many times; the tree is the first layout that keeps it easy to find
+  one's way.
+- **The same tree in SATELLITES, DECODERS, MEM, SCAN, DX and RCTRL:** SATELLITES (TRACKING, SUN NOISE, AMSAT lists,
+  SETUP), DECODERS (OVERVIEW and the categories, green LED for a running decoder, a dot for new data), MEM (CHANNELS ›
+  ★ FAVOURITES / no group / the groups with counts, GROUPS, IMPORT, EXPORT), SCAN (what to scan with counts, the result
+  pages), DX (HF / VHF / UHF › bands with the number of spots; a band filters the list) and RCTRL (MAP › show / hide all
+  and the groups of overlays, SETTINGS). The page gets the frame and the colour of its tree; the device list of ISM and
+  its categories keep their own colour. The trees cost ~0 % CPU (they change only with the page; DX counts every 15 s
+  with the list).
+- **A recording VFO:** its VFO key has a red frame and blinks red while it writes, in both heads.
+
+#### Station
+
+- **SETTINGS › STATION – one place for the station:** callsign, operator name, QTH (place), locator, latitude,
+  longitude, altitude and antenna on one page (`station.py`, `data\station.json`, the same on all VFOs), in three
+  blocks: OPERATOR, LOCATION · QTH (with CHOOSE ON MAP) and USED BY (what takes each value), one SAVE. Every part of
+  RADIMCOM takes them from here: the logo, FT8 TX and HUNT, PSK Reporter and WSPRnet, HAMLOG, the SpyServer directory,
+  the satellites, maps, distances and the weather. Made at the first start from the files of the older version (the
+  location of `location.json`, the callsign and antenna of `spotting.json`), nothing to enter again. The LOCATION page
+  of GENERAL is gone; SPOTS keeps only the two networks and shows the callsign it uses. Part of the BACKUP (Station).
+  The operator name and QTH are only kept for now. No measurable cost: no thread, the file is read again only when it
+  changes (one file check per read), a few kB.
+- **SETTINGS › RADIMCOM:** the overview with the live scheme of the receiver, called STATION until now.
+
+#### Receiver
+
+- **SP LEARN sets the band-stops too:** after learning the lines it measures them in the same averaged spectrum and
+  sets *Width* (the core of a line plus 300 Hz of drift each side), *Edge* (its foot down to 3 dB over the noise),
+  *Depth* (its height + 3 dB) and *Shift* 0. Runs once at the end of LEARN, no cost while receiving.
+
+#### SATELLITES
+
+- **TRACK, PASSES, SETUP and MAP in the look of SETTINGS › STATION:** the content in blocks with a small title and an
+  icon, the border lit / amber / red by the state, neighbours as high as each other. TRACK: SATELLITE | ROTOR over
+  DOPPLER · RECEIVE | PASS (ROTOR lit while it follows, amber while TRACK only calculates, red on a rotor fault; DOPPLER
+  lit while the correction runs; PASS lit while the satellite is above the horizon, LOS in big letters in it). PASSES:
+  TIMELINE over PASSES | PASS. SETUP: STATION | ORBITAL ELEMENTS over SATELLITES ON THE TIMELINE. MAP: ON THE MAP over
+  the map with SATELLITE and TRANSMITTERS beside it. Room for the rows of a running Doppler correction and a tracked pass
+  is kept in advance, so nothing jumps. No extra CPU (only the page).
+- **Values no longer shown twice:** the satellite's az / el (now only in PASS › Now; DOPPLER shows the range rate, ROTOR
+  how far the antenna is off), LOS, the satellite count of the orbital elements and the count of the chosen satellites.
+  Cut satellite names in SETUP have the whole name in their tooltip.
+
+#### Other
+
+- **SETTINGS › SDR SOURCES:** a VFO whose server runs but whose dongle fails shows a red **ERROR** (the error in the
+  tooltip) instead of RUNNING.
+- **No blinking on an error message:** the red frame of the AD under the S-meter no longer blinks while a message
+  waits (layout A and B); the message itself and OK are as before.
+- **GRAVES ON tunes to GRAVES:** switched on while the VFO is elsewhere, it does what TUNE does (a VFO that reaches
+  143 MHz, USB 143.049 MHz) and then switches GRAVES on.
+
+### Fixes
+
+- SETTINGS › RADIMCOM: the AGC+ block of the scheme was empty (its on / off and headroom were lost in the code); it
+  shows them again.
+- Waterfall: an error while drawing one row stopped its drawing queue for good, so the waterfall froze on every tab
+  until the page was reloaded; the queue now goes on.
+- **PTT with MIC armed sent an empty carrier (0 W modulation)** when the page had no microphone open: PTT now opens
+  the microphone first (waits up to 3 s) and, when it cannot, releases PTT with "MIC: no microphone on this page".
+- **MIC was disarmed by another page in the middle of a QSO** ("MIC: MIC TX is not armed", the voice stopped going
+  out): MIC is armed for the whole station, and every open RADIMCOM page (a second window, the phone page, another
+  PC) then tried to open its own microphone and, when that failed, disarmed MIC for all. Now only the page whose MIC
+  key armed it opens the microphone (also after a reload); the others show MIC armed ("armed by another RADIMCOM
+  page") and a microphone that fails there only shows its error. MIC is disarmed only by a click on MIC (on any page).
+  No cost.
+- The ISM charts: the legend shows the colours of the lines.
+- SETTINGS › VFO › AUDIO: the wire of the block diagram no longer runs out of the panel on the right.
+
 ## Ver. 1.3
 
 What is new against 1.2 (tested in the betas `1.3beta1` and `1.3beta2`).
@@ -221,7 +613,7 @@ What is new against 1.2 (tested in the betas `1.3beta1` and `1.3beta2`).
 - **Automatic backup** (SETTINGS › GENERAL › BACKUP): once a day a full backup of every item (also the map API keys)
   to `RADIMCOM\backup\RADIMCOM_auto_<time>.zip`, the newest 7 / 14 / 30 / 60 kept (default 14), **BACKUP NOW**, the last
   and the next one shown. One backup ~35 ms and ~2 MB of memory for a moment, once a day (~94 kB ZIP).
-- **Backup holds more:** **Services** (spotting, FR24 receiver, SpyServer sharing, ATC speech to text, GRAVES REC, own
+- **Backup holds more:** **Services** (spotting, ADS-B RECEIVER, SpyServer sharing, ATC speech to text, GRAVES REC, own
   sonde sites), **Map layers**, **HAMLOG**; **VFO sources** also hold the ppm / upconverter of each dongle.
 
 #### MULTIWATCH
@@ -263,7 +655,7 @@ What is new against 1.1 (tested in the betas `1.2beta1` … `1.2beta6` and the r
   local Whisper model fine-tuned on ATC (no cloud), the callsigns matched to the aircraft of ADS-B / FR24 and selected
   on the COMPOSITE map; the callsigns of the aircraft around go into the prompt of Whisper. Optional download in the
   setup (about 1.7 GB).
-- **COMPOSITE map:** the station's own **FR24 receiver** as a source, **STCA** (short term conflict alert) with
+- **COMPOSITE map:** the **ADS-B RECEIVER** as a source, **STCA** (short term conflict alert) with
   multiselect, the **ATC radar** design, map memories with the whole look, a photo of the selected aircraft.
 - **SpyServer both ways:** RADIMCOM as a **SpyServer server** (each VFO shares its dongle with SDR#, SDR++, SDR Console),
   and as a client it now works **like SDR#**: only the narrow I/Q of the channel plus the server's FFT (~83 kB/s
@@ -343,7 +735,7 @@ What is new against 1.1 (tested in the betas `1.2beta1` … `1.2beta6` and the r
   from OpenFlights (ODbL). **AI · ATC** block in SETTINGS › STATION.
 - **ADS-B prompt (automatic):** the callsigns of the aircraft around, spoken as the controller says them ("Ryanair four
   kilo papa"), go at the end of the prompt of Whisper, so it writes them right more often (clearly more callsigns in
-  our A/B test). Source: our own ADS-B and the FR24 receiver of all VFOs; when none of them has had any aircraft for
+  our A/B test). Source: our own ADS-B and the ADS-B RECEIVER of all VFOs; when none of them has had any aircraft for
   60 s, adsb.fi within 160 NM. Within 300 km, heard in the last 2 min, airborne and nearest first, as many as fit after
   the PROMPT into the 223 tokens Whisper keeps (counted by the tokenizer of the model, so the PROMPT is never cut). A
   text with 3 or more of these callsigns is Whisper reading the prompt on noise: dropped.
@@ -359,9 +751,9 @@ What is new against 1.1 (tested in the betas `1.2beta1` … `1.2beta6` and the r
 - Measured and not used: Whisper *small* (~2× faster, 27–35 % fewer callsigns), voice activity detection (drops weak AM
   speech), whisper.cpp (the same speed), several transmissions in one 30 s window (−15 % CPU, callsigns lost).
 
-#### COMPOSITE map and FR24 receiver
+#### COMPOSITE map and ADS-B RECEIVER
 
-- **Local FR24 receiver** (SETTINGS › FR24 RECEIVER): the BaseStation stream (TCP 30003) of the station's Flightradar24
+- **ADS-B RECEIVER** (SETTINGS › ADS-B RECEIVER): the BaseStation stream (TCP 30003) of the station's Flightradar24
   receiver (or any dump1090 box) as a source: the COMPOSITE source **FR24**, and with **FR24** ticked in DECODERS ›
   ADS-B its aircraft join those of the VFO (marked F, those only it hears cyan; a map option for that layer).
   **Registration, type and model** of its aircraft from adsb.fi (one request for all within 250 NM at most once a

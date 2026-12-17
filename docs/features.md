@@ -44,7 +44,12 @@
   warnings and *why this gain*. With the squelch set, AGC+ switches it to auto squelch. A diagram beside its settings (SETTINGS › VFO › ADVANCED) shows where AGC+, each of its settings and the audio ALC work. See [Function keys → GAIN](controls.md#function-keys).
 - **ATU (autotune), experimental,** in USB, LSB, AM and CW (zero beat onto the 700 Hz pitch): a click on a signal moves the tuning onto its carrier (AM within a few Hz in under 1 s);
   in SSB the suppressed carrier goes onto the red line, snapped to a whole kHz or rounded to 100 Hz (from the carrier-side edge of the voice band, ~2 s). See [Function keys → TUNE](controls.md#function-keys).
-- **Audio processing:** automatic notch filter (NF), audio low-pass and high-pass filters (LPF / HPF; the LPF as steep as the channel filter), automatic audio level (ALC) with smooth gain and SLOW / FAST times (FAST by default), **DNR** – digital noise reduction (spectral, Wiener gain from minimum-statistics noise: the noise lowered also under speech, level 1–10), **HUM** – mains hum filter (narrow notches at 50 / 60 Hz and its multiples, only where the hum is, following the mains of the transmitter; no echo), **NB** – noise blanker (pulses blanked in the wideband samples before the channel filter, stations never), and **NTH** – noise threshold: an expander with a voice detector turns the noise between words down while the speech stays at full level (AUTO and FAST by default: it sets itself, opens sooner and does not drop in a word on weak signals), plus a soft limiter. DNR has two algorithms: **WIENER** and **NR4** (spectral bleaching, less music noise). **TNF** – tracking notch filters set by Shift+click on carriers in the spectrum, staying on them when the VFO is retuned; **APF** – CW audio peak filter (50 / 100 / 200 Hz at the 700 Hz pitch); **BIN** – binaural audio for headphones (CW, SSB, AM).
+- **QRM – local interference remover:** a second antenna on another VFO hears the interference of the station (switching
+  supplies, chargers, inverters). Its comb of lines is found by itself and subtracted from the **whole I/Q band** of the VFO,
+  with an adaptive weight for every 1 kHz bin, before the spectrum, the audio and all decoders. It works with two unsynchronised
+  dongles, a keychain RTL-SDR behind an upconverter included. Stations stay. DEEP 0–30 dB turns down the rest of the lines.
+  ~16–24 % of one core while on, nothing while off. See [QRM](qrm.md).
+- **Audio processing:** automatic notch filter (NF), audio low-pass and high-pass filters (LPF / HPF on one BPF key; the LPF as steep as the channel filter), automatic audio level (ALC) with smooth gain and SLOW / FAST times (FAST by default), **ALC+** that follows QSB (AM by the carrier, no fade thump; SSB / CW without the hold while the signal stays over the noise, the noise not pumped up in pauses) and **AGC+ LINK** (an RF gain step of AGC+ moves the ALC, DNR, NTH and the AM carrier at the very sample it lands at, so the sound keeps its level; see [Function keys → ALC](controls.md#function-keys)), **DNR** – digital noise reduction (spectral, Wiener gain from minimum-statistics noise: the noise lowered also under speech, level 1–10), **HUM** – mains hum filter (narrow notches at 50 / 60 Hz and its multiples, only where the hum is, following the mains of the transmitter; no echo), **NB** – noise blanker (pulses blanked in the wideband samples before the channel filter, stations never), and **NTH** – noise threshold: an expander with a voice detector turns the noise between words down while the speech stays at full level (AUTO and FAST by default: it sets itself, opens sooner and does not drop in a word on weak signals), plus a soft limiter. DNR has two algorithms: **WIENER** and **NR4** (spectral bleaching, less music noise). **TNF** – tracking notch filters set by Shift+click on carriers in the spectrum, staying on them when the VFO is retuned; **APF** – CW audio peak filter (50 / 100 / 200 Hz at the 700 Hz pitch); **BIN** – binaural audio for headphones (CW, SSB, AM).
 - **MULTIWATCH (MW key):** up to 32 more demodulators in the band of one VFO, for FM, airband AM or SSB: Ctrl+click in
   the spectrum or waterfall adds one, Ctrl+click removes it, Alt+click mutes it, dragging moves it; Ctrl+click on the
   MW key adds one on every memory shown in the spectrum. They take the mode and
@@ -81,11 +86,15 @@
   tuner); **FT8 transmitting** like WSJT-X (auto-sequence, AUTO ANS, nonstandard calls, WSJT-X SNR and waterfall with
   GAIN / ZERO and a zoom bubble, **HUNT** for the stations new for the log, the CQ DX rule, a QSO LOGGED bubble); PO /
   SWR and the modulation in the VFO window, a **HIGH SWR guard**; repeater shift on 2 m / 70 cm, CTCSS / DCS and the
-  frequency correction made by RADIMCOM; the satellite uplink at PTT; SETTINGS › DEBUG › CAT; the TRANSMIT row of
-  SETTINGS › STATION. See [Yaesu FT-897](ft897.md).
+  frequency correction made by RADIMCOM; the satellite uplink at PTT; **MIC CHECK** (20 s of speech set the whole
+  microphone chain for the most SSB power: EQ per microphone, Mic, Comp / Clip, Treble, the voice band; PLAY as
+  receivers hear it) and **BW TEST** (the radio's TX passband measured on the air); SETTINGS › DEBUG › CAT; the
+  TRANSMIT row of SETTINGS › RADIMCOM. See [Yaesu FT-897](ft897.md).
 - **HAMLOG** (LOG key): one log of the station for every QSO (FT8 by itself, typed-in QSOs, imports of Swisslog,
   N1MM, WSJT-X / JTDX / JS8Call / fldigi and ADIF), ADIF export, QRZ.com lookup, QSL from LoTW / eQSL / QRZ.com,
-  **eQSL AUTO UPLOAD**, DX cluster spot, a map of the grids; FT8 marks NEEDED stations against it. See [HAMLOG](hamlog.md).
+  **eQSL AUTO UPLOAD**, DX cluster spot, a map of the grids; FT8 marks NEEDED stations against it. **CONTEST**: a contest
+  log (serial numbers, also per band on VHF; dupes, multipliers, score, rate, F-keys over CW TX / DVK, X-QSO, Cabrillo
+  and EDI export). **SPEC + WF**: the spectrum and waterfall over the log. See [HAMLOG](hamlog.md).
 - **Mobile page** (`/m` on the launcher's port): one VFO at a time with a narrow waterfall and MP3 audio, about 1/10 of
   the data of the full page, for a phone. See [Mobile page](mobile.md).
 - **HTTP API:** everything the page does can be done from scripts, see [API/API.md](../API/API.md).
@@ -144,7 +153,7 @@ of the line, following a moving plane or ship until the bubble closes. The VDL2,
 **COM** key (group DECODE): one map with the positions from the decoders of **all VFOs** (ADS-B, ACARS / VDL2, HFDL, AIS,
 SONDE), sources to pick, the same aircraft from more VFOs / decoders joined into one (ICAO, registration, flight number in
 IATA / ICAO form, uncommon squawk), details of the selected aircraft, ship or sonde on the right with all its sources,
-6 hours of history kept over a server restart, also in a new tab, the merged feed as JSON. The local **FR24 receiver**
+6 hours of history kept over a server restart, also in a new tab, the merged feed as JSON. The **ADS-B RECEIVER**
 (SBS stream, TCP 30003) as one more source, **STCA** (short term conflict alert) and multiselect with the separation of
 pairs, a photo of the selected aircraft (Planespotters.net), the **ATC radar** design and 10 map memories (the whole
 look of the map). See [COMPOSITE map](composite.md).
@@ -174,6 +183,10 @@ look of the map). See [COMPOSITE map](composite.md).
   (or no tag); groups with notes (add, rename, copy, merge, delete); duplicates shown; import from SDR#, JSON or CSV and export to
   JSON or CSV, both through a list to edit and choose from first. See [Memory editor](controls.md#memory-editor).
 - **☕ DONATE** under the version below the logo (and in the "What's new" window): a few words about the project and a key to our [Ko-fi page](https://ko-fi.com/radimcom); RADIMCOM stays free.
+- **CALENDAR** (SETTINGS › STATION-WIDE › CALENDAR): METEORS – the meteor showers of the next 12 months (IMO, peak times
+  computed here, radiant altitude at the station; the active ones also in the head of DECODERS › GRAVES); CONTESTS – the
+  ham contests of the next 12 months from built-in rules, `data\hamcal.json`, the SZR calendars of hamradio.sk and the
+  WA7BNM Contest Calendar, this weekend lit, filters OK · OM / HF / VHF+; ▶ CONTEST LOG opens one in HAMLOG › CONTEST.
 - **Audio** starts automatically when the page opens and comes from the active VFO.
 - **CUE:** keep listening to other VFOs at a separate CUE level while one VFO is selected;
   MAIN and CUE volume faders with a dB scale, stereo level meter with peak hold and CLIP LEDs, MUTE; a MUTE key of each VFO
@@ -184,7 +197,20 @@ look of the map). See [COMPOSITE map](composite.md).
 - **AD (additional display)** under the S-meter: error messages (red, accepted by OK, the frame blinks), the rotor AZ / EL (MONITOR), DAB now on air (station, SNR, running DLS text) or RDS, by this priority.
 - **DEFAULT keys** by each group of adjustable values (AGC+, DC peak, SP, S9, HPF / LPF, AFI, DNR, ASQ margin, wheel speed, waterfall colours, scan options) set them back to their defaults.
 - **SETTINGS tab** (gear key) split into **GENERAL** (the whole station: SKINS, S-METER, TUNING (touchpad speed, automatic LSB / USB on ham bands, AM on shortwave broadcast bands), LOCATION – station locator or latitude / longitude, also chosen on a map, used by the satellites, packet, HFDL and AIS; ANTENNAS – the antennas of the station with their frequency range, each VFO picks its antenna and ANT in the VFO window turns amber outside its range; RECORDINGS – the folder; SPOTS – FT8 to PSK Reporter and WSPR to WSPRnet; BACKUP – the settings of the station to a ZIP and back, factory reset), **SDR SOURCES** (the sources dragged onto VFO A–H), **VFO** (keys VFO-A … VFO-H on the left, the lit one joined to its card: RX CHAIN with a block diagram of the receive chain and the source, ADVANCED with SP, AGC+ (smart clipping and LINEARITY) and the S9 calibration, AUDIO, TX), **RTL_TCP SERVER**, **DATA/LOG** (logs and data files), **DEBUG** (GLOBAL: where RADIMCOM spends its time, as text to copy; ATC-AI: the ATC transcripts and the Whisper settings; see [DEBUG](controls.md#debug)) and **STATION** (a live scheme of the whole receiver: QTH, rotor, Doppler, audio, and one row per VFO from the antenna through the dongle, gain with the AGC+ loop, filter, demodulator and audio blocks to the output and the decoders; with the FT-897 also a TRANSMIT row: FT8 TX /
-MIC → TX AUDIO → FT-897); **MEMORIES tab** (MEM key) with the pages CHANNELS (also the list to recall from), GROUPS, IMPORT, EXPORT.
+MIC → TX AUDIO → FT-897). Since 1.4beta2 SETTINGS is navigated by a **tree** on the left in the STATION style:
+  category › page › sub-page (VFO with its A–H keys, then RX CHAIN, AUDIO, TX) › card. Branches open one at a time, a
+  card picked in the tree is shown alone, and a LED marks the functions that are on. The look of SETTINGS was reworked
+  many times; the tree is the first layout that keeps it easy to find one's way. Each category has its colour, taken by
+  the frame of the page, its title and the cards, keys and SAVE inside; **MEMORIES tab** (MEM key) with the pages CHANNELS (also the list to recall from), GROUPS, IMPORT, EXPORT.
+- **Tree navigation in the tabs** (since 1.4beta2): SATELLITES, DECODERS, MEM, SCAN, DX and RCTRL have the same tree on
+  the left as SETTINGS – SATELLITES: TRACKING, SUN NOISE, AMSAT lists, SETUP; DECODERS: OVERVIEW and the categories
+  (green LED = running, a dot = new data); MEM: CHANNELS › ★ FAVOURITES / no group / groups with counts, GROUPS,
+  IMPORT, EXPORT; SCAN: what to scan with counts and the result pages; DX: HF / VHF / UHF › bands with the number of
+  spots (a band filters the list); RCTRL: MAP › show / hide all and the overlay groups, SETTINGS. The page takes the
+  frame and colour of its tree.
+- **Two heads:** **NEW RC** (default: the S-meter with the clock, one VFO window with the keys A–H beside it, AF groups
+  under TX CONTROL) and **OLD RC** (the original head with all VFO windows side by side), chosen in SETTINGS › GENERAL
+  › SKINS and remembered in the browser. The VFO key of a recording VFO has a red frame and blinks red while it writes.
 - **Clock** in local time or UTC (a click switches), with the date under it.
 - **The page scales with the browser window** (laid out for at least 1920 × 820 px), so the layout does not reflow in small windows.
 

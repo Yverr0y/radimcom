@@ -48,7 +48,7 @@ def label(x,y,s,kind=None,anchor="middle",size=13,rot=None):
 
 # Title
 text(40,50,"RADIMCOM: block diagram of all components",32,weight=700)
-text(40,78,"Signal flows from the hardware at the bottom up to the browser at the top. Ver. 1.3",16,MUTE)
+text(40,78,"Signal flows from the hardware at the bottom up to the browser at the top. Ver. 1.4",16,MUTE)
 
 # ---------- top row ----------
 group(40,115,300,215,"VFO launcher",FILL["srv"])
@@ -121,7 +121,7 @@ Yd=972;Hd=58
 chain=[(90,150,"Shift",["NCO to the tuned freq."]),(258,155,"Decimator",["polyphase FIR /64"]),(431,175,"Channel filter",["by mode, LPF/HPF, notch"]),(624,180,"Demodulator",["AM FM LSB USB CW WFM"]),(822,170,"ALC, DYN",["EXP + AUTO, LIM"]),(1010,196,"Squelch",["SQL, ASQ; tonesq.py"]),]
 for x,w,n,l in chain:
     box(x,Yd,w,Hd,n,l,mono=False,size=14.5)
-box(190,1042,140,44,"DC peak, spurs",["SP key, LEARN"],mono=False,size=13.5)
+box(190,1042,140,44,"DC, spurs, QRM",["SP; noisecancel.py"],mono=False,size=13.5)
 box(336,1042,124,44,"gainctl.py",["AGC+ gain"],size=13.5)
 path([(165,1064),(190,1064)],"iq",sw=2)
 box(1000,1042,120,44,"Waterfall",["FFT, zoom 1–64×"],mono=False,size=13.5)
@@ -186,7 +186,7 @@ group(2420,905,340,805,"Yaesu FT-897 (transmit)",FILL["srv"],"in the VFO process
 box(2440,960,300,100,"hamlog.py, pskheard.py",["in launcher.py: the station log, imports,","QRZ.com, LoTW / eQSL / QRZ QSL, eQSL","upload, DX spot; PSK Reporter HEARD US"],size=14)
 box(2440,1075,300,100,"rigfollow.py, rig897.py",["the radio follows one VFO over CAT;","PTT CAT / RTS / DTR, PO meter, HIGH SWR","guard: PTT off within 0.25 s"],size=14)
 box(2440,1190,300,100,"ft8qso.py, ft8tx.py, ft8hunt.py",["FT8 auto-sequence like WSJT-X, the","messages and their audio, HUNT and","the CQ DX rule; decodes from ft8.py"],size=14)
-box(2440,1305,300,100,"mictx.py, ssbproc.py",["the page's microphone (MIC), TUNE,","envelope clipper; txaudio.py, outvol.py:","the sound card and its Windows volume"],size=14)
+box(2440,1305,300,100,"mictx.py, ssbproc.py",["the page's microphone (MIC), MIC NR","(micnr.py), envelope clipper; txaudio.py,","outvol.py: the sound card, Windows volume"],size=14)
 box(2440,1440,300,70,"Sound card output",["→ the radio's DATA jack"],mono=False,size=14)
 box(2440,1560,300,110,"Yaesu FT-897",["CAT through the MIC jack (pyserial);","DATA jack in DIG / PKT: it only transmits"],mono=False,size=15)
 

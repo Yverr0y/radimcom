@@ -64,6 +64,7 @@ import meteor_head
 import meteor_phys as mp
 import meteor_size
 import meteor_store
+import meteor_hist
 import meteor_weak
 from meteor_store import log_name  # noqa: F401  (app.py: the log line of an echo)
 from meteor_sat import ID_OFFSET_HZ, LINK_DF, tle_evidence, SAT_HZ, SAT_DIV, SAT_SMOOTH, SAT_THR_DB, SAT_RING_S, Spec, SatTracker, identify, tle_state
@@ -1573,7 +1574,9 @@ class MeteorCounter:
                 else:
                     scope.append([round(k * b, 2), v])
                     last_k = k
-        last60 = sum(1 for e in events if e["kind"] in ("under", "over") and now - e["ts"] < 3600)
+        hist = getattr(self, "hist", None)          # meteor_hist.py: the last 48 hours, also over a restart
+        last60 = (hist.meteors_since(now - 3600) if hist else
+                  sum(1 for e in events if e["kind"] in ("under", "over") and now - e["ts"] < 3600))
         today = days.get(hh[-1][:10], [0, 0, 0.0])
         return {"enabled": self.enabled, "status": self.status, "error": self.error, "threshold_db": self.threshold_db,
                 "head": self.head, "head_hz": self.head_hz, "air": self.air, "rx_offset": round(self.rx_offset(), 1),
@@ -1594,6 +1597,7 @@ def register(app, counter, station=None):
     from flask import jsonify, request
     counter.station = station           # which satellite a satellite echo was (meteor_sat.identify)
     meteor_store.register(app, counter, counter.tag)      # the history from the log, the marked echoes
+    meteor_hist.register(app, counter, counter.tag)       # HISTORY: every echo of the last 48 hours with its detail
 
     @app.route("/api/meteors", methods=["GET", "POST", "DELETE"])
     def api_meteors():
@@ -1658,6 +1662,8 @@ def register(app, counter, station=None):
         d = counter.detail(ts)
         if d is None and counter.marks:
             d = counter.marks.detail(ts)            # a marked echo keeps its detail
+        if d is None and getattr(counter, "hist", None):
+            d = counter.hist.detail(ts)             # … and every echo of the last 48 hours (meteor_hist.py)
         if d is None:
             return jsonify({"error": "no detail of this echo (only the last ones are kept, not over a restart; ☆ keeps one)"}), 404
         return jsonify(d)

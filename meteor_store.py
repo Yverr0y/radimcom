@@ -223,12 +223,13 @@ def register(app, counter, tag):
             return jsonify({"error": "ts must be a number"}), 400
         if not body.get("on", True):
             return jsonify({"ok": marks.remove(ts)})
-        det = counter.detail(ts)
+        hist = getattr(counter, "hist", None)       # meteor_hist.py: the last 48 hours on disk
+        det = counter.detail(ts) or (hist.detail(ts) if hist else None)
         echo = det["echo"] if det else body.get("echo")
         if not isinstance(echo, dict) or "ts" not in echo:
             return jsonify({"error": "unknown echo"}), 404
         try:
-            kept = marks.add(echo, det, counter.audio(ts))
+            kept = marks.add(echo, det, counter.audio(ts) or (hist.audio(ts) if hist else None))
         except (ValueError, OSError) as e:
             return jsonify({"error": str(e)}), 400
         return jsonify({"ok": True, "det": kept})
@@ -241,7 +242,8 @@ def register(app, counter, tag):
             ts = float(request.args.get("ts", ""))
         except ValueError:
             return jsonify({"error": "ts must be a number"}), 400
-        wav = counter.audio(ts) or marks.audio(ts)
+        hist = getattr(counter, "hist", None)
+        wav = counter.audio(ts) or marks.audio(ts) or (hist.audio(ts) if hist else None)
         if not wav:
             return jsonify({"error": "no sound of this echo (only the last ones are kept; ★ keeps one)"}), 404
         return Response(wav, mimetype="audio/wav", headers={"Cache-Control": "max-age=3600"})

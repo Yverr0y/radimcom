@@ -39,6 +39,7 @@ if __name__ == "__main__" and "--vfo" not in sys.argv:
     sys.exit(0)
 
 import audiofx
+import audiolat
 import multiwatch
 import nrx
 import location
@@ -84,6 +85,7 @@ from vdl2 import VDL2_CENTER, VDL2_RATE, VDL2_REGIONS, Vdl2Decoder, region_freqs
 from dsd import PROTOCOLS as DSD_PROTOCOLS, SLOTS as DSD_SLOTS, DsdDecoder
 import drm as drm_mod
 from sdr import DRM_MODE
+from sdr import NOTCH_DB_MIN, NOTCH_DB_MAX, NOTCH_TAU_MIN_S, NOTCH_TAU_MAX_S   # NF card
 from dab import CHANNEL_HZ, DAB_CHANNELS, DAB_DEFAULT, DAB_RATE, DabDecoder
 import ism as ism_mod
 from ism import ISM_DEFAULT, ISM_FREQS, ISM_RATE, IsmDecoder
@@ -94,6 +96,7 @@ from ais import AisDecoder
 import adsb as adsb_mod
 from adsb import RATE as ADSB_RATE, AdsbDecoder
 import fr24 as fr24_mod
+import noisecancel
 from tonesq import norm_ctcss, norm_dcs
 from sdr import (WF_FFT, DSD_BW, DSD_FILTERS, SAM_SIDEBANDS, HUM_BASES, HUM_WIDTH_MIN_HZ, HUM_WIDTH_MAX_HZ, AFI_MAX_HZ, AFI_MIN_HZ, DNR_LEVEL_MAX, DNR_LEVEL_MIN, NB_LEVEL_MAX, NB_LEVEL_MIN, NB_WIDTH_MAX_US, NB_WIDTH_MIN_US, EXP_DEPTH_MAX_DB, EXP_DEPTH_MIN_DB, EXP_SENS_MAX, EXP_SENS_MIN, EXP_HOLD_MAX_MS, EXP_HOLD_MIN_MS, ALC_HANG_MIN_MS, ALC_HANG_MAX_MS, ALC_DECAY_MIN_MS, ALC_DECAY_MAX_MS, ASQ_MAX_DB, ASQ_MIN_DB, DECIM, DSD_MODE, HPF_MAX_HZ, HPF_MIN_HZ, LPF_MAX_HZ, LPF_MIN_HZ, MODES, SQUELCH_OFF,
                  SAGC_PARAMS, UPCONV_MAX_HZ, ZOOMS, Receiver, list_devices, lowpass, sagc_params)
@@ -480,8 +483,8 @@ hfdl = HfdlDecoder(on_event=decoder_event, on_state=lambda i: hub.event("hfdlsta
 ais = AisDecoder(on_event=decoder_event, on_state=lambda i: hub.event("aisstate", i))
 adsb = AdsbDecoder(on_event=decoder_event, on_state=lambda i: hub.event("adsbstate", i), station=own_station,
                    range_path=data("adsb_range.json"))     # the range map is one for the station (all VFOs)
-adsb.ext_on = bool(cfg.get("adsb_fr24"))   # FR24 ticked in the ADS-B card: the local FR24 receiver joins its aircraft in
-fr24 = fr24_mod.Fr24Feed(station=own_station, keep=lambda: adsb.enabled and adsb.ext_on)   # SETTINGS › FR24 RECEIVER
+adsb.ext_on = bool(cfg.get("adsb_fr24"))   # FR24 ticked in the ADS-B card: the ADS-B RECEIVER joins its aircraft in
+fr24 = fr24_mod.Fr24Feed(station=own_station, keep=lambda: adsb.enabled and adsb.ext_on)   # SETTINGS › ADS-B RECEIVER
 fr24.on_update = adsb.ext_update
 _saved_logged.update(wefax=getattr(wefax, "saved", None), sstv=getattr(sstv, "saved", None))
 
@@ -508,6 +511,7 @@ def state():
                 sstv=sstv.enabled, acars=acars.enabled, vdl2=vdl2.enabled, vdl2_error=vdl2.error, vdl2_region=vdl2.region, cpdlc=acars.cpdlc_on,
                 dsd=dsd.info(), dab=dab.enabled, dab_error=dab.error, dab_channel=dab.channel, dab_sids=cfg.get("dab_sids") or {}, ism=ism.enabled, ism_error=ism.error, ism_raw=ism.raw, hfdl=hfdl.enabled, hfdl_error=hfdl.error, ais=ais.enabled, ais_error=ais.error, adsb=adsb.enabled, adsb_error=adsb.error, ism_hz=cfg.get("ism_hz", ISM_DEFAULT), audio_muted=audio_muted(), recording=recorder.state(), iq_rec=iq_recorder.state(), retro=retro.state(), **q65_dec.status(), **bpsk_dec.status(), **navtex_dec.status(), **atc_stt.status(), **drm_dec.status(),logs={k: log_on(k) for k in LOG_KEYS},
                 **doppler_trsp(), antenna=cfg.get("antenna", ""),
+                **(globals()["nc_session"].state() if "nc_session" in globals() else {}),   # NC (noisecancel.py)
                 spy=receiver.spy_server.brief() if receiver.spy_server else None,   # SpyServer clients: VFO display icon (spyshare.py)
                 tx_capable=capable, tx_enabled=bool(cfg.get("tx_enabled", False)),
                 can_tx=capable and bool(cfg.get("tx_enabled", False)) and hasattr(receiver.sdr, "tx_start")))
@@ -526,6 +530,9 @@ def rig_tx_state(d):
     mt = globals().get("mic_tx")
     if mt is not None:
         d["mictx"] = mt.status()          # the MIC key (mictx.py)
+    ct = globals().get("cw_tx")
+    if ct is not None:
+        d["cwtx"] = ct.status()           # DECODERS › CW › TX (cwtx.py)
     tt = rf.tx_target()
     d["rig_rpt_hz"] = tt[0] if tt else None     # PTT goes to this repeater input / satellite uplink (rigfollow.tx_target)
     d["rig_tx_what"] = tt[2] if tt else ""
@@ -595,6 +602,9 @@ recorder = Recorder()
 iq_recorder = IqRecorder(lambda: os.path.join(recorder_mod.day_folder(recorder.folder), "iq"), (VFO or {}).get("name", ""))
 # PRE-REC (retro.py): the last minute of raw IQ in RAM, replayed by Alt+click on the waterfall (retro.py)
 retro = RetroBuffer((VFO or {}).get("name", ""))
+import bwtest  # noqa: E402
+bw_capture = bwtest.Capture()   # BW TEST: this VFO as the receiver of a test (SETTINGS › FT-897)
+bwtest.apply_saved(data(bwtest.RESULT_FILE))   # the measured passband: LSB shift of MIC TX, FT8 TX range
 retro.set(on=bool(cfg.get("retro", False)), seconds=cfg.get("retro_s", 60))
 # REC / REC SQ / REC IQ that were on before the server stopped go on again (saved by /api/set, not by the shutdown)
 for _kind, _key in (("cont", "rec"), ("squelch", "rec_sq")):
@@ -647,6 +657,7 @@ threading.Thread(target=_dab_recording, daemon=True, name="dab-rec").start()
 def on_audio(pcm):
     if dab.enabled or audio_muted():      # DAB: the audio is welle-cli's MP3
         return
+    audiolat.produced(pcm)                # SETTINGS › RADIMCOM › AUDIO LATENCY (audiolat.py)
     hub.audio_chunk(pcm)
     mw = receiver.mw.rec_parts(recorder.tracks["squelch"].on)   # MULTIWATCH: REC SQ per demodulator
     recorder.feed(pcm, receiver.fs / DECIM, cfg["tune_hz"], cfg["mode"], mw)
@@ -704,6 +715,7 @@ acars.set_enabled(cfg.get("acars", False) and not cfg.get("vdl2", False))
 
 def on_raw(raw, fs, center_hz):
     iq_recorder.feed(raw, fs, center_hz)
+    bw_capture.feed(raw, fs, center_hz)   # BW TEST (bwtest.py): the raw IQ in RAM only while a test listens here
     retro.feed(raw, fs, center_hz)
     vdl2.feed_raw(raw, fs, center_hz)
     dab.feed_raw(raw, fs, center_hz, receiver.lo)
@@ -782,7 +794,7 @@ def cors(resp):
     resp.headers["Access-Control-Allow-Origin"] = "*"
     resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, DELETE, OPTIONS"
-    resp.headers["Access-Control-Expose-Headers"] = "X-Sample-Rate, X-Channels"
+    resp.headers["Access-Control-Expose-Headers"] = "X-Sample-Rate, X-Channels, X-Rate, X-Seq"   # X-Rate / X-Seq: /api/txmon
     return resp
 
 
@@ -1214,6 +1226,10 @@ import dxcluster  # noqa: E402
 dxcluster.register(app)     # /api/dxcluster for a receiver without the launcher (the launcher has its own)
 import hamlog  # noqa: E402
 hamlog.register(app)        # /api/hamlog: the HAMLOG tab (LOG key), for a receiver without the launcher (the launcher has its own)
+import contest  # noqa: E402
+contest.register(app)       # /api/contest: HAMLOG › CONTEST, for a receiver without the launcher (the launcher has its own)
+import hamcal  # noqa: E402
+hamcal.register(app)        # /api/hamcal: SETTINGS › CALENDAR, for a receiver without the launcher (the launcher has its own)
 import pskheard  # noqa: E402
 pskheard.register(app)      # /api/pskheard: who heard our signal (PSK Reporter), for a receiver without the launcher
 import sunnoise  # noqa: E402
@@ -1227,9 +1243,9 @@ drm_mod.register(app, drm_dec)      # /api/drm: the DRM tab (DRM mode: Dream's s
 atc_mod.register(app, atc_stt, lambda on: (cfg.__setitem__("atc", on), save_config_later()))   # /api/atc: ATC key
 if cfg.get("atc"):
     atc_stt.set_enabled(True)       # the model loads in the background
-fr24_mod.register(app, fr24)        # /api/fr24: the local FR24 receiver (SETTINGS › FR24 RECEIVER, COMPOSITE, ADS-B)
+fr24_mod.register(app, fr24)        # /api/fr24: the ADS-B RECEIVER (SETTINGS › ADS-B RECEIVER, COMPOSITE, ADS-B)
 def _atc_aircraft(own=False):
-    """ATC ADS-B prompt: the aircraft of this VFO; own = for its own prompt: keeps the FR24 receiver connected (it
+    """ATC ADS-B prompt: the aircraft of this VFO; own = for its own prompt: keeps the ADS-B RECEIVER connected (it
     closes after 60 s without a request), the other VFOs asking do not."""
     if own:
         fr24.want()
@@ -1240,6 +1256,8 @@ atc_stt.set_sources(_atc_aircraft, [v["port"] for v in ALL_VFOS if VFO and v["na
                     lambda: _atc_adsbfi())       # adsb.fi only when no VFO has aircraft of its own
 iqplay.register(app, receiver, recorder, lambda: (save_config_later(), hub.event("status", state())))   # /api/iqplay: IQ PLAYER
 spotting.register(app, same_host, _tag)   # /api/spotting: SETTINGS › GENERAL › SPOTS (PSK Reporter from FT8, WSPRnet from WSPR)
+import station  # noqa: E402
+station.register(app, same_host)          # /api/station: SETTINGS › STATION (callsign, operator, QTH, location, antenna)
 import spyshare  # noqa: E402
 receiver.spy_server = spyshare.SpyShare(   # SETTINGS › SPYSERVER: this VFO's dongle for SDR# / SDR++ (one port per VFO)
     receiver, cfg, spyshare.default_port(next((i for i, v in enumerate(ALL_VFOS) if VFO and v["name"] == VFO["name"]), 0)),
@@ -1268,24 +1286,45 @@ ft8_station = ft8qso.Ft8Station(   # DECODERS › FT8 › TX: FT8 contacts throu
     data(ft8qso.SETTINGS_FILE), data(ft8qso.ADIF_FILE), rig_follow, ft8, lambda: hub.event("status", state()))
 _ft8_on_decode = ft8.on_decode
 ft8.on_decode = lambda d: (_ft8_on_decode(d), ft8_station.on_decode(d))
-# the audio waterfall of the TX block, only by the VFO holding the radio: HUNT's rows (6.25 Hz, 2 per second) and the
-# page's finer ones (3.125 Hz, 4 per second)
-ft8.on_row = lambda row, edge, parity: rig_follow.holds() and ft8_station.hunter.on_row(row, edge, parity)
+# the audio waterfall: HUNT's rows (6.25 Hz, 2 per second) only by the VFO holding the radio, the page's finer ones
+# (3.125 Hz, 4 per second) on every VFO decoding FT8
+ft8.on_row = lambda row, edge, parity: (rig_follow.holds() and not rig_follow.transmitting()   # TX: RX muted, not quiet
+                                        and ft8_station.hunter.on_row(row, edge, parity))
 ft8.on_page_row = lambda row, edge, parity: hub.event("ft8wf", {"row": base64.b64encode(row).decode(), "edge": edge, "p": parity})
-ft8.page_rows_wanted = lambda: rig_follow.holds() and hub.wants("ft8wf")   # not computed for nobody (~0.7 % of a core)
+ft8.page_rows_wanted = lambda: hub.wants("ft8wf")   # also without the radio (RX only); not for nobody (~0.7 % of a core)
 import ft8hunt  # noqa: E402
 ft8_station.hunter = ft8hunt.Hunter(ft8_station, data("hamlog.sqlite"),   # FT8 TX › HUNT, CQ DX check of a double click
-                                    rarity_path=data("ft8_rarity.json"))   # how rarely we hear each country
+                                    rarity_path=data("ft8_rarity.json"),   # how rarely we hear each country
+                                    skip_path=data("ft8_hunt_skip.json"))  # calls HUNT must not call (right click)
 ft8qso.register(app, ft8_station, same_host)   # /api/ft8tx
 import mictx  # noqa: E402
 mic_tx = mictx.MicTx(   # MIC key: the page's microphone through the FT-897's DATA input (SSB as DIG, FM as PKT)
     data(mictx.SETTINGS_FILE), rig_follow, lambda: ft8_station.cfg["device"], lambda: hub.event("status", state()),
     vfo_cfg=lambda: receiver.cfg)   # TSQ-C / TSQ-D of this VFO: sent under the FM voice
 mictx.register(app, mic_tx, same_host)   # /api/mictx
+import cwtx  # noqa: E402
+cw_tx = cwtx.CwTx(   # DECODERS › CW › TX (experimental): text as Morse, a keyed tone through the DATA input (DIG)
+    data(cwtx.SETTINGS_FILE), rig_follow, lambda: ft8_station.cfg["device"], lambda: ft8_station.cfg["gain_db"],
+    lambda: hub.event("status", state()),
+    busy_fn=lambda: ("MIC TX is on" if mic_tx.armed else "FT8 TX is on (HALT it first)" if ft8_station.armed
+                     or (ft8_station.sender is not None and ft8_station.sender.busy) else ""))
+cwtx.register(app, cw_tx, same_host)   # /api/cwtx
+import miccheck  # noqa: E402
+miccheck.register(app, mic_tx, same_host)   # /api/miccheck: MIC CHECK, the EQ of each microphone
+import dvk  # noqa: E402
+dvk.register(app, dvk.Dvk(data(), mic_tx), same_host)   # /api/dvk: DVK key, SETTINGS › TRANSCEIVER › DVK
+bw_test = bwtest.BwTest(data(bwtest.RESULT_FILE), rig_follow, mic_tx, bw_capture, VFO["name"] if VFO else "A",
+                        {v["name"]: v.get("port") for v in ALL_VFOS})
+bwtest.register(app, bw_test, bw_capture, same_host)   # /api/bwtest, /api/bwtest/rx
+import txaudio  # noqa: E402
+txaudio.register(app)   # /api/txfft: the AF FFT of the page while transmitting
+import txmon  # noqa: E402
+txmon.register(app, lambda: (mic_tx.session or {}).get("mode") == "LSB")   # /api/txmon: TX MON key (LSB turned back)
 import outvol  # noqa: E402
 outvol.register(app, data(outvol.SETTINGS_FILE), lambda: ft8_station.cfg["device"], same_host)   # /api/outvol
 import dbgstats  # noqa: E402
 dbgstats.register(app)      # /api/debug/threads: SETTINGS › DEBUG (CPU of each thread, where they work)
+audiolat.register(app)      # /api/audio/latency: SETTINGS › RADIMCOM › AUDIO LATENCY (stamps of the audio blocks)
 import mobile  # noqa: E402
 mobile.register(app, hub, state)   # /api/m/events, /api/m/mp3: the light page /m (phone), only while a phone is on
 
@@ -1562,7 +1601,7 @@ def api_adsb_cmd():
         adsb.clear()
     elif action == "clear_range":
         adsb.range.clear()
-    elif action == "fr24":                # the local FR24 receiver as another source of aircraft (fr24.py)
+    elif action == "fr24":                # the ADS-B RECEIVER as another source of aircraft (fr24.py)
         cfg["adsb_fr24"] = bool(request.get_json(force=True).get("on"))
         adsb.set_ext(cfg["adsb_fr24"])
         fr24.want()
@@ -1629,7 +1668,7 @@ def _positions_live():
         srcs.append("adsb")
         for a in adsb.aircraft_list():
             if not a.get("n"):
-                continue          # only from the FR24 receiver: the COMPOSITE has it as its own source (FR24)
+                continue          # only from the ADS-B RECEIVER: the COMPOSITE has it as its own source (FR24)
             alt = a.get("alt")
             net = a.get("net") if isinstance(a.get("net"), dict) else None
             item("adsb", a["icao"], (a.get("flight") or "").strip() or a["icao"], a.get("lat"), a.get("lon"),
@@ -3144,6 +3183,8 @@ def forward_to_owner(changes):
 # the decoders of the DECODERS tab: at most one runs on a VFO (switching one on switches the others off)
 ONE_DECODER = ("cw", "ft8", "packet", "pocsag", "rtty", "sstv", "wefax", "wspr", "msk144", "meteor", "q65", "bpsk", "acars", "adsb", "hfdl", "vdl2", "ais",
                "sonde", "ism", "navtex")
+# NC noise canceller: another VFO's antenna as the noise reference (noisecancel.py)
+nc_session = receiver.nc = noisecancel.Session(receiver, VFO, ALL_VFOS, cfg, save_config_later, ONE_DECODER + ("dab",))
 
 
 @app.route("/api/set", methods=["POST"])
@@ -3206,9 +3247,13 @@ def api_set():
             changes["stereo_on"] = bool(body["stereo_on"])
         if "notch" in body:
             changes["notch"] = bool(body["notch"])
+        if "notch_db" in body:                     # NF card: level and response
+            changes["notch_db"] = min(max(float(body["notch_db"]), NOTCH_DB_MIN), NOTCH_DB_MAX)
+        if "notch_tau_s" in body:
+            changes["notch_tau_s"] = min(max(float(body["notch_tau_s"]), NOTCH_TAU_MIN_S), NOTCH_TAU_MAX_S)
         if "audio_agc" in body:
             changes["audio_agc"] = bool(body["audio_agc"])
-        for k in ("dyn", "dyn_lim", "dyn_exp", "dyn_exp_auto", "dyn_exp_fast", "alc_fast", "agc_smooth", "dnr", "nb", "sam", "hum",
+        for k in ("dyn", "dyn_lim", "dyn_exp", "dyn_exp_auto", "dyn_exp_fast", "alc_fast", "alc_link", "alc_plus", "agc_smooth", "dnr", "nb", "nb_wf", "sam", "hum",
                   "tnf", "tnf_clear", "apf", "bin"):
             if k in body:
                 changes[k] = bool(body[k])
@@ -3593,6 +3638,15 @@ def api_set():
         return jsonify({"error": str(e)}), 400
     if "rec_iq" in body:
         iq_recorder.set(bool(body["rec_iq"]))
+    if any(k in body for k in ("nc", "nc_ref", "nc_deep", "nc_deep_khz", "nc_deep_db", "nc_ref_gain")):   # NC (noisecancel.py)
+        err = nc_session.set(body.get("nc"), body.get("nc_ref"), body.get("nc_deep"), body.get("nc_deep_khz"),
+                             body.get("nc_deep_db"), body.get("nc_ref_gain"))
+        if err:
+            return jsonify({"error": err}), 400
+        hub.event("status", state())
+    if body.get("iq_share") and receiver.iq_server is None and VFO:   # this VFO lent as the NC reference of another
+        import iqshare
+        receiver.iq_server = iqshare.IqServer(iqshare.iq_port(VFO))
     if "retro" in body or "retro_s" in body:
         retro.set(on=bool(body["retro"]) if "retro" in body else None,
                   seconds=body.get("retro_s"))
@@ -3862,16 +3916,22 @@ def api_events():
 def api_audio():
     """Endless stream of 16-bit stereo PCM (L, R interleaved, little endian) at audio_rate."""
     q = hub._add(hub.audio, 12)
+    cid, rate, pos = request.args.get("cid", "")[:40], receiver.state()["audio_rate"], 0   # cid: AUDIO LATENCY (audiolat.py)
 
     def gen():
+        nonlocal pos
         try:
             while True:
                 try:
-                    yield q.get(timeout=5)
+                    pcm = q.get(timeout=5)
+                    pos += len(pcm)
+                    audiolat.sent(cid, pcm, pos, rate)
+                    yield pcm
                 except queue.Empty:
                     yield b""
         finally:
             hub._remove(hub.audio, q)
+            audiolat.gone(cid)
 
     return Response(gen(), mimetype="application/octet-stream",
                     headers={"Cache-Control": "no-cache", "X-Sample-Rate": str(int(receiver.state()["audio_rate"])),

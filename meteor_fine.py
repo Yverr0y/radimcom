@@ -13,6 +13,7 @@ the other spectra) and given as uint8 0..full_db dB.
 import math
 
 import numpy as np
+from scipy import fft as scipy_fft
 
 from meteor_sat import LEARN_S, TAU_HOT_S, TAU_S, db8
 
@@ -111,6 +112,7 @@ class _Scale:
         self.h = h.astype(np.float32)
         self.th = ((k - (n - 1) / 2) * h).astype(np.float32)
         self.dh = np.gradient(h).astype(np.float32)
+        self.w3 = np.stack((self.h, self.dh, self.th))[:, None, :]
         self.freqs = np.fft.fftfreq(self.nfft, 1.0 / fs)
         self.f_off = f_off
         self._select()
@@ -153,10 +155,9 @@ class _Scale:
         if nfr <= 0:
             self.buf = buf
             return []
-        seg = buf[np.arange(nfr)[:, None] * hop + np.arange(n)]
-        xh = np.fft.fft(seg * self.h, self.nfft, axis=1)[:, self.sel]
-        xd = np.fft.fft(seg * self.dh, self.nfft, axis=1)[:, self.sel]
-        xt = np.fft.fft(seg * self.th, self.nfft, axis=1)[:, self.sel]
+        # the three windows of every frame in one complex64 FFT (~2.5x faster than three np.fft in complex128)
+        seg = np.lib.stride_tricks.sliding_window_view(buf, n)[::hop][:nfr]
+        xh, xd, xt = scipy_fft.fft(seg[None] * self.w3, self.nfft, axis=2, overwrite_x=True)[:, :, self.sel]
         self.buf = buf[nfr * hop:]
         p = np.abs(xh) ** 2
         med = np.median(p, axis=1, keepdims=True)

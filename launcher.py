@@ -90,8 +90,18 @@ def main():
     dxcluster.register(app)                 # /api/dxcluster: DX cluster spots for the DX tab
     import hamlog
     hamlog.register(app)                    # /api/hamlog: the HAMLOG tab (LOG key), one log for the station
+    import contest
+    contest.register(app)                   # /api/contest: HAMLOG › CONTEST, contest log (Cabrillo / EDI)
+    import hamcal
+    hamcal.register(app)                    # /api/hamcal: SETTINGS › CALENDAR (meteor showers, contests)
     import pskheard
     pskheard.register(app)                  # /api/pskheard: who heard our signal (PSK Reporter), FT8 TX › HEARD
+    import mqtt
+    mqtt.register(app)                      # /api/mqtt: one MQTT connection for the station (SETTINGS › NETWORK › MQTT)
+    import mqttwx
+    wx = mqttwx.register(app)               # /api/mqtt/weather: MQTT WEATHER (your weather station)
+    import wxsource
+    wxsource.register(app, wx)              # /api/weather: the weather in the AD (SETTINGS › WEATHER: MQTT / Open-Meteo)
     import mobile
     mobile.register_launcher(app, lambda: src_state["vfos"])   # /m: the light page (phone), one port for all VFOs
 

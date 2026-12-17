@@ -12,6 +12,14 @@
 let micTx = null;          // "mictx" of the last status (null: the active VFO does not hold the radio)
 let micCap = null;         // {ctx, stream, node, rate}: the open microphone while armed
 let micOpening = false;
+// MIC is armed for the whole station, but only the page whose MIC key armed it opens the microphone (kept per tab
+// across a reload). Another page (a second window, a phone, a page whose microphone fails) must not disarm it.
+const MIC_MINE_KEY = "micTxMine";
+let micMine = sessionStorage.getItem(MIC_MINE_KEY) === "1";
+function micSetMine(on) {
+  micMine = !!on;
+  if (micMine) sessionStorage.setItem(MIC_MINE_KEY, "1"); else sessionStorage.removeItem(MIC_MINE_KEY);
+}
 let micSend = null;        // {v, q, n, busy, meter, err, disp} while PTT is held
 let micRaf = 0;
 const MIC_BLOCK_S = 0.05, MIC_QUEUE_MAX_S = 0.5;
@@ -43,21 +51,24 @@ function micTxStatus(s) {
   const k = $("micKey");
   if (!k) return;
   const armed = !!(micTx && micTx.armed);
+  if (!armed && micMine) micSetMine(false);
   k.classList.toggle("on", armed);
   k.classList.toggle("idle", !micTx);
   k.setAttribute("aria-pressed", armed ? "true" : "false");
   k.title = !micTx ? "MIC: transmit the microphone through the FT-897 (select the VFO it follows, SETTINGS › FT-897)"
+    : armed && !micMine && !micTx.tune_armed ? "MIC armed by another RADIMCOM page: its microphone is transmitted; click to disarm"
     : armed ? `MIC armed: PTT / SPACE transmits this page's microphone (USB and LSB as DIG, FM as PKT)${micTx.sub ? ` — FM with ${micTx.sub} (TSQ-C / TSQ-D)` : ""}; click to disarm`
     : "MIC: click to arm — the radio goes to DIG (USB, LSB) or PKT (FM) and PTT / SPACE transmits this page's microphone";
-  $("micTone").classList.toggle("on", !!(micTx && micTx.tone));
+  micToneKeys();
   tuneRender();
   if (micSend && micSend.test) return;         // TEST holds the microphone (SETTINGS)
   if (armed && micCap && micCap.rate !== micTx.in_rate) micClose();
-  if (armed && !micCap && !micTx.tune_armed) micOpen(micTx.in_rate);   // armed by TUNE: no microphone
-  if (!armed && micCap) micClose();
+  if (armed && micMine && !micCap && !micTx.tune_armed) micOpen(micTx.in_rate);   // armed by TUNE: no microphone
+  if ((!armed || !micMine) && micCap) micClose();
 }
 
-async function micOpen(rate) {
+/** clicked: opened by this page's MIC key; only then a failure disarms MIC (a restore after a reload or TEST does not). */
+async function micOpen(rate, clicked = false) {
   if (micCap || micOpening || !rate) return;
   micOpening = true;
   try {
@@ -86,10 +97,21 @@ async function micOpen(rate) {
     ctx.createMediaStreamSource(stream).connect(node);
     node.connect(mute).connect(ctx.destination);
     micCap = { ctx, stream, node, rate };
+    // the microphone's name: the server takes its EQ (MIC CHECK, static/miccheck.js)
+    const tr = stream.getAudioTracks()[0];
+    micCap.name = (tr && tr.label) || "";
+    micApi(vbase, "/api/mictx", { mic: micCap.name }).catch(() => {});
   } catch (e) {
     adError(`MIC: ${e.message}`);
-    micArm(false);                             // the radio goes back to the VFO's own mode
+    if (clicked) micArm(false);                // the radio goes back to the VFO's own mode
   } finally { micOpening = false; }
+}
+
+/** The microphone open (opening it, or waiting up to 3 s for an opening already under way): true when it is. */
+async function micEnsureOpen() {
+  if (!micCap && !micOpening) await micOpen(micTx.in_rate);
+  for (let i = 0; !micCap && micOpening && i < 60; i++) await new Promise((r) => setTimeout(r, 50));
+  return !!micCap;
 }
 
 function micClose() {
@@ -103,14 +125,29 @@ function micClose() {
 async function micArm(on) {
   try {
     const d = await micApi(vbase, "/api/mictx", { arm: on });
-    if (on) micOpen(d.in_rate);                // still inside the click: the browser lets the microphone start
+    micSetMine(on);
+    if (on) micOpen(d.in_rate, true);          // still inside the click: the browser lets the microphone start
   } catch (e) { adError(`MIC: ${e.message}`); }
 }
 
 /** PTT pressed / released (app.js): the microphone's samples go to the VFO v while it is held. */
 function micTxPtt(v, on) {
   if (on) {
-    if (!micTx || !micTx.armed || !micCap) return;
+    if (!micTx || !micTx.armed) return;
+    if (!micCap) {
+      // no microphone on this page (MIC armed by another page, or not reopened after a reload / a new card): the radio
+      // would send a bare carrier. The page pressing PTT is the one spoken into: its microphone opens now; if it cannot,
+      // PTT is released
+      if (micTx.tune || micTx.tune_armed) return;      // TUNE: the server makes the tone, no microphone
+      micSetMine(true);
+      micEnsureOpen().then((ok) => {
+        if (!ptt || ptt.v !== v) return;               // released meanwhile
+        if (ok) { if (!micSend) micTxPtt(v, true); return; }
+        pttUp();
+        adError("MIC: no microphone on this page, PTT released (nothing would be transmitted)");
+      });
+      return;
+    }
     if (micSend && micSend.test) micTestStop(true);
     micCap.ctx.resume();
     micSend = { v, rate: micCap.rate, q: [], n: 0, busy: false, meter: null, err: "", disp: null };
@@ -212,7 +249,7 @@ function micPaint(cv, s) {
     ctx.textAlign = align; ctx.fillText(txt, x, ph + AB_AXIS_H / 2);
   }
   ctx.textAlign = "left";
-  ctx.fillText(`${s.test ? "TEST" : m.on_air === false ? "WAIT" : micTx && micTx.tone ? "TONE" : "TX"}${m.mode ? " " + m.mode : ""}${m.sub ? " " + m.sub.replace("CTCSS ", "T").replace("DCS ", "D") : ""}`, 1, 6);
+  ctx.fillText(`${s.test ? "TEST" : m.on_air === false ? "WAIT" : micTx && micTx.tone ? (micTx.two ? "2TONE" : "TONE") : "TX"}${m.mode ? " " + m.mode : ""}${m.sub ? " " + m.sub.replace("CTCSS ", "T").replace("DCS ", "D") : ""}`, 1, 6);
   ctx.textAlign = "right";
   if (m.peak_db != null) {
     // IN at 0 dB: the microphone clips already in the browser (lower it in Windows, Mic in dB cannot undo that)
@@ -320,7 +357,7 @@ function tuneRender() {
   k.title = !micTx ? "TUNE: key the FT-897 for an antenna tuner (select the VFO it follows, SETTINGS › FT-897)"
     : on ? "TUNE: transmitting — click (or SPACE) to stop"
     : `TUNE: click to key the FT-897 for an antenna tuner, at most ${TUNE_MAX_S} s — USB / LSB a steady 1 kHz tone ` +
-      `(the TONE level of SETTINGS › FT-897 › MIC TX AUDIO), FM the bare carrier` + (mode ? ` (the VFO is ${mode})` : "");
+      `(the TONE level of SETTINGS › FT-897 › AUDIO › MIC TX AUDIO), FM the bare carrier` + (mode ? ` (the VFO is ${mode})` : "");
 }
 
 async function tuneStart() {
@@ -372,16 +409,18 @@ if (micKeyEl) micKeyEl.addEventListener("click", () => {
 });
 
 // ---------- SETTINGS › FT-897 › MIC TX AUDIO ----------
-const MIC_FIELDS = { micTxMic: "mic_db", micTxComp: "comp_db", micTxClip: "clip_db", micTxTreble: "treble_db", micTxSsb: "ssb_db", micTxFm: "fm_db", micTxLow: "low_hz", micTxHigh: "high_hz" };
+const MIC_FIELDS = { micTxMic: "mic_db", micTxComp: "comp_db", micTxClip: "clip_db", micTxTreble: "treble_db", micTxFmComp: "fm_comp_db", micTxFmTreble: "fm_treble_db", micTxSsb: "ssb_db", micTxFm: "fm_db", micTxLow: "low_hz", micTxHigh: "high_hz", micTxDexp: "dexp_db", micTxDexpDepth: "dexp_depth_db", micTxNrLevel: "nr_level" };
 
 async function micTxSetLoad() {
   try {
     const d = await micApi(vbase, "/api/mictx/settings");
     for (const [id, k] of Object.entries(MIC_FIELDS)) {
+      if (!d.limits[k]) continue;       // a server older than this page (restart pending)
       const el = $(id), [lo, hi] = d.limits[k];
       el.min = lo; el.max = hi; el.value = d.cfg[k];
       if (k in micBandLim) micBandLim[k] = [lo, hi];
     }
+    $("micTxNr").value = d.cfg.nr || "";
     micSlOut();
     $("micTxPre").checked = !!d.cfg.preemph;
     micDevList();
@@ -392,7 +431,7 @@ async function micTxSetLoad() {
 
 async function micTxSave() {
   const msg = $("micTxSetMsg");
-  const body = { preemph: $("micTxPre").checked };
+  const body = { preemph: $("micTxPre").checked, nr: $("micTxNr").value };
   for (const [id, k] of Object.entries(MIC_FIELDS)) body[k] = Number($(id).value);
   try {
     await micApi(vbase, "/api/mictx/settings", body);
@@ -404,14 +443,20 @@ async function micTxSave() {
 $("micTxSave").addEventListener("click", micTxSave);
 /** The value beside each slider (dB, signed). */
 function micSlOut() {
-  for (const id of ["micTxMic", "micTxComp", "micTxClip", "micTxTreble", "micTxSsb", "micTxFm"]) {
+  for (const id of ["micTxMic", "micTxComp", "micTxClip", "micTxTreble", "micTxFmComp", "micTxFmTreble", "micTxSsb", "micTxFm", "micTxDexp"]) {
     const v = Number($(id).value);
     $(id + "V").textContent = `${v > 0 ? "+" : ""}${v} dB`;
   }
+  const depth = Number($("micTxDexpDepth").value);           // DEXP depth: a cut, no sign; 0 = DEXP off
+  $("micTxDexpDepthV").textContent = depth > 0 ? `${depth} dB` : "OFF";
+  $("micTxDexp").disabled = depth <= 0;
+  const nr = $("micTxNr").value, lv = Number($("micTxNrLevel").value);   // NR level -> its floor (micnr / DNR key)
+  $("micTxNrLevelV").textContent = nr ? `${Math.round(3 + 2.7 * lv)} dB` : "OFF";
+  $("micTxNrLevel").disabled = !nr;
 }
-$("micTxSetB").addEventListener("input", (e) => { if (e.target.type === "range") micSlOut(); });
+$("micTxSetB").addEventListener("input", (e) => { if (e.target.type === "range" || e.target.id === "micTxNr") micSlOut(); });
 // while TEST runs, every change is saved at once, so it is heard (seen) in the meter right away
-$("micTxSetB").addEventListener("change", (e) => { if (micSend && micSend.test && e.target.matches("input")) micTxSave(); });
+$("micTxSetB").addEventListener("change", (e) => { if (micSend && micSend.test && e.target.matches("input, #micTxNr")) micTxSave(); });
 
 // ---------- Input: which microphone of this PC (kept by this browser, not by the station) ----------
 const MIC_DEV_KEY = "mic_tx_dev";
@@ -462,17 +507,25 @@ function micTestStop(keepMic) {
   cancelAnimationFrame(micRaf);
   $("micTest").classList.remove("on");
   micApi(vbase, "/api/mictx", { test: false }).catch(() => {});
-  if (!keepMic && !(micTx && micTx.armed)) micClose();
+  if (!keepMic && !(micTx && micTx.armed && micMine)) micClose();
 }
 
-$("micTone").addEventListener("click", async () => {
-  if (!micTx) { $("micTxSetMsg").textContent = "TONE: select the VFO the FT-897 follows"; return; }
+/** TONE / 2-TONE keys: one of them or none (two = 2-TONE). */
+async function micToneSet(two) {
+  if (!micTx) { $("micTxSetMsg").textContent = `${two ? "2-TONE" : "TONE"}: select the VFO the FT-897 follows`; return; }
+  const on = !(micTx.tone && !!micTx.two === two);           // the lit key again: off; the other key: switch to it
   try {
-    const d = await micApi(vbase, "/api/mictx", { tone: !micTx.tone });
+    const d = await micApi(vbase, "/api/mictx", { tone: on, two });
     micTx = Object.assign({}, micTx, d);
-    $("micTone").classList.toggle("on", !!d.tone);
+    micToneKeys();
   } catch (e) { $("micTxSetMsg").textContent = e.message; }
-});
+}
+function micToneKeys() {
+  $("micTone").classList.toggle("on", !!(micTx && micTx.tone && !micTx.two));
+  $("micTone2").classList.toggle("on", !!(micTx && micTx.tone && micTx.two));
+}
+$("micTone").addEventListener("click", () => micToneSet(false));
+$("micTone2").addEventListener("click", () => micToneSet(true));
 $("micTest").addEventListener("click",() => { if (micSend && micSend.test) micTestStop(); else micTestStart(); });
 // TEST ends when SETTINGS › FT-897 is left (the microphone is not kept open for nothing)
 setInterval(() => { if (micSend && micSend.test && typeof rigPanelOpen === "function" && !rigPanelOpen()) micTestStop(); }, 1000);

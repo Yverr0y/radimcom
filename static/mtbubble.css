@@ -1,0 +1,32 @@
+/* DECODERS › GRAVES › LIVE: info bubbles over the small waterfall (mtbubble.js) */
+.meteor .mtb-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; border-radius: 4px; }
+.meteor .mtb-mv { position: absolute; inset: 0; will-change: transform; }
+.meteor .mtb-svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.meteor .mtb-ln { fill: none; stroke: var(--c); stroke-width: .8; opacity: .4; stroke-dasharray: 3 2; }
+.meteor circle.mtb-ln { stroke-width: .8; opacity: .5; stroke-dasharray: none; }
+.meteor .mtb { --c: var(--green); position: absolute; max-width: 190px; padding: 2px 6px 3px; border-radius: 5px; pointer-events: auto; cursor: pointer;
+  background: rgba(8, 12, 22, .84); border: 1px solid color-mix(in srgb, var(--c) 70%, transparent);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, .5); font: 10px/14px system-ui, sans-serif; color: var(--text); white-space: nowrap; }
+.meteor .mtb:hover { border-color: var(--c); background: rgba(14, 20, 34, .95); z-index: 2; }
+.meteor .mtb.new { animation: mtb-pop .35s ease-out; }
+@keyframes mtb-pop { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: none; } }
+.meteor .mtb-r1, .meteor .mtb-r2 { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.meteor .mtb-r2 { color: var(--muted); display: block; }
+.meteor .mtb .mt-k { line-height: 12px; padding: 0 4px; font-size: 9px; flex: none; }
+.meteor .mtb .mt-k + .mt-k { margin-left: 0; }
+.meteor .mtb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--c); }
+.meteor .mtb-v { color: var(--muted); }
+.meteor .mtb-mag { color: var(--text); font-variant-numeric: tabular-nums; }
+.meteor .mtb .mt-k.mtb-eye { color: #ffe36e; }
+.meteor .mtb .mt-k.mtb-fire { color: #ff7a45; }
+.meteor .mt-under { --c: var(--green); } .meteor .mt-over { --c: var(--amber); }
+.meteor .mtb.mt-sat, .meteor .mtb-ln.mt-sat { --c: #c79bff; } .meteor .mtb.mt-plane, .meteor .mtb-ln.mt-plane { --c: var(--blue); }
+/* SETTINGS: the BUBBLES block right under RECEIVER (ROTOR and DETECTOR over two rows) */
+.meteor .sdg-b.k-bub { --bc: #ffe36e; }
+@media (min-width: 1101px) {
+  /* the first row only as high as RECEIVER: the two spanning blocks go into the flexible second row */
+  .meteor .mt-setgrid { grid-template-rows: auto 1fr; }
+  .meteor .mt-setgrid > #mtRotB, .meteor .mt-setgrid > #mtDetB { grid-row: span 2; }
+  .meteor .mt-setgrid > #mtBubB { grid-column: 2; grid-row: 2; }
+  .meteor .mt-setgrid > #mtRecB { grid-column: 1; grid-row: 3; }
+}

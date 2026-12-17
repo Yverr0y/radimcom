@@ -54,7 +54,7 @@ class BandC:
 
 class SsbProc:
     def __init__(self, fs, low_hz=300.0, high_hz=2700.0, mic_db=0.0, comp_db=10.0, clip_db=5.0, ceiling=0.8,
-                 lsb_shift_hz=None):
+                 lsb_shift_hz=None, gate_db=GATE_DB, gate_floor_db=GATE_FLOOR_DB):
         self.fs, self.ceiling = fs, ceiling
         self.gain = 10 ** (mic_db / 20)
         self.thr = THR_BASE_DB - comp_db
@@ -64,7 +64,8 @@ class SsbProc:
         self.att = np.exp(-STEP_S * 1000 / ATT_MS)
         self.rel = np.exp(-STEP_S * 1000 / REL_MS)
         self.gate_rel = np.exp(-STEP_S * 1000 / GATE_REL_MS)
-        self.gate_lin, self.floor = 10 ** (GATE_DB / 20), 10 ** (GATE_FLOOR_DB / 20)
+        # DEXP of MIC TX: gate_db = the threshold, gate_floor_db = the depth (0 = the gate does nothing)
+        self.gate_lin, self.floor = 10 ** (gate_db / 20), 10 ** (-abs(gate_floor_db) / 20)
         self.band = BandC(fs, low_hz, high_hz)
         self.clip_band = [BandC(fs, low_hz, high_hz) for _ in range(PASSES)]
         self.env = 0.0

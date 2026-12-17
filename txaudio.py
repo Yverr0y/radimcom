@@ -16,6 +16,8 @@ import time
 
 import numpy as np
 
+import txmon
+
 API_ORDER = ("Windows WASAPI", "Windows DirectSound", "MME")
 BLOCK = 2048
 # Outputs that are no card of their own: the Windows default output (whatever it is now) and Remote Desktop's
@@ -36,11 +38,15 @@ METER_IDLE_S = 0.5              # no block for this long: no level (nothing is b
 _meter = {"peak": 0.0, "held": 0.0, "at": 0.0}
 
 
-def _measure(x):
+def _measure(x, rate):
     p, now, m = float(np.max(np.abs(x))) if len(x) else 0.0, time.monotonic(), _meter
     if p >= m["peak"] or now - m["held"] > METER_HOLD_S:
         m["peak"], m["held"] = p, now
     m["at"] = now
+    t = _tail
+    if now - t["want"] < SPEC_WANT_S:          # the last samples, only while the AF FFT of the page asks for them
+        t["x"], t["rate"] = np.concatenate((t["x"], x))[-SPEC_N:], rate
+    txmon.feed(x, rate)                         # TX MON: kept only while a page listens
 
 
 def level():
@@ -49,6 +55,40 @@ def level():
     if time.monotonic() - m["at"] > METER_IDLE_S:
         return None
     return round(max(-60.0, 20 * np.log10(max(m["peak"], 1e-6))), 1)
+
+
+# The AF FFT of the page (AFFT key, static/afset.js) while transmitting: the spectrum of the audio going to the radio
+# (after the processing of MIC TX, the FT8 tones, TUNE). The players keep the last SPEC_N samples only while the page has
+# asked within SPEC_WANT_S; one FFT per request (~10 per second while the AF FFT is open in TX). Cost: well under 0.1 %
+# of a core in TX with the AF FFT open, nothing otherwise; ~16 KB.
+SPEC_N = 2048
+SPEC_WANT_S = 2.0
+SPEC_TOP_HZ = 4000.0
+_tail = {"x": np.zeros(0, np.float32), "rate": 48000, "want": 0.0}
+_hann = np.hanning(SPEC_N).astype(np.float32)
+
+
+def spectrum():
+    """{bin_hz, db: [dBFS from 0 Hz to SPEC_TOP_HZ]} of the audio sent to the radio now (a full-scale sine = 0 dB),
+    None while nothing is sent (or the samples are not there yet)."""
+    t = _tail
+    t["want"] = time.monotonic()
+    x = t["x"]
+    if level() is None or len(x) < SPEC_N:
+        return None
+    mag = np.abs(np.fft.rfft(x * _hann)) / (SPEC_N / 4)      # Hann: a sine of amplitude A -> A
+    bin_hz = t["rate"] / SPEC_N
+    n = min(len(mag), int(SPEC_TOP_HZ / bin_hz) + 2)
+    return {"bin_hz": bin_hz, "db": np.round(20 * np.log10(mag[:n] + 1e-9), 1).tolist()}
+
+
+def register(app):
+    """GET /api/txfft: spectrum() of the VFO that transmits, {"db": null} while nothing is sent."""
+    from flask import jsonify
+
+    @app.route("/api/txfft")
+    def api_txfft():
+        return jsonify(spectrum() or {"db": None})
 
 
 def _pyaudio():
@@ -98,6 +138,8 @@ class Player:
         self._stop = threading.Event()
         self.last_error = ""
         self.last_end = ""          # "done", "stopped" or "error: ..."
+        self.pos = 0                # samples of the current audio written to the card so far
+        self._swap = None           # (audio, frames) to go on with from pos (replace)
 
     @property
     def playing(self):
@@ -109,11 +151,25 @@ class Player:
             self._thread.join(1.0)          # stopped a moment ago: its stream is still closing
         if self.playing:
             raise RuntimeError("already playing")
-        audio = np.asarray(audio, np.float32) * np.float32(10 ** (self.gain_db / 20))
-        np.clip(audio, -1.0, 1.0, out=audio)
+        audio = self._scaled(audio)
         self._stop.clear()
+        self.pos, self._swap = 0, None
         self._thread = threading.Thread(target=self._run, args=(audio, start_at, on_done), name="txaudio", daemon=True)
         self._thread.start()
+
+    def _scaled(self, audio):
+        audio = np.asarray(audio, np.float32) * np.float32(10 ** (self.gain_db / 20))
+        np.clip(audio, -1.0, 1.0, out=audio)
+        return audio
+
+    def _frames(self, audio):
+        return np.repeat(audio[:, None], self.channels, axis=1) if self.channels > 1 else audio[:, None]
+
+    def replace(self, audio):
+        """Goes on with `audio` (the same length and timing as the one playing) from the next block on, without a gap:
+        the stream and PTT stay. The caller makes it equal to the old one up to past pos (ft8tx.Sender.swap)."""
+        audio = self._scaled(audio)
+        self._swap = (audio, self._frames(audio))
 
     def stop(self, wait=True):
         self._stop.set()
@@ -134,13 +190,16 @@ class Player:
                     if left <= 0:
                         break
                     self._stop.wait(min(left, 0.05))
-            frames = np.repeat(audio[:, None], self.channels, axis=1) if self.channels > 1 else audio[:, None]
+            frames = self._frames(audio)
             for i in range(0, len(frames), BLOCK):
                 if self._stop.is_set():
                     reason = "stopped"
                     break
-                _measure(audio[i:i + BLOCK])
+                if self._swap is not None:      # a late decode changed the message (replace)
+                    (audio, frames), self._swap = self._swap, None
+                _measure(audio[i:i + BLOCK], self.rate)
                 stream.write(np.ascontiguousarray(frames[i:i + BLOCK]).tobytes())
+                self.pos = i + BLOCK
         except Exception as e:  # noqa: BLE001
             reason = f"error: {e}"
             self.last_error = str(e)
@@ -215,7 +274,7 @@ class Stream:
 
     def _cb(self, in_data, frame_count, time_info, status):
         x = self.take(frame_count)
-        _measure(x)
+        _measure(x, self.rate)
         if self.channels > 1:
             x = np.repeat(x[:, None], self.channels, axis=1)
         return x.tobytes(), self._continue

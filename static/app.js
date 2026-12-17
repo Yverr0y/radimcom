@@ -86,7 +86,7 @@ window.addEventListener("resize", fitStage);   // before the other resize handle
 
 const BANDWIDTHS = {
   AM: [4000, 6000, 8000, 10000],
-  FM: [500, 3000, 6000, 12000, 25000, 50000],
+  FM: [5000, 10000, 15000, 25000],
   WFM: [50000, 75000, 150000, 200000],
   LSB: [1800, 2400, 2700, 3000],
   USB: [1800, 2400, 2700, 3000],
@@ -845,6 +845,7 @@ const METER_WHITE = "#e8edf2", METER_GREEN = "#3cf07c", METER_RED = "#ff3b30";
 const LED_ON = (i, n) => (i < n * S9_POS ? METER_GREEN : METER_RED);
 const LED_OFF = (i, n) => (i < n * S9_POS ? "#12291b" : "#33110e");
 let s9Dbfs = -40;
+let meterPwr = null;          // watts while the radio held by this VFO transmits (pwrscale.js): the meters show the PWR scale then
 let meterTarget = -120;
 let meterNow = -120;
 
@@ -853,6 +854,11 @@ function meterPos(dbfs) {
   const over = dbfs - s9Dbfs;
   if (over <= 0) return Math.max(0, (over + 54) / 54) * S9_POS;
   return S9_POS + Math.min(over, 60) / 60 * (1 - S9_POS);
+}
+
+/** Scale position 0..1 -> the dBFS that meterPos() puts there: the meters then show watts through the same ballistics. */
+function meterPosDbfs(pos) {
+  return pos <= S9_POS ? s9Dbfs - 54 + pos / S9_POS * 54 : s9Dbfs + (pos - S9_POS) / (1 - S9_POS) * 60;
 }
 
 const fx = (v) => v.toFixed(2);
@@ -933,6 +939,10 @@ const BAR_ARC = meterArc(130, 366, 18.5);
 const BAR_R = 320, BAR_WIDTH = 10, BAR_SEGMENTS = 30;
 const AMBER_ARC = meterArc(130, 300, 24);
 const AMBER_R = 250;
+const TRX_ARC = meterArc(130, 245, 30);
+const TRX_R = 200;
+// PO scale (W) under the S scale of the transceiver meter: the same W scale as every style has (pwrscale.js)
+const TRX_PO = PWR_MARKS.map((w) => [w, pwrPos(w)]);
 const SEVEN_SEG = { 0: "abcdef", 1: "bc", 2: "abged", 3: "abgcd", 4: "fgbc", 5: "afgcd", 6: "afgedc", 7: "abc", 8: "abcdefg", 9: "abcdfg" };
 
 // draw(svg, id) builds the meter and returns update(position, dB above S9); sql(position) = squelch mark line.
@@ -966,6 +976,7 @@ const METER_STYLES = {
           s += `<text x="${tx}" y="${ty}" fill="${RED}">+${db}</text>`;
         }
       }
+      s += pwrArcSvg(pt, r - 8, "#9fb0c0");      // PWR scale (W) inside the S arc
       const [sx, sy] = pt(0, r + 4);
       s += `<text x="${sx - 2}" y="${sy + 14}" class="big" fill="${METER_WHITE}">S</text>
         <text x="236" y="90" fill="${RED}">dB</text>
@@ -1000,6 +1011,7 @@ const METER_STYLES = {
         const [ax, ay] = pt(p0, r), [bx, by] = pt(p1, r), [cx, cy] = pt(p1, ri), [dx, dy] = pt(p0, ri);
         s += `<path class="seg" d="M${fx(ax)},${fx(ay)} A${r},${r} 0 0 1 ${fx(bx)},${fx(by)} L${fx(cx)},${fx(cy)} A${ri},${ri} 0 0 0 ${fx(dx)},${fx(dy)} Z" fill="${off(i, BAR_SEGMENTS)}"/>`;
       }
+      s += pwrArcSvg(pt, ri - 3, "#a4e08c");     // PWR scale (W) under the segments
       const [sx, sy] = pt(0, labelR), [ex, ey] = pt(1, labelR);
       s += `<text x="${fx(sx - 8)}" y="${fx(sy)}" class="big" fill="${GREEN}">S</text>
         <text x="${fx(ex + 16)}" y="${fx(ey)}" class="unit" fill="${RED}">dB</text>${sqlLine()}`;
@@ -1014,7 +1026,7 @@ const METER_STYLES = {
       const x0 = 24, x1 = 232;
       meterFace(svg, id, "#07090c",
         straightLabels(x0, x1, 34, METER_WHITE, METER_RED, (x, p) => `<line x1="${fx(x)}" x2="${fx(x)}" y1="43" y2="49" stroke="${p <= S9_POS ? METER_WHITE : METER_RED}" stroke-width="1.4"/>`) +
-        segmentRow(BAR_SEGMENTS, x0, x1, 53, 22, LED_OFF) +
+        segmentRow(BAR_SEGMENTS, x0, x1, 53, 22, LED_OFF) + pwrStraightSvg(x0, x1, 78, 83, 91, METER_WHITE) +
         `<text x="12" y="64" class="big" fill="${METER_WHITE}">S</text><text x="248" y="34" class="unit" fill="${METER_RED}">dB</text>${sqlLine()}`);
       return segmentLighter(svg, LED_ON, LED_OFF);
     },
@@ -1028,7 +1040,7 @@ const METER_STYLES = {
       meterFace(svg, id, `url(#${id}bg)`,
         straightLabels(x0, x1, 26, CYAN, ORANGE) +
         `<line x1="${x0}" x2="${fx(s9)}" y1="36" y2="36" stroke="${CYAN}" stroke-width="1.2"/><line x1="${fx(s9)}" x2="${x1}" y1="36" y2="36" stroke="${ORANGE}" stroke-width="1.2"/>` +
-        segmentRow(45, x0, x1, 44, 30, off, 0.42) +
+        segmentRow(45, x0, x1, 44, 30, off, 0.42) + pwrStraightSvg(x0, x1, 78, 83, 91, CYAN) +
         `<text x="12" y="59" class="big" fill="${CYAN}">S</text><text x="248" y="26" class="unit" fill="${ORANGE}">dB</text>${sqlLine()}`,
         `<linearGradient id="${id}bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#03181b"/><stop offset="1" stop-color="#020c0e"/></linearGradient>`);
       return segmentLighter(svg, on, off, true);
@@ -1051,6 +1063,7 @@ const METER_STYLES = {
         const [tx, ty] = pt(p, r + 17);
         s += `<text x="${fx(tx)}" y="${fx(ty)}" fill="${p <= S9_POS ? INK : DARK_RED}">${p > S9_POS ? "+" + t : t}</text>`;
       }
+      s += pwrArcSvg(pt, r - 4, INK);            // PWR scale (W) inside the S arc
       // the yellow squelch mark would disappear on the amber face: it is dark blue here
       s += `<text x="18" y="46" class="big" fill="${INK}">S</text>${sqlLine("#123a9c")}
         <g class="needle"><line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - r - 7}" stroke="#120a02" stroke-width="1.8"/></g>
@@ -1061,6 +1074,45 @@ const METER_STYLES = {
       return (pos) => needle.setAttribute("transform", `rotate(${fx(-a + pos * 2 * a)} ${cx} ${cy})`);
     },
     sql: (p) => [...AMBER_ARC.pt(p, AMBER_R - 9), ...AMBER_ARC.pt(p, AMBER_R + 3)],
+  },
+  trx: {
+    name: "Transceiver",
+    draw(svg, id) {
+      // Black face of a transceiver meter: white S scale with a blue part above S9, the PO (W) scale under it, red needle.
+      const { pt, path, cx, cy, a } = TRX_ARC;
+      const r = TRX_R, WHITE = "#f2f4f6", BLUE = "#4a82e0", RED = "#e8382c";
+      const tick = (p, r0, r1, color, w) => {
+        const [x0, y0] = pt(p, r0), [x1, y1] = pt(p, r1);
+        return `<line x1="${fx(x0)}" y1="${fx(y0)}" x2="${fx(x1)}" y2="${fx(y1)}" stroke="${color}" stroke-width="${w}"/>`;
+      };
+      const label = (p, rr, t, color) => {
+        const [tx, ty] = pt(p, rr);
+        return `<text x="${fx(tx)}" y="${fx(ty)}" fill="${color}">${t}</text>`;
+      };
+      let s = `<path d="${path(0, S9_POS, r)}" stroke="${WHITE}" stroke-width="1.6" fill="none"/>
+        <path d="${path(S9_POS, 1, r)}" stroke="${BLUE}" stroke-width="3" fill="none"/>`;
+      for (let u = 0; u <= 9; u++) {
+        const p = (u / 9) * S9_POS, major = u % 2 === 1;
+        s += tick(p, r, r + (major ? 7 : 4), WHITE, major ? 1.6 : 1.1);
+        if (major) s += label(p, r + 14, u, WHITE);
+      }
+      for (const db of [10, 20, 30, 40, 50, 60]) {
+        const p = S9_POS + db / 60 * (1 - S9_POS), major = db % 20 === 0;
+        s += tick(p, r, r + (major ? 7 : 4), BLUE, major ? 1.6 : 1.1);
+        if (major) s += label(p, r + 14, `+${db}`, BLUE);
+      }
+      // PO scale: ticks down from the S arc, the watts under them
+      for (const [w, p] of TRX_PO) s += tick(p, r, r - 6, WHITE, 1.3) + label(p, r - 14, w === PWR_MAX ? `${w}W` : w, WHITE);
+      const [ex, ey] = pt(1, r + 14);
+      s += `<text x="${fx(ex + 12)}" y="${fx(ey + 11)}" class="unit" fill="${BLUE}">dB</text>
+        <text x="16" y="66" class="big" fill="${WHITE}">S</text><text x="17" y="84" class="unit" fill="${WHITE}">PO</text>
+        ${sqlLine()}
+        <g class="needle"><line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - r - 14}" stroke="${RED}" stroke-width="2.4" stroke-linecap="round"/></g>`;
+      meterFace(svg, id, "#000000", s);
+      const needle = svg.querySelector(".needle");
+      return (pos) => needle.setAttribute("transform", `rotate(${fx(-a + pos * 2 * a)} ${cx} ${cy})`);
+    },
+    sql: (p) => [...TRX_ARC.pt(p, TRX_R - 7), ...TRX_ARC.pt(p, TRX_R + 4)],
   },
   digital: {
     name: "7-segment",
@@ -1082,20 +1134,28 @@ const METER_STYLES = {
         for (const n of "abcdefg") s += `<rect class="d7" data-slot="${slot}" data-bar="${n}" x="${b[n][0]}" y="${b[n][1]}" width="${b[n][2]}" height="${b[n][3]}" fill="${OFF}"/>`;
       });
       meterFace(svg, id, "#07090c", s + segmentRow(BAR_SEGMENTS, 24, 232, 62, 9, LED_OFF, 0.25) +
-        straightLabels(24, 232, 84, METER_WHITE, METER_RED) + sqlLine());
+        `<g class="lblS">${straightLabels(24, 232, 84, METER_WHITE, METER_RED)}</g>` +
+        `<g class="lblW" style="display:none">${pwrStraightSvg(24, 232, 74, 78, 86, METER_WHITE)}<text class="unit" x="12" y="86" fill="${METER_WHITE}">W</text></g>` + sqlLine());
       const light = segmentLighter(svg, LED_ON, LED_OFF);
       const digits = [...svg.querySelectorAll(".d7")], plus = [...svg.querySelectorAll(".plus")];
+      const lblS = svg.querySelector(".lblS"), lblW = svg.querySelector(".lblW");
       let last = "";
       return (pos, over) => {
         light(pos);
+        const tx = meterPwr != null;               // transmitting: the watts in the digits (1 0 0), the W scale under the bar
+        lblS.style.display = tx ? "none" : "";
+        lblW.style.display = tx ? "" : "none";
         const up = over > 0 ? Math.min(99, Math.round(over)) : -1;
         const unit = up >= 0 ? 9 : Math.max(0, Math.round(9 + over / 6));
-        const key = `${unit}/${up}`;
+        const w = tx ? Math.min(999, Math.round(meterPwr)) : 0;
+        const key = tx ? `W${w}` : `${unit}/${up}`;
         if (key === last) return;
         last = key;
-        const show = { 0: 5, 1: unit, 3: up >= 10 ? Math.floor(up / 10) : "", 4: up >= 0 ? up % 10 : "" };
+        const show = tx
+          ? { 0: "", 1: w >= 100 ? Math.floor(w / 100) : "", 3: w >= 10 ? Math.floor(w / 10) % 10 : "", 4: w % 10 }
+          : { 0: 5, 1: unit, 3: up >= 10 ? Math.floor(up / 10) : "", 4: up >= 0 ? up % 10 : "" };
         for (const d of digits) d.setAttribute("fill", (SEVEN_SEG[show[d.dataset.slot]] || "").includes(d.dataset.bar) ? ON : OFF);
-        for (const d of plus) d.setAttribute("fill", up >= 0 ? ON : OFF);
+        for (const d of plus) d.setAttribute("fill", !tx && up >= 0 ? ON : OFF);
       };
     },
     sql: straightSql(24, 232, 59, 74),
@@ -1107,6 +1167,7 @@ const METER_STYLES = {
       const x0 = 24, x1 = 232, w = x1 - x0;
       meterFace(svg, id, "#07090c",
         straightLabels(x0, x1, 32, METER_WHITE, METER_RED, (x, p) => `<line x1="${fx(x)}" x2="${fx(x)}" y1="42" y2="48" stroke="${p <= S9_POS ? METER_WHITE : METER_RED}" stroke-width="1.2"/>`) +
+        pwrStraightSvg(x0, x1, 78, 83, 91, METER_WHITE) +
         `<rect x="${x0}" y="52" width="${w}" height="20" rx="4" fill="#14181e"/><rect class="fill" x="${x0}" y="52" width="0" height="20" rx="4" fill="url(#${id}bar)"/>
         <rect class="peak" x="${x0}" y="49" width="2.4" height="26" fill="#ffffff"/>
         <text x="12" y="62" class="big" fill="${METER_WHITE}">S</text><text x="248" y="32" class="unit" fill="${METER_RED}">dB</text>${sqlLine()}`,
@@ -1201,7 +1262,7 @@ function animateMeter(now) {
   meterAt = now;
   for (let i = 0; i < steps; i++) meterNow += (meterTarget - meterNow) * (meterTarget > meterNow ? 0.6 : 0.07);
   if (Math.abs(meterTarget - meterNow) < 0.05) meterNow = meterTarget;
-  const key = `${meterNow.toFixed(2)}|${s9Dbfs}`;
+  const key = `${meterNow.toFixed(2)}|${s9Dbfs}|${meterPwr == null ? "" : Math.round(meterPwr)}`;
   if (key !== meterDrawn) { meterDrawn = key; meterUpdate(meterPos(meterNow), meterNow - s9Dbfs); }
   meterOn = meterNow !== meterTarget;
   if (meterOn) uiLater(animateMeter);
@@ -1375,7 +1436,11 @@ function wfConBuild() {
 }
 wfConBuild();
 
+// WebGL waterfall (wfgl.js): the picture is a ring there; the newest row back on top before other work on the picture
+const wfFlat = () => { if (window.wfGl) wfGl.flat(); };
+
 function clearWaterfall(bins) {
+  wfFlat();
   wfCanvas.width = bins;
   wfCanvas.height = WF_ROWS;
   wfCtx.fillStyle = wfBg();
@@ -1468,6 +1533,10 @@ const SPEC_SCHEMES = {
   dusk: { name: "Dusk", bg: ["#3a1d55", "#150a24", "#040108"], line: "#ff7ad9" },
   ember: { name: "Ember", bg: ["#4a1810", "#1c0806", "#050101"], line: "#ffd84a" },
   steel: { name: "Steel", bg: ["#3b4a57", "#16202a", "#030507"], line: "#e8f6ff" },
+  // a photo instead of the gradient, by default the Earth's limb from the ISS (NASA, iss064e, public domain, via Wikimedia
+  // Commons "ISS-64 Earth's limb, Western Australia", cropped so that the top of the arc is in the middle); a double click chooses another one (specphoto.js); the gradient
+  // stays as the fallback while it loads
+  photo: { name: "Photo", bg: ["#0a1a33", "#06101f", "#010205"], line: "#9fe8ff", img: "/static/spec_iss.jpg", thumb: "/static/spec_iss_s.jpg" },
 };
 let specScheme = SPEC_SCHEMES[recall("specScheme")] ? recall("specScheme") : "graphite";
 
@@ -1489,8 +1558,8 @@ function renderSpecSchemes() {
   const curve = "M0 26 L10 25 L18 26 L24 22 L27 8 L30 21 L38 25 L50 24 L56 18 L60 23 L72 25 L80 14 L83 24 L90 26";
   $("specSchemes").innerHTML = Object.entries(SPEC_SCHEMES).map(([k, v]) => {
     const c = specColors(k);
-    return `<button type="button" data-scheme="${k}" class="${k === specScheme ? "on" : ""}" title="${v.name}${v.bg ? " · double click: edit its colours" : " (the colours of the waterfall scheme)"}">` +
-      `<i style="background:linear-gradient(180deg,${c.bg[0]},${c.bg[1]} 60%,${c.bg[2]})"><svg viewBox="0 0 90 28" preserveAspectRatio="none">` +
+    return `<button type="button" data-scheme="${k}" class="${k === specScheme ? "on" : ""}" title="${v.name}${v.img ? " · double click: choose the picture · right click: the curve colour, back to the built-in photo" : v.bg ? " · double click: edit its colours" : " (the colours of the waterfall scheme)"}">` +
+      `<i style="background:${v.thumb ? `url(${v.thumb}) center 30%/cover` : `linear-gradient(180deg,${c.bg[0]},${c.bg[1]} 60%,${c.bg[2]})`}"><svg viewBox="0 0 90 28" preserveAspectRatio="none">` +
       `<path d="${curve} L90 28 L0 28Z" fill="${hexA(c.line, 0.22)}"/><path d="${curve}" fill="none" stroke="${c.line}" stroke-width="1.3"/></svg></i>` +
       `<span>${v.name}</span></button>`;
   }).join("");
@@ -1641,6 +1710,7 @@ function wfBatchPut(ctx, list, n) {
 function wfBatchFlush() {
   if (!wfBatch) return;
   if (wfBatch.main.length && wfRow) {
+    wfFlat();
     const H = wfBatchPut(wfCtx, wfBatch.main, wfRow.width);
     if (H) retroRowDrawn(H);
   }
@@ -1701,6 +1771,7 @@ const wfFullOf = (ev) => (ev.full ? { c: ev.fc, span: ev.fspan, row: ev.full } :
 function paintFromFull(x0, x1) {
   const F = wfFull;
   if (!F || !view || x1 <= x0) return;
+  wfFlat();
   const n = wfCanvas.width, left = imgC - view.span / 2, fLeft = F.c - F.span / 2;
   const src = (x) => ((left + (x * view.span) / n - fLeft) / F.span) * F.n;   // waterfall column → history column
   const dst = (s) => ((fLeft + (s * F.span) / F.n - left) / view.span) * n;
@@ -1750,9 +1821,11 @@ function wfQDrain(all) {
   while (wfQ.length && (all || wfQ[0].due <= now)) onRow(...wfQ.shift().args);
 }
 function wfQTick() {
-  wfQDrain(false);
-  if (wfQ.length) requestAnimationFrame(wfQTick);
-  else wfQRun = false;
+  // an error while drawing a row must not stop the queue for good (wfQRun stayed true: the waterfall froze everywhere)
+  try { wfQDrain(false); } finally {
+    if (wfQ.length) requestAnimationFrame(wfQTick);
+    else wfQRun = false;
+  }
 }
 function onRows(ev, replay = false) {
   const n = ev.n || 1;
@@ -1810,6 +1883,7 @@ function onRow(center, span, b64, replay = false, full = null, more = false) {
 
   if (!wfRow || wfRow.width !== n || !view || Math.abs(view.span - span) > 1) {
     wfBatchFlush();        // rows of a replay so far go on the picture first
+    wfFlat();
     // zoom changed: keep the shown picture, it is sharper than the whole-band history
     let prev = null;
     if (wfRow && view && wfCanvas.width === n) {
@@ -1856,12 +1930,15 @@ function onRow(center, span, b64, replay = false, full = null, more = false) {
       d[j * 4] = LUT[c]; d[j * 4 + 1] = LUT[c + 1]; d[j * 4 + 2] = LUT[c + 2]; d[j * 4 + 3] = 255;
     }
     wfAcc = null;
+    if (!replay && typeof spec3dLines === "function") spec3dLines(h);   // the 3D SPECTRUM runs with the waterfall
     const hidden = !replay && wfInvisible();
     if (hidden) wfStale = true;   // only the history below gets the row; the waterfall is painted from it when shown
     else if (replay && wfBatch) wfBatch.main.push({ px: d.slice(), h });   // drawn at once by wfBatchEnd
     else {
-      wfCtx.drawImage(wfCanvas, 0, 0, n, WF_ROWS - h, 0, h, n, WF_ROWS - h);
-      for (let y = 0; y < h; y++) wfCtx.putImageData(wfRow, 0, y);
+      if (!(window.wfGl && wfGl.put(wfRow, h))) {   // WebGL (wfgl.js): one line into the ring, nothing moved
+        wfCtx.drawImage(wfCanvas, 0, 0, n, WF_ROWS - h, 0, h, n, WF_ROWS - h);
+        for (let y = 0; y < h; y++) wfCtx.putImageData(wfRow, 0, y);
+      }
       retroRowDrawn(h);
     }
   }
@@ -1875,7 +1952,10 @@ function onRow(center, span, b64, replay = false, full = null, more = false) {
     const i = j - off;
     if (i >= 0 && i < n) spec[j] = spec[j] * (1 - sa) + vals[i] * sa;
   }
-  if (!replay && !more && !wfInvisible()) drawSpectrum();   // once an event, not once a row
+  if (!replay && !more && !wfInvisible()) {   // once an event, not once a row
+    if (typeof spec3dPush === "function") spec3dPush();   // a row of the 3D SPECTRUM history (spectrum3d.js)
+    drawSpectrum();
+  }
 }
 
 /** Moves the shown section to centre c: the waterfall and spectrum images move by whole points. */
@@ -1883,6 +1963,7 @@ function setView(c) {
   const n = wfCanvas.width;
   const dx = Math.round(((c - imgC) / view.span) * n);
   if (dx) {
+    wfFlat();
     const img = wfCtx.getImageData(0, 0, n, WF_ROWS);
     wfCtx.fillStyle = wfBg();
     wfCtx.fillRect(0, 0, n, WF_ROWS);
@@ -1929,6 +2010,35 @@ function specDbY(db, h) {
   return h - (((db - st.wf.db_min) / st.wf.db_step - lo) / (top - lo)) * h;
 }
 
+// Photo background of a spectrum scheme (SPEC_SCHEMES img): the file is loaded only when such a scheme is chosen, then
+// scaled once to the canvas size ("cover", the limb in the upper part) and dimmed so the curve and the dB labels stay
+// readable; every frame only copies that ready canvas. Another scheme frees it.
+const specPh = { src: "", img: null, cv: null, w: 0, h: 0 };
+function specPhoto(sc, out) {
+  if (!sc.img) { if (specPh.img) Object.assign(specPh, { src: "", img: null, cv: null }); return null; }
+  if (specPh.src !== sc.img) {
+    Object.assign(specPh, { src: sc.img, img: new Image(), cv: null });
+    specPh.img.onload = () => drawSpectrum();
+    specPh.img.src = sc.img;
+  }
+  const im = specPh.img;
+  if (!im.complete || !im.naturalWidth) return null;
+  const w = out.width, h = out.height;
+  if (!specPh.cv || specPh.w !== w || specPh.h !== h) {
+    const cv = specPh.cv || document.createElement("canvas");
+    cv.width = w; cv.height = h;
+    const c = cv.getContext("2d");
+    const s = Math.max(w / im.naturalWidth, h / im.naturalHeight);
+    const dw = im.naturalWidth * s, dh = im.naturalHeight * s;
+    c.imageSmoothingQuality = "high";
+    c.drawImage(im, (w - dw) / 2, (h - dh) * 0.25, dw, dh);
+    c.fillStyle = "rgba(0,0,0,.5)";
+    c.fillRect(0, 0, w, h);
+    Object.assign(specPh, { cv, w, h });
+  }
+  return specPh.cv;
+}
+
 function drawSpectrum() {
   const [ctx, w, h] = fitCanvas($("spectrum"));
   // Background gradient and curve colour of the chosen scheme (gear in the spectrum corner).
@@ -1937,6 +2047,9 @@ function drawSpectrum() {
   g.addColorStop(0, sc.bg[0]); g.addColorStop(0.6, sc.bg[1]); g.addColorStop(1, sc.bg[2]);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
+  const photo = specPhoto(sc, ctx.canvas);
+  if (photo) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(photo, 0, 0); ctx.restore(); }
+  if (typeof spec3dActive === "function" && spec3dActive()) { spec3dDraw(); return; }   // 3D SPECTRUM (spectrum3d.js)
   // vertical grid following the frequency axis
   if (st) {
     const v = viewNow();
@@ -2007,9 +2120,9 @@ function drawOverlays() {
     // The passband must be visible even at a small zoom: at least 6 px.
     if (x1 - x0 < 6) { const m = (x0 + x1) / 2; x0 = m - 3; x1 = m + 3; }
     const spectrum = id === "specOverlay";
-    ctx.fillStyle = spectrum ? "rgba(255,181,71,.16)" : "rgba(255,181,71,.10)";
+    ctx.fillStyle = spectrum ? "rgba(255,181,71,.09)" : "rgba(255,181,71,.05)";
     ctx.fillRect(x0, 0, x1 - x0, h);
-    ctx.strokeStyle = "rgba(255,181,71,.9)";
+    ctx.strokeStyle = "rgba(255,181,71,.6)";
     ctx.lineWidth = 1;
     ctx.setLineDash(spectrum ? [] : [4, 4]);
     for (const x of [Math.round(x0) + 0.5, Math.round(x1) - 0.5]) {
@@ -2023,6 +2136,7 @@ function drawOverlays() {
     if (spectrum) drawDxMarks(ctx, w, h);
     drawTnfMarks(ctx, w, h, spectrum);
     if (typeof drawMwMarks === "function") drawMwMarks(ctx, w, h, spectrum);   // MULTIWATCH (multiwatch.js)
+    if (typeof drawHoverLine === "function") drawHoverLine(ctx, w, h, spectrum);   // the frequency bubble's line (hoverline.js)
     if (spectrum) {
       // Label above the passband: tuned frequency, then demodulator and bandwidth.
       const { txt: fTxt, unit } = freqDigits(st.tune_hz);
@@ -2093,6 +2207,7 @@ let memTagBoxes = [];
 function drawMemTags(ctx, w, modeLabel) {
   memTagBoxes = [];
   if (!mems.length || !specShowMems) return;
+  if (typeof hlScopeSplit !== "undefined" && hlScopeSplit) return;   // HAMLOG › SPEC + WF: no memory tags (contest.js)
   const v = viewNow();
   const f0 = v.c - v.span / 2, f1 = v.c + v.span / 2;
   const list = mems.filter((m) => m.tag !== false && m.freq_hz >= f0 && m.freq_hz <= f1)
@@ -2247,9 +2362,12 @@ function bwFromX(x, w) {
 // Frequency under the mouse: after 1 s without movement (moves up to 2 px do not count) it is shown for 5 s.
 const HOVER_DELAY_MS = 1000, HOVER_SHOW_MS = 5000;
 let hover = null;
+let hoverF = null;         // the frequency of the shown bubble: a green line over the waterfall / spectrum (hoverline.js)
+function hoverLine(f) { if (hoverF !== f) { hoverF = f; drawOverlays(); } }
 function hoverHide() {
   if (hover) { clearTimeout(hover.timer); hover = null; }
   $("hoverFreq").hidden = true;
+  hoverLine(null);
 }
 function hoverMove(e, cv) {
   if (drag || !st || audioBubblePos) { hoverHide(); return; }
@@ -2265,7 +2383,8 @@ function hoverMove(e, cv) {
     const x = (hover.x - scope.left) / uiScale, y = (hover.y - scope.top) / uiScale;
     box.style.left = `${x + 14 + box.offsetWidth > scope.width / uiScale ? x - 14 - box.offsetWidth : x + 14}px`;
     box.style.top = `${Math.max(0, y - box.offsetHeight - 10)}px`;
-    hover.timer = setTimeout(() => { box.hidden = true; }, HOVER_SHOW_MS);
+    hoverLine(f);
+    hover.timer = setTimeout(() => { box.hidden = true; hoverLine(null); }, HOVER_SHOW_MS);
   }, HOVER_DELAY_MS);
 }
 
@@ -2565,6 +2684,7 @@ function resizeWaterfall() {
   const rows = wfRowsWanted();
   if (rows === WF_ROWS || !wfRow) { WF_ROWS = rows; return; }
   const w = wfCanvas.width;
+  wfFlat();
   const old = wfCtx.getImageData(0, 0, w, Math.min(rows, WF_ROWS));
   WF_ROWS = rows;
   wfCanvas.height = rows;
@@ -2625,6 +2745,13 @@ function renderSpurInfo() {
   $("spurClear").disabled = !st.spur_count;
   $("spurInfo").textContent = st.spur_learning ? "learning…"
     : st.spur_found === 0 ? `none found · ${st.spur_count} stored` : `${st.spur_count} lines stored`;
+  // LEARN also sets Width, Edge, Depth and Shift: the sliders follow (not the one being moved)
+  for (const [id, key, txt] of [["spurHz", "spur_hz", (v) => `${v} Hz`], ["spurEdge", "spur_edge", (v) => `${v} Hz`],
+    ["spurShift", "spur_shift", spurShiftText], ["spurDb", "spur_db", (v) => `${v} dB`]]) {
+    if (st[key] == null || document.activeElement === $(id) || Number($(id).value) === st[key]) continue;
+    $(id).value = st[key];
+    $(id + "Text").textContent = txt(st[key]);
+  }
 }
 
 function renderSettings() {
@@ -2779,6 +2906,10 @@ function renderRds() {
   const notchMode = ["AM", "LSB", "USB"].includes(st.mode);
   $("notchKey").disabled = !notchMode;
   $("notchKey").classList.toggle("on", notchMode && !!st.notch);
+  if (st.notch_db != null && document.activeElement !== $("nfLevel")) $("nfLevel").value = st.notch_db;
+  if (st.notch_tau_s != null && document.activeElement !== $("nfTau")) $("nfTau").value = st.notch_tau_s;
+  $("nfInfo").textContent = !st.notch ? "NF off" : !notchMode ? "not in " + st.mode
+    : st.notch_tones ? `${st.notch_tones} tone${st.notch_tones > 1 ? "s" : ""} cut` : "no steady tone";
   const alcMode = ["AM", "LSB", "USB", "CW"].includes(st.mode);
   $("alcKey").disabled = !alcMode;
   $("alcKey").classList.toggle("on", alcMode && st.audio_agc !== false);
@@ -2789,6 +2920,8 @@ function renderRds() {
   $("nbKey").classList.toggle("on", nbMode && !!st.nb);
   if (st.nb_level != null && document.activeElement !== $("nbLevel")) $("nbLevel").value = st.nb_level;
   if (st.nb_width_us != null && document.activeElement !== $("nbWidth")) $("nbWidth").value = st.nb_width_us;
+  $("nbWf").checked = !!st.nb_wf;
+  $("nbWf").disabled = !nbMode;
   $("nbInfo").textContent = !st.nb ? "NB off" : !nbMode ? "not in " + st.mode : `${(st.nb_rate || 0).toFixed(0)} pulses/s · ${(st.nb_frac || 0).toFixed(2)} % blanked`;
   const humMode = ["AM", "LSB", "USB"].includes(st.mode);
   $("humKey").disabled = !humMode;
@@ -2820,12 +2953,18 @@ function renderRds() {
   const alcSel = st.alc_fast === true;    // the switch, SLOW by default
   const alcByNth = !!st.dyn && expOn && !!st.dyn_exp_fast, alcFast = alcSel || alcByNth;
   $("alcInfo").textContent = !alcMode ? "not in " + st.mode : st.audio_agc === false ? "ALC off"
-    : alcSel ? "FAST" : alcByNth ? "FAST (NTH EXP FAST)" : "SLOW";
+    : (alcSel ? "FAST" : alcByNth ? "FAST (NTH EXP FAST)" : "SLOW") + (st.alc_plus !== false ? " · ALC+" : "");
   for (const b of document.querySelectorAll("#alcMode [data-alc]")) {
     const on = (b.dataset.alc === "fast") === alcSel;
     b.classList.toggle("on", on);
     b.setAttribute("aria-checked", on ? "true" : "false");
   }
+  $("alcPlus").checked = st.alc_plus !== false;
+  $("alcLink").checked = st.alc_link !== false;
+  const lk = st.alc_link_last, agcOn = !!st.smart_agc && st.gain !== "auto";
+  $("alcLinkInfo").textContent = st.alc_link === false ? "off" : !alcMode ? "not in " + st.mode : !agcOn ? "waits for AGC+"
+    : lk ? `last step ${lk.db > 0 ? "+" : "−"}${Math.abs(lk.db).toFixed(1)} dB, ${lk.ago_s < 60 ? `${Math.round(lk.ago_s)} s` : `${Math.round(lk.ago_s / 60)} min`} ago`
+    : "no gain step yet";
   const alcLit = alcMode && st.audio_agc !== false;
   $("alcKey").title = "Audio ALC (automatic audio level) in AM/LSB/USB/CW; off = fixed gain, set the level with MAIN" +
     (!alcLit ? "" : alcFast ? `. Now FAST${alcSel ? "" : " (by NTH › EXP › FAST)"}: the level comes back up soon after a loud part`
@@ -2872,7 +3011,7 @@ function renderRds() {
 // the channel and its baseband decoders, so they stay usable while such a decoder (FT8, CW, …) runs beside.
 const RAW_DEC_NAMES = { vdl2: "VDL2", ism: "ISM", hfdl: "HFDL", ais: "AIS", adsb: "ADS-B", acars: "ACARS", sonde: "SONDE" };
 const BASEBAND_DECS = ["ft8", "wefax", "cw", "rtty", "packet", "pocsag", "sstv", "wspr", "msk144", "meteor", "q65", "bpsk", "navtex"];
-const BYPASS_KEYS = ["stereoKey", "notchKey", "hpfKey", "lpfKey", "alcKey", "dynKey", "afiKey", "asqKey", "tsqcKey", "tsqdKey", "dnrKey", "humKey", "tnfKey", "apfKey", "binKey"];
+const BYPASS_KEYS = ["stereoKey", "notchKey", "bpfKey", "alcKey", "dynKey", "afiKey", "asqKey", "tsqcKey", "tsqdKey", "dnrKey", "humKey", "tnfKey", "apfKey", "binKey"];
 function audioBypassWhy(s) {
   if (s.dab) return "DAB is on: welle-cli decodes the ensemble from the raw IQ and plays the station";
   if (!s.audio_muted) return "";
@@ -2916,7 +3055,7 @@ ${b.dataset.tip0 || ""}` : b.dataset.tip0 || "";
 }
 
 // ---------- AD = additional display under the S-meter: one thing at a time, by priority ----------
-// 1. error messages (red, the frame blinks, OK accepts them), 1b. satellite tracking of this VFO (satad.js),
+// 1. error messages (red, nothing blinks, OK accepts them), 1b. satellite tracking of this VFO (satad.js),
 // 2. rotor AZ / EL (MONITOR in RCTRL › SETTINGS),
 // 3. DAB now on air (station, SNR, DLS text), 4. DSD calls on air (a line per time slot), 5. RDS.
 const adErrors = [];       // messages not accepted yet, oldest first
@@ -2944,7 +3083,6 @@ function renderAd() {
   const rot = !err && !sat && rotorMonOn() && !!adRotInfo;
   $("adSat").hidden = !sat;
   if (sat) satAdRender();
-  $("mfd").classList.toggle("alarm", err);
   $("adErr").hidden = !err;
   if (err) {
     $("adErrText").textContent = adErrors[0];
@@ -3001,7 +3139,11 @@ function renderAd() {
       `<span class="ad-dsd-from">${escHtml(c.src || "-")}</span>${dsdAdCall(c)}<span class="ad-dsd-dur">${dsdDuration(c.duration)}</span></div>`).join("")
       : "";   // no call on air: the AD stays empty (in DSD mode, not the RDS)
   }
-  $("rds").hidden = err || sat || rot || atc || dab || dsd;
+  // MQTT WEATHER last: only when nothing else is shown and the station sends no RDS (mqttwx.js)
+  const wx = !err && !sat && !rot && !atc && !dab && !dsd && $("rds").classList.contains("off") && typeof wxAdOn === "function" && wxAdOn();
+  $("adWx").hidden = !wx;
+  if (wx) wxAdRender();
+  $("rds").hidden = err || sat || rot || atc || dab || dsd || wx;
 }
 
 $("adErrOk").addEventListener("click", () => { adErrors.shift(); renderAd(); });
@@ -3271,6 +3413,7 @@ $("nbKey").addEventListener("click", () => {
   renderRds();
   send({ nb: st.nb });
 });
+$("nbWf").addEventListener("change", () => { if (st) { st.nb_wf = $("nbWf").checked; send({ nb_wf: st.nb_wf }); } });
 for (const [id, key, lo, hi, def] of [["nbLevel", "nb_level", 1, 10, 5], ["nbWidth", "nb_width_us", 1, 50, 5]]) {
   $(id).addEventListener("change", () => {
     const v = Math.min(hi, Math.max(lo, Math.round(Number($(id).value)) || def));
@@ -3291,6 +3434,16 @@ $("humKey").addEventListener("click", () => {
   send({ hum: st.hum });
 });
 $("humBase").addEventListener("change", () => send({ hum_base: Number($("humBase").value) }));
+$("nfLevel").addEventListener("change", () => {   // NF card: level 6–30 dB, response 0.3–3 s
+  const v = Math.min(30, Math.max(6, Math.round(Number($("nfLevel").value)) || 15));
+  $("nfLevel").value = v;
+  send({ notch_db: v });
+});
+$("nfTau").addEventListener("change", () => {
+  const v = Math.min(3, Math.max(0.3, Math.round(Number($("nfTau").value) * 10) / 10 || 1));
+  $("nfTau").value = v;
+  send({ notch_tau_s: v });
+});
 $("humWidth").addEventListener("change", () => {
   const v = Math.min(8, Math.max(1, Math.round(Number($("humWidth").value) * 2) / 2 || 4));
   $("humWidth").value = v;
@@ -3336,7 +3489,7 @@ for (const [id, key, lo, hi, def] of [["alcHang", "alc_hang_ms", 0, 2000, 600], 
     send({ [key]: v });
   });
 }
-for (const [id, key] of [["dynLim", "dyn_lim"], ["dynExp", "dyn_exp"], ["dynExpAuto", "dyn_exp_auto"], ["dynExpFast", "dyn_exp_fast"]]) {
+for (const [id, key] of [["dynLim", "dyn_lim"], ["dynExp", "dyn_exp"], ["dynExpAuto", "dyn_exp_auto"], ["dynExpFast", "dyn_exp_fast"], ["alcLink", "alc_link"], ["alcPlus", "alc_plus"]]) {
   $(id).addEventListener("change", () => {
     if (!st) return;
     st[key] = $(id).checked;
@@ -3462,7 +3615,9 @@ $("afiHz").addEventListener("change", () => {
   send({ afi_hz: hz });
 });
 
-// LPF / HPF keys: click = on/off, mouse wheel over the key = cutoff; the same cutoffs can be typed in SET.
+// BPF key (the audio HPF + LPF in one): click = both on / off, mouse wheel over its left half = HPF cutoff, over its
+// right half = LPF cutoff; right click = AF SETTINGS in layout B (afset.js: each side on / off there). The cutoffs
+// can be typed in SETTINGS too.
 const PASS = {
   lpf: { min: 100, max: 15000, def: 3000, text: "LPF: audio low-pass, passes below" },
   hpf: { min: 20, max: 5000, def: 300, text: "HPF: audio high-pass, passes above" },
@@ -3473,14 +3628,25 @@ const passHz = (kind) => st[kind + "_hz"] ?? PASS[kind].def;
 const passText = (hz) => (hz >= 1000 ? `${(hz / 1000).toFixed(hz % 100 && hz < 10000 ? 2 : 1)}k` : `${hz}`);
 
 function renderPassKeys() {
+  const key = $("bpfKey");
+  key.disabled = !!st.dab;        // DAB audio comes from welle-cli, past the receiver's audio chain
+  key.classList.toggle("on", !st.dab && (!!st.hpf || !!st.lpf));
+  const side = (kind) => `${kind.toUpperCase()} ${passHz(kind)} Hz ${st[kind] ? "on" : "off"}`;
+  key.title = `BPF – audio band-pass: ${side("hpf")}, ${side("lpf")}. Click = both on / off; mouse wheel over the ` +
+    "left half = HPF, over the right half = LPF; right click (layout B) = AF SETTINGS, each side on / off there " +
+    "(cutoffs also in SETTINGS › VFO › AUDIO)";
   for (const kind of Object.keys(PASS)) {
-    const hz = passHz(kind), key = $(kind + "Key"), input = $(kind + "Hz");
-    key.disabled = !!st.dab;      // DAB audio comes from welle-cli, past the receiver's audio chain
-    key.classList.toggle("on", !st.dab && !!st[kind]);
-    key.title = `${PASS[kind].text} ${hz} Hz. Click = on/off, mouse wheel = frequency (also in SETTINGS)`;
-    $(kind + "Val").textContent = passText(hz);
-    if (document.activeElement !== input) input.value = hz;
+    const input = $(kind + "Hz");
+    if (document.activeElement !== input) input.value = passHz(kind);
   }
+  if (typeof renderAfSet === "function") renderAfSet();   // AF SETTINGS graph (afset.js)
+}
+
+/** One side of the band-pass on / off (AF SETTINGS); the BPF key switches both. */
+function setPassOn(kind, on) {
+  st[kind] = on;
+  renderPassKeys();
+  send({ [kind]: on });
 }
 
 /** New cutoff. HPF stays below LPF even when one of them is off, so turning a key on can never silence the audio. */
@@ -3505,18 +3671,20 @@ function passWheelStep(hz, up) {
   return up ? (Math.floor(hz / step) + 1) * step : (Math.ceil(hz / step) - 1) * step;
 }
 
+$("bpfKey").addEventListener("click", () => {
+  if (!st) return;
+  const on = !(st.hpf && st.lpf);
+  st.hpf = st.lpf = on;
+  renderPassKeys();
+  send({ hpf: on, lpf: on });
+});
+$("bpfKey").addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const dir = wheelStep(e), r = $("bpfKey").getBoundingClientRect();
+  const kind = e.clientX < r.left + r.width / 2 ? "hpf" : "lpf";
+  if (st && !st.dab && dir) setPassHz(kind, passWheelStep(passHz(kind), dir > 0));
+}, { passive: false });
 for (const kind of Object.keys(PASS)) {
-  $(kind + "Key").addEventListener("click", () => {
-    if (!st) return;
-    st[kind] = !st[kind];
-    renderPassKeys();
-    send({ [kind]: st[kind] });
-  });
-  $(kind + "Key").addEventListener("wheel", (e) => {
-    e.preventDefault();
-    const dir = wheelStep(e);
-    if (st && !st.dab && dir) setPassHz(kind, passWheelStep(passHz(kind), dir > 0));
-  }, { passive: false });
   $(kind + "Hz").addEventListener("change", () => {
     const v = Number($(kind + "Hz").value);
     if (st && $(kind + "Hz").value !== "" && Number.isFinite(v)) setPassHz(kind, v);
@@ -3670,7 +3838,7 @@ let ft8Cycle = null;
 
 function renderFt8Bands(freqs) {
   $("ft8Bands").innerHTML = freqs.map((f) =>
-    `<button data-f="${f}" title="${fmtKHz(f, 0)} kHz USB">${FT8_BANDS[f] || fmtMHz(f, 3)} m</button>`).join("");
+    `<button data-f="${f}" title="${FT8_BANDS[f] ? FT8_BANDS[f] + " m · " : ""}${fmtKHz(f, 0)} kHz USB">${fmtMHz(f, 3)}</button>`).join("");
 }
 
 // The message split into coloured tokens: CQ (+ its modifier), callsigns, grid locators, reports, 73 / RR73.
@@ -3767,7 +3935,7 @@ $("ft8Clear").addEventListener("click", () => {
 // ---------- FT8 station map: the stations heard (by the locator in their messages), kept 24 h by the server ----------
 
 const ft8St = new Map();    // call -> {call, grid, lat, lon, ts, first, n, snr, freq_hz, msg, cq}
-let ft8Win = Number(recall("ft8Win")) || 3600;
+let ft8Win = [1800, 3600, 86400].includes(Number(recall("ft8Win"))) ? Number(recall("ft8Win")) : 3600;   // the keys of #ft8Win
 var ft8PageShown = false;   // var: renderDecTab can run before this line
 let ft8Map = null, ft8MapLay = null, ft8MapFitted = !!mapViewSaved("ft8"), ft8Sel = null, ft8Qth = null, ft8MapTimer = null;
 
@@ -4026,11 +4194,13 @@ async function drawFt8Map() {
     }).join("");
   $("ft8MapNote").textContent = `▲ green = calling CQ · cyan = in a QSO · red = selected · filled chip = our report (SNR we hear the station with) · pale = not heard lately · position = centre area of the locator ` +
     `(4 characters: 2° × 1°, stations of one square spread inside it) · map © OpenStreetMap`;
+  if (typeof ft8GlobeDraw === "function") ft8GlobeDraw(list);   // the globe (ft8globe.js)
 }
 
 function ft8Select(call, pan = true) {
   ft8Sel = call;
   renderFt8Map().then(() => {
+    if (typeof ft8GlobeSelect === "function") ft8GlobeSelect(call, pan);   // the globe (ft8globe.js)
     const mk = ft8MapLay && ft8MapLay.marks.get(call);
     if (!mk) return;
     if (pan) ft8Map.setView(mk.getLatLng(), Math.max(ft8Map.getZoom(), 5));
@@ -4051,22 +4221,15 @@ $("ft8MapClr").addEventListener("click", async () => {
   try { await fetch(vbase + "/api/ft8/stations", { method: "DELETE" }); } catch { /* server unreachable */ }
   ft8StClear();
 });
-// GRID and RX keys of the map: the locator grid and our report next to the calls, remembered in the browser
-var ft8GridOn = recall("ft8Grid") !== "0", ft8RxOn = recall("ft8Rx") !== "0", ft8Grid = null;   // var: the map can open before this line
+// GRID key of the map: the locator grid, remembered in the browser; our report next to the calls always (no RX key)
+var ft8GridOn = recall("ft8Grid") !== "0", ft8RxOn = true, ft8Grid = null;   // var: the map can open before this line
 function renderFt8MapOpts() {
   $("ft8GridKey").classList.toggle("on", ft8GridOn);
-  $("ft8RxKey").classList.toggle("on", ft8RxOn);
-  $("ft8Map").classList.toggle("ft8-norx", !ft8RxOn);
 }
 $("ft8GridKey").addEventListener("click", () => {
   ft8GridOn = !ft8GridOn;
   store("ft8Grid", ft8GridOn ? "1" : "0");
   if (ft8Grid) ft8Grid.show(ft8GridOn);
-  renderFt8MapOpts();
-});
-$("ft8RxKey").addEventListener("click", () => {
-  ft8RxOn = !ft8RxOn;
-  store("ft8Rx", ft8RxOn ? "1" : "0");
   renderFt8MapOpts();
 });
 renderFt8MapOpts();
@@ -4112,7 +4275,7 @@ function restoreBodyTab(keepTab, auto = false) {
   if (auto) { bodyTabGuess = false; setBodyTab("scope", false); return; }   // VFO switch: vfoAutoTab() after its decoders load
   const saved = MAP_ONLY ? "scope" : keepTab || recall(tabKey());
   // DAB / DSD (tabs of a mode): the first state decides, like for a VFO without a saved tab
-  bodyTabGuess = !["dec", "scope", "sat", "set", "mem", "recs", "rot", "scan", "hl"].includes(saved);
+  bodyTabGuess = !["dec", "scope", "sat", "set", "mem", "recs", "rot", "scan", "hl", "cod"].includes(saved);
   setBodyTab((saved === "dec" && decTabShown()) || (saved === "sat" && amsatTabShown()) || (saved === "set" && setTabShown()) || (saved === "mem" && memTabShown()) || (saved === "recs" && recsTabShown()) || (saved === "rot" && rotTabShown()) || (saved === "prop" && propTabShown()) || (saved === "dx" && dxTabShown()) || (saved === "hl" && typeof hlTabShown === "function" && hlTabShown()) || (saved === "scan" && scanTabShown()) ? saved : "scope", !bodyTabGuess);
 }
 
@@ -4183,12 +4346,13 @@ function setBodyTab(tab, save = true) {
   if (tab === "mem") setTimeout(memPaneOpened);    // declared further down
   if (tab === "recs") setTimeout(loadRecordings);  // declared further down
   // the open settings page fills at once (ROTOR, LOCATION, the dongle list; declared further down)
-  if (tab === "set") setTimeout(() => setSubOpened(openSetSub($("settingsCard").querySelector("[data-set-panel]:not([hidden])").dataset.setPanel)));
+  if (tab === "set") setTimeout(() => { const p = $("settingsCard").querySelector("[data-set-panel]:not([hidden])"); if (p) setSubOpened(openSetSub(p.dataset.setPanel)); });
   if (tab === "rot") setTimeout(rctrlOpened);  // the map of ROTOR CONTROL (declared further down)
   if (tab === "prop") setTimeout(propOpened);   // PROPAGATION: drawn at once from the last data, then asked again
   if (tab === "dx") setTimeout(dxOpened);       // DX CLUSTER (declared further down)
   if (typeof renderHlKey === "function") renderHlKey();   // HAMLOG (hamlog.js)
   if (tab === "hl") setTimeout(hlOpened);
+  if (typeof codBodyTab === "function") codBodyTab(tab);   // COMPOSITE DECODER (cod.js)
   hoverHide();
 }
 
@@ -4648,14 +4812,18 @@ function renderSatPasses() {
   satInfoLine();
   const body = $("amsatBody");
   body.classList.add("satp-on");
-  body.innerHTML = `<div class="satp">
-    <div class="satp-hours"><span id="satHours">${SAT_HOURS.map((h) => `<button class="key small${h === satHours ? " on" : ""}" data-hours="${h}">${h} h</button>`).join(" ")}</span>
-      <span class="satp-legend">Highest elevation: <span class="dot lo"></span>under 20° <span class="dot mid"></span>20–45° <span class="dot hi"></span>over 45°</span></div>
-    <div class="satp-tl" id="satTl"></div>
-    <div class="satp-lower">
-      <div class="satp-list-wrap"><table class="satp-list" id="satList"></table></div>
-      <div class="satp-detail" id="satDetail"><p class="muted">Click a pass in the timeline or in the list for its details.</p></div>
-    </div></div>`;
+  // blocks in the look of SETTINGS › RADIMCOM: TIMELINE over PASSES | PASS (the details of the chosen one)
+  const ico = (k) => `<i class="sdg-ico"><svg viewBox="0 0 16 16">${SATT_ICO[k] || SDG_ICO[k]}</svg></i>`;
+  body.innerHTML = `<div class="satp sat-blk">
+    <div class="sdg-b k-pass sat-span" id="satTlB"><b>TIMELINE</b>${ico("tl")}
+      <div class="satp-hours"><span id="satHours">${SAT_HOURS.map((h) => `<button class="key small${h === satHours ? " on" : ""}" data-hours="${h}">${h} h</button>`).join(" ")}</span>
+        <span class="satp-legend">Highest elevation: <span class="dot lo"></span>under 20° <span class="dot mid"></span>20–45° <span class="dot hi"></span>over 45°</span></div>
+      <div class="satp-tl" id="satTl"></div></div>
+    <div class="sdg-b k-sat" id="satListB"><b>PASSES</b>${ico("sat")}
+      <div class="satp-list-wrap"><table class="satp-list" id="satList"></table></div></div>
+    <div class="sdg-b k-pass" id="sattPassB"><b>PASS</b>${ico("pass")}
+      <div class="satp-detail" id="satDetail"><p class="muted">Click a pass in the timeline or in the list for its details.</p></div></div>
+    </div>`;
   renderSatTimeline();
   renderSatList();
   if (satSel) satShowDetail(satSel, false);
@@ -4953,11 +5121,13 @@ function satTickNow() {
       : on ? `LOS in <b>${satCountdown(s[s.length - 1].t)}</b>` : "the pass is over";
     count.classList.toggle("live", on);
   }
+  const passB = $("sattPassB");      // TRACK: the PASS block lit while the satellite is above the horizon
+  if (passB) passB.classList.toggle("lit", on);
   dot.setAttribute("visibility", on ? "visible" : "hidden");
   const line = $("satElNow"), box = $("satElChart");
   if (line) line.setAttribute("visibility", on ? "visible" : "hidden");
   if (!on) {
-    $("satNowText").textContent = now < s[0].t ? `AOS ${satUntil(s[0].t)}` : "the pass is over";
+    $("satNowText").textContent = count ? "below the horizon" : now < s[0].t ? `AOS ${satUntil(s[0].t)}` : "the pass is over";
     return;
   }
   const i = Math.min(s.findIndex((p) => p.t > now), s.length - 1), a = s[Math.max(i - 1, 0)], b = s[i];
@@ -4967,7 +5137,9 @@ function satTickNow() {
   dot.setAttribute("cx", x.toFixed(1)); dot.setAttribute("cy", y.toFixed(1));
   if (line && box._x) { line.setAttribute("x1", box._x(now)); line.setAttribute("x2", box._x(now)); }
   const rate = a.rate + (b.rate - a.rate) * f;
-  $("satNowText").textContent = `az ${Math.round(((az % 360) + 360) % 360)}°, el ${el.toFixed(1)}°, ${rate < 0 ? "approaching" : "going away"}, LOS ${satUntil(s[s.length - 1].t)}`;
+  // TRACK shows LOS in big letters (satCount): not again here
+  $("satNowText").textContent = `az ${Math.round(((az % 360) + 360) % 360)}°, el ${el.toFixed(1)}°, ${rate < 0 ? "approaching" : "going away"}` +
+    (count ? "" : `, LOS ${satUntil(s[s.length - 1].t)}`);
 }
 
 setInterval(() => {
@@ -5025,6 +5197,15 @@ function satTrackPass() {
   return satData && satData.passes.find((p) => p.norad === satTrackNorad && p.los > now);
 }
 
+// line icons of the TRACK blocks (as SDG_ICO, 16 × 16): a satellite with its panels; a pass arching over the horizon
+const SATT_ICO = {
+  sat: '<rect x="6" y="6" width="4" height="4" rx=".6"/><path d="M1.5 4.5l3 3M11.5 8.5l3 3M2.8 3.2l1.4-1.4 3 3-1.4 1.4zM8.8 9.2l1.4-1.4 3 3-1.4 1.4z"/>',
+  pass: '<path d="M1.5 13h13"/><path d="M3 13a5 5 0 0 1 10 0" stroke-dasharray="1.6 1.4"/><circle cx="10.5" cy="8.7" r="1.3"/>',
+  tl: '<path d="M1.5 3.5h13M1.5 8h13M1.5 12.5h13" opacity=".45"/><path d="M3 3.5h3M8 8h4M4.5 12.5h2.5" stroke-width="2.4"/>',   // the timeline
+  tle: '<path d="M8 2v7.5M5 6.8L8 9.8l3-3"/><path d="M2.5 11v2.5h11V11"/>',                                                     // a download
+  map: '<path d="M1.5 3.5l4-1.5 5 1.5 4-1.5v10.5l-4 1.5-5-1.5-4 1.5z"/><path d="M5.5 2v10.5M10.5 3.5V14"/>',                 // a folded map
+};
+
 async function renderSatTrack() {
   if (!satData) { satLoad(); return; }      // renders this page when the passes are calculated
   satInfoLine();
@@ -5036,27 +5217,27 @@ async function renderSatTrack() {
   if (!sats.some((s) => s.norad === satTrackNorad)) satTrackNorad = (satSel && satSel.norad) || (sats[0] && sats[0].norad) || null;
   const body = $("amsatBody");
   body.classList.add("satp-on");
-  body.innerHTML = `<div class="satt">
-    <div class="sats-row"><label>Satellite <select id="satTrackSat">${sats.map((s) => `<option value="${s.norad}"${s.norad === satTrackNorad ? " selected" : ""}>${escHtml(satShort(s.name))} · ${escHtml(s.name)}</option>`).join("")}</select></label>
-      <span class="muted small">The satellites of the timeline (SETUP). Doppler and rotor work on this VFO and go on when the page is closed.</span></div>
-    <div class="satp-lower">
-      <div class="satt-left">
-        <h4>Doppler (receive)</h4>
-        <div class="satt-live" id="satDopLive"></div>
-        ${satTrackNorad === SAT_MOON ? satEmeHtml() : `<div class="satt-tx-wrap"><table class="satp-list satt-tx" id="satTxList"><tbody><tr><td class="muted">Loading transmitters…</td></tr></tbody></table></div>
-        <p class="muted small">A click on a transmitter tunes this VFO to it, sets its mode and keeps it corrected for the Doppler shift; OFF stops the correction.
-          Received = sent × (1 − range rate / c), calculated every 0.25 s; the VFO is retuned when it is off by more than 5 Hz (all modes), at most once a second.
-          Tuning the VFO by hand moves the frequency within the transponder and the correction keeps it; tuning more than 50 kHz outside the transponder stops it.
-          Transmitters: <a href="https://db.satnogs.org/" target="_blank" rel="noopener noreferrer">SatNOGS DB</a>, downloaded again after 7 days.</p>`}
-      </div>
-      <div class="satt-right">
-        <div class="satt-rhead"><h4>Rotor</h4><span class="flag dim satt-flag" id="satRotFlag">NOT TRACKING</span>
-          <button class="key small" id="satRotStart" title="On: plan the next pass of this satellite, turn the rotor to its start in time and follow it (turns the rotor link on). Off: tracking ends, the rotor stays">TRACK</button>
-          <span id="satPanelSlot"></span><span class="satt-count" id="satCount"></span></div>
-        <div class="satt-live satt-rot" id="satRotBox"></div>
-        <div class="satp-detail" id="satDetail"><p class="muted">No pass of this satellite in the next ${satData.hours} hours.</p></div>
-      </div>
-    </div></div>`;
+  // blocks in the look of SETTINGS › RADIMCOM: SATELLITE | ROTOR over DOPPLER | PASS, each row as high as its taller block
+  const ico = (k) => `<i class="sdg-ico"><svg viewBox="0 0 16 16">${SATT_ICO[k] || SDG_ICO[k]}</svg></i>`;
+  body.innerHTML = `<div class="satt satt-grid">
+    <div class="sdg-b k-sat" id="sattSatB"><b>SATELLITE</b>${ico("sat")}
+      <select id="satTrackSat">${sats.map((s) => `<option value="${s.norad}"${s.norad === satTrackNorad ? " selected" : ""}>${escHtml(satShort(s.name))} · ${escHtml(s.name)}</option>`).join("")}</select>
+      <small>The satellites of the timeline (SETUP). Doppler and rotor work on this VFO and go on when the page is closed.</small></div>
+    <div class="sdg-b k-rot" id="sattRotB"><b>ROTOR</b>${ico("rot")}
+      <div class="satt-rhead"><span class="flag dim satt-flag" id="satRotFlag">NOT TRACKING</span>
+        <button class="key small" id="satRotStart" title="On: plan the next pass of this satellite, turn the rotor to its start in time and follow it (turns the rotor link on). Off: tracking ends, the rotor stays">TRACK</button>
+        <span id="satPanelSlot"></span></div>
+      <div class="satt-live satt-rot" id="satRotBox"></div></div>
+    <div class="sdg-b k-dop" id="sattDopB"><b>DOPPLER · RECEIVE</b>${ico("dop")}
+      <div class="satt-live" id="satDopLive"></div>
+      ${satTrackNorad === SAT_MOON ? satEmeHtml() : `<div class="satt-tx-wrap"><table class="satp-list satt-tx" id="satTxList"><tbody><tr><td class="muted">Loading transmitters…</td></tr></tbody></table></div>
+      <small>A click on a transmitter tunes this VFO to it, sets its mode and keeps it corrected for the Doppler shift; OFF stops the correction.
+        Received = sent × (1 − range rate / c), calculated every 0.25 s; the VFO is retuned when it is off by more than 5 Hz (all modes), at most once a second.
+        Tuning the VFO by hand moves the frequency within the transponder and the correction keeps it; tuning more than 50 kHz outside the transponder stops it.
+        Transmitters: <a href="https://db.satnogs.org/" target="_blank" rel="noopener noreferrer">SatNOGS DB</a>, downloaded again after 7 days.</small>`}</div>
+    <div class="sdg-b k-pass" id="sattPassB"><b>PASS</b>${ico("pass")}<span class="satt-count" id="satCount"></span>
+      <div class="satp-detail" id="satDetail"><p class="muted">No pass of this satellite in the next ${satData.hours} hours.</p></div></div>
+    </div>`;
   renderSatTrackLive();
   renderSatRot();
   $("satPanelSlot").append(satPanel);
@@ -5109,6 +5290,14 @@ function renderSatTrackLive() {
   const d = satDop;
   const pick = d && d.on && d.norad === satTrackNorad ? d.uuid : "";
   if (pick !== satTxShown && satTx && satTx.norad === satTrackNorad) renderSatTxList();
+  // the block: lit while the correction follows this satellite, red on an error, amber when it was stopped by a fault
+  const blk = $("sattDopB");
+  if (blk) {
+    const mine = !!(d && d.on && d.norad === satTrackNorad);
+    blk.classList.toggle("lit", mine);
+    blk.classList.toggle("bad", !!(d && d.error));
+    blk.classList.toggle("warn", !!(d && !d.on && d.stopped && d.stopped !== "stopped by hand"));
+  }
   if (!d) { box.innerHTML = '<p class="muted">Loading…</p>'; return; }
   if (!d.on) {
     box.innerHTML = `<p><b>Doppler correction is off.</b>${d.stopped ? ` <span class="${d.stopped === "stopped by hand" ? "muted" : "error"}">Stopped: ${escHtml(d.stopped)}</span>` : ""}</p>`;
@@ -5121,8 +5310,7 @@ function renderSatTrackLive() {
     <tr><th>Satellite sends</th><td><b>${satMHz(d.f_sat, 6)} MHz</b>${Math.abs(off) >= 1 ? ` <span class="muted">(${satHz(off)} from ${satMHz(d.f_nominal, 6)}, tuned by hand)</span>` : ""}</td></tr>
     <tr><th>VFO tuned to</th><td><b>${satMHz(d.last_set, 6)} MHz</b> · Doppler ${satHz(d.shift)}</td></tr>
     <tr><th>Exact now</th><td>${satMHz(d.f_rx, 6)} MHz${lag != null ? ` <span class="muted">(${satHz(lag)} from the VFO; retuned beyond ±${d.step >= 1000 ? `${d.step / 1000} kHz` : `${d.step} Hz`})</span>` : ""}</td></tr>
-    <tr><th>Now</th><td>${d.az != null ? `az ${Math.round(d.az)}°, el ${d.el.toFixed(1)}°` : "–"}${up ? "" : " <span class=\"muted\">(below the horizon)</span>"}
-      · ${d.rate != null ? `${d.rate < 0 ? "approaching" : "going away"} ${Math.abs(d.rate).toFixed(2)} km/s` : ""}</td></tr>
+    <tr><th>Range rate</th><td>${d.rate != null ? `${d.rate < 0 ? "approaching" : "going away"} ${Math.abs(d.rate).toFixed(2)} km/s` : "–"}${up ? "" : " <span class=\"muted\">(below the horizon)</span>"}</td></tr>
     ${d.eme ? `<tr><th>Own echo</th><td><b>${satHz(d.eme.echo_hz)}</b> <span class="muted">(there and back, twice the shift above; the VFO is corrected only for the way down)</span></td></tr>
     <tr><th>Path loss</th><td><b>${d.eme.loss_db.toFixed(1)} dB</b>${d.range != null ? ` · distance ${Math.round(d.range).toLocaleString()} km, echo after ${(2 * d.range / 299792.458).toFixed(2)} s` : ""}</td></tr>` : ""}
     ${d.error ? `<tr><th>Error</th><td class="error">${escHtml(d.error)}</td></tr>` : ""}</table>`;
@@ -5159,6 +5347,13 @@ function renderSatRot() {
   const linked = !(d && d.linked === false);     // RCTRL › SETTINGS: SAT TRACKER connected to the rotor
   const moving = mine && linked && !!(satInfo && satInfo.on && satInfo.control);     // the rotor link is on and takes the commands
   $("satRotStart").classList.toggle("on", mine);
+  // the block: lit while the rotor follows, amber while TRACK only calculates, red when the rotor reports a fault
+  const blk = $("sattRotB");
+  if (blk) {
+    blk.classList.toggle("lit", mine);
+    blk.classList.toggle("warn", mine && !moving);
+    blk.classList.toggle("bad", !!(mine && d.note && d.control && d.rotor_on));
+  }
   const flag = $("satRotFlag");
   const [text, cls, tip] = moving ? ["TRACKING", "", "The rotor follows this satellite"]
     : mine && !linked ? ["CALC ONLY", "warn", "TRACK only calculates: SAT TRACKER is disconnected from the rotor in RCTRL › SETTINGS"]
@@ -5189,7 +5384,8 @@ function renderSatRot() {
       error up to ${pl.max_err}° (mean ${pl.mean_err}°)${others.length ? ` <span class="muted">· other ways: ${others.map((o) => `${o.mode} ${o.max_err}°`).join(", ")}</span>` : ""}</td></tr>`;
   }
   if (n.cmd_az != null) html += `<tr><th>Command</th><td>az ${Math.round(n.cmd_az)}° (K3NG ${Math.round(n.cmd_raw)}°), el ${Math.round(n.cmd_el)}°</td></tr>`;
-  if (n.sat_az != null) html += `<tr><th>Satellite</th><td>az ${Math.round(n.sat_az)}°, el ${n.sat_el.toFixed(1)}°${n.err != null ? ` · the antenna is ${n.err}° off` : ""}</td></tr>`;
+  // the satellite's own az / el is in PASS (Now): here only how far the antenna is off it
+  if (n.err != null) html += `<tr><th>Antenna</th><td>${n.err}° off the satellite</td></tr>`;
   if (d.note) html += `<tr><th>Rotor</th><td class="${d.control && d.rotor_on ? "error" : "muted"}">${escHtml(d.note)}</td></tr>`;
   box.innerHTML = html + "</table>";
 }
@@ -5295,23 +5491,28 @@ async function satSetupLoad(body) {
 function renderSatSetup() {
   if (!satSetupData) { amsatInfo("Loading…"); satSetupLoad(); return; }
   const d = satSetupData, s = d.setup;
-  amsatInfo(d.tle.fetched ? `${d.sats.length} satellites in the orbital elements from ${new Date(d.tle.fetched * 1000).toLocaleString()}` : "No orbital elements yet", !d.tle.fetched || !!d.tle.error);
+  // the count and the date are in the ORBITAL ELEMENTS block: here only what the page is for
+  amsatInfo(d.tle.fetched ? "the station, the orbital elements and the satellites of the timeline" : "No orbital elements yet", !d.tle.fetched || !!d.tle.error);
   const body = $("amsatBody");
   body.classList.add("satp-on");
   const chosen = new Set(s.sats);
-  body.innerHTML = `<div class="sats-setup">
-    <section><h4>Station</h4>
-      <div class="sats-row"><span>${escHtml(s.locator)} · ${s.lat.toFixed(4)}°, ${s.lon.toFixed(4)}° · ${Math.round(s.alt_m)} m</span>
-        <span class="muted small">set in SETTINGS › GENERAL › LOCATION (shared with packet, HFDL and AIS)</span>
-        <button class="key small" id="satLocGo" title="Open SETTINGS › GENERAL › LOCATION">LOCATION…</button></div>
-      ${s.lat === 0 && s.lon === 0 ? `<p class="error small">The station location is not set yet (0.0 / 0.0): passes and Doppler are computed for that point.</p>` : ""}
+  // blocks in the look of SETTINGS › RADIMCOM: STATION | ORBITAL ELEMENTS over SATELLITES ON THE TIMELINE
+  const ico = (k) => `<i class="sdg-ico"><svg viewBox="0 0 16 16">${SATT_ICO[k] || SDG_ICO[k]}</svg></i>`;
+  const noQth = s.lat === 0 && s.lon === 0;
+  body.innerHTML = `<div class="sats-setup sat-blk">
+    <section class="sdg-b k-qth${noQth ? " bad" : " lit"}"><b>STATION</b>${ico("qth")}
+      <div class="sats-row"><span class="v">${escHtml(s.locator)} · ${s.lat.toFixed(4)}°, ${s.lon.toFixed(4)}° · ${Math.round(s.alt_m)} m</span>
+        <button class="key small" id="satLocGo" title="Open SETTINGS › STATION">LOCATION…</button></div>
+      ${noQth ? `<p class="error small">The station location is not set yet (0.0 / 0.0): passes and Doppler are computed for that point.</p>` : ""}
       <div class="sats-row"><label>Passes from <input id="satMinEl" type="number" min="0" max="60" step="1" value="${s.min_el}">° of elevation</label>
-        <button class="key small" id="satSaveQth">SAVE</button></div></section>
-    <section><h4>Orbital elements</h4>
-      <p>CelesTrak, ${(d.groups || []).length} groups (tabs below): ${d.sats.length} satellites${d.tle.fetched ? `, downloaded ${new Date(d.tle.fetched * 1000).toLocaleString()}` : ""}. Downloaded again after 24 hours.
-        ${d.tle.error ? `<span class="error">Last download failed: ${escHtml(d.tle.error)}</span>` : ""}</p>
-      <button class="key small" id="satTleNow">DOWNLOAD NOW</button></section>
-    <section><h4>Satellites on the timeline <span class="muted small" id="satChosenCount">(${chosen.size} chosen)</span></h4>
+        <button class="key small" id="satSaveQth">SAVE</button></div>
+      <small>Set in SETTINGS › STATION (shared with packet, HFDL and AIS).</small></section>
+    <section class="sdg-b k-tle${d.tle.error ? " bad" : !d.tle.fetched ? " warn" : " lit"}"><b>ORBITAL ELEMENTS</b>${ico("tle")}
+      <div class="sats-row"><span class="v">${d.sats.length} satellites${d.tle.fetched ? ` · ${new Date(d.tle.fetched * 1000).toLocaleString()}` : ""}</span>
+        <button class="key small" id="satTleNow">DOWNLOAD NOW</button></div>
+      ${d.tle.error ? `<p class="error small">Last download failed: ${escHtml(d.tle.error)}</p>` : ""}
+      <small>CelesTrak, ${(d.groups || []).length} groups (the tabs below). Downloaded again after 24 hours.</small></section>
+    <section class="sdg-b k-sat sat-span"><b>SATELLITES ON THE TIMELINE</b>${ico("sat")}
       <div class="sats-row"><button class="key small" id="satSelActive" title="Tick the satellites of the AMSAT lists LINEAR, FM, IMAGE and MISC (matched by name; the others stay ticked)">SELECT ACTIVE</button>
         <button class="key small" id="satSelNone" title="Untick all satellites">CLEAR</button>
         <span class="muted small" id="satSelNote"></span></div>
@@ -5319,7 +5520,7 @@ function renderSatSetup() {
         <span class="muted">${g.key === "chosen" ? chosen.size : d.sats.filter((x) => (x.groups || ["amateur"]).includes(g.key)).length}</span></button>`).join("")}</div>
       <input id="satFilter" placeholder="Filter by name or NORAD number" size="30">
       <div class="sats-list" id="satChoice">${[...d.sats].sort((a, b) => (chosen.has(b.norad) - chosen.has(a.norad))
-        || satShort(a.name).localeCompare(satShort(b.name), undefined, { numeric: true })).map((x) => `<label class="${x.tle_age_days > 7 ? "old" : ""}" data-groups="${(x.groups || ["amateur"]).join(" ")}"><input type="checkbox" value="${x.norad}"${chosen.has(x.norad) ? " checked" : ""}>
+        || satShort(a.name).localeCompare(satShort(b.name), undefined, { numeric: true })).map((x) => `<label class="${x.tle_age_days > 7 ? "old" : ""}" title="${escHtml(`${satShort(x.name)} · ${x.name} · ${x.norad} · ${x.tle_age_days} d`)}" data-groups="${(x.groups || ["amateur"]).join(" ")}"><input type="checkbox" value="${x.norad}"${chosen.has(x.norad) ? " checked" : ""}>
         <b>${escHtml(satShort(x.name))}</b> <span class="muted">${escHtml(x.name)} · ${x.norad} · ${x.tle_age_days} d</span></label>`).join("")}</div></section></div>`;
   satChoiceFilter();
 }
@@ -5426,7 +5627,6 @@ $("amsatBody").addEventListener("change", (e) => {
 function satChoiceSave() {
   const sats = [...document.querySelectorAll("#satChoice input:checked")].map((i) => Number(i.value));
   satSetupData.setup.sats = sats;
-  $("satChosenCount").textContent = `(${sats.length} chosen)`;
   const chosenTab = document.querySelector('#satGroupTabs [data-group="chosen"] .muted');
   if (chosenTab) chosenTab.textContent = sats.length;
   satFetch("/api/sat/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sats }) })
@@ -5523,11 +5723,16 @@ function renderSatMap() {
   amsatInfo(`${s.locator} · ${satMapData.tle.fetched ? `orbital elements from ${new Date(satMapData.tle.fetched * 1000).toLocaleString()}` : "no orbital elements"}`, !satMapData.tle.fetched);
   const body = $("amsatBody");
   body.classList.add("satp-on");
-  body.innerHTML = `<div class="satm">
-      <div class="satm-chips" id="satMapChips"></div>
+  // blocks in the look of SETTINGS › RADIMCOM: ON THE MAP over the map | SATELLITE and TRANSMITTERS beside it
+  const ico = (k) => `<i class="sdg-ico"><svg viewBox="0 0 16 16">${SATT_ICO[k] || SDG_ICO[k]}</svg></i>`;
+  body.innerHTML = `<div class="satm sat-blk">
+      <div class="sdg-b k-map"><b>ON THE MAP</b>${ico("map")}<div class="satm-chips" id="satMapChips"></div></div>
       <div class="satm-main">
         <div class="satm-wrap" id="satMapWrap"><canvas id="satMapCanvas"></canvas><div class="satp-tip" id="satMapTip" hidden></div></div>
-        <div class="satm-side"><div class="satm-info" id="satMapInfo"></div><h4 class="satp-h">Transmitters</h4><div id="satMapTx"></div></div>
+        <div class="satm-side">
+          <div class="sdg-b k-sat" id="satMapInfoB"><b>SATELLITE</b>${ico("sat")}<div class="satm-info" id="satMapInfo"></div></div>
+          <div class="sdg-b k-dop"><b>TRANSMITTERS</b>${ico("dop")}<div id="satMapTx"></div></div>
+        </div>
       </div>
       <p class="muted small">Footprint: where the satellite is above the horizon. Shaded: night. Ground track of the chosen satellite:
         dashed behind, solid ahead (one orbit). Map: Natural Earth.</p></div>`;
@@ -5545,7 +5750,7 @@ function renderSatMapChips() {
   if (!box || !satSetupLike()) return;
   const setup = satMapData.setup, on = new Set(setup.map_sats), names = satMapNames();
   const list = [...new Set([...setup.sats, ...setup.map_sats])];
-  box.innerHTML = '<span class="muted small">On the map:</span>' + list.map((n) => {
+  box.innerHTML = list.map((n) => {
     const name = names[n] || String(n);
     return `<button class="key small${on.has(n) ? " on" : ""}${n === satMapSel ? " sel" : ""}" data-map-norad="${n}" title="${escHtml(name)}: show or hide on the map; on: also shows its ground track">${escHtml(satShort(name))}</button>`;
   }).join("");
@@ -5608,7 +5813,7 @@ function satCircle(lat, lon, radiusDeg, n = 90) {
 }
 
 function satMapSize() {
-  const wrap = $("satMapWrap"), room = $("amsatBody").clientHeight - 110;     // the keys above and the note below stay visible
+  const wrap = $("satMapWrap"), room = $("amsatBody").clientHeight - 130;     // the keys (their block) above and the note below stay visible
   const full = wrap.parentElement.clientWidth, side = full >= 900 ? 370 : 0;     // the details go beside the map when there is room
   const w = Math.max(Math.min(full - side, 2 * room), 320), h = Math.round(w / 2);
   wrap.style.width = `${w}px`;
@@ -5732,6 +5937,8 @@ function satMapInfo(sel, p, now) {
   if (box._norad !== sel.norad) { box._norad = sel.norad; satTxFill("satMapTx", sel.norad, 12); }
   if (!p) { box.innerHTML = `<b>${escHtml(sel.name)}</b> <span class="muted">no position now (orbital elements?)</span>`; return; }
   let event = "";
+  const blk = $("satMapInfoB");      // the SATELLITE block lit while it is above the horizon here
+  if (blk) blk.classList.toggle("lit", p.el > 0);
   if (p.el > 0) {
     const end = sel.samples.find((s) => s[0] > now && s[5] <= 0);
     event = `<span class="satm-up">above the horizon</span>${end ? `, LOS about ${satUntil(end[0])}` : ""}`;
@@ -5805,7 +6012,7 @@ window.addEventListener("resize", () => {
   if (bodyTab === "sat" && amsatPage === "map" && satMapData) satMapDraw();
 });
 
-// ---------- SETTINGS › GENERAL › LOCATION: station locator / latitude, longitude, altitude (location.py), shared by all VFOs ----------
+// ---------- SETTINGS › STATION › LOCATION: station locator / latitude, longitude, altitude (station.py), shared by all VFOs ----------
 
 let locPick = null;          // Leaflet map of CHOOSE ON MAP
 let locMode = "latlon";      // which fields SAVE uses: "loc" after typing a locator, else latitude and longitude
@@ -5824,31 +6031,13 @@ function locFill(s) {
   locMode = "latlon";
 }
 
-async function locLoad(body) {
-  try {
-    const s = await satFetch("/api/location", body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
-    locFill(s);
-    if (body) satData = satMapData = satSetupData = null;    // passes, map and SETUP of the satellites depend on the place
-    locMsg(s.lat === 0 && s.lon === 0 ? "Not set yet: enter your locator or choose the place on the map." : "", s.lat === 0 && s.lon === 0);
-    return true;
-  } catch (e) {
-    locMsg(e.message, true);
-    return false;
-  }
-}
-
-/** Opens SETTINGS › GENERAL › LOCATION (from the SATELLITES › SETUP page). */
+/** Opens SETTINGS › STATION (from the SATELLITES › SETUP page). */
 function openLocationSetup() {
   setBodyTab("set");
   openSetPage("location");
 }
 
-$("locSave").addEventListener("click", async () => {
-  const loc = $("locLoc").value.trim().toUpperCase(), body = { alt_m: Number($("locAlt").value) };
-  if (locMode === "loc" && loc) body.locator = loc;
-  else { body.lat = Number($("locLat").value); body.lon = Number($("locLon").value); }
-  if (await locLoad(body)) locMsg("Saved");
-});
+// SAVE of the location is the SAVE of SETTINGS › STATION (station.js)
 $("locPickBtn").addEventListener("click", () => locPickOpen());
 $("locLoc").addEventListener("input", () => { locMode = "loc"; });
 for (const id of ["locLat", "locLon"]) $(id).addEventListener("input", () => { locMode = "latlon"; });
@@ -7465,7 +7654,7 @@ async function pktMapOpen() {
     return;
   }
   if (!pktMap) {
-    let qth = [48.6, 17.9], loc = null;   // until the station of SETTINGS › GENERAL › LOCATION is known
+    let qth = [48.6, 17.9], loc = null;   // until the station of SETTINGS › STATION is known
     try {
       const s = await satFetch("/api/location");
       if (s && Number.isFinite(s.lat) && Number.isFinite(s.lon)) { qth = [s.lat, s.lon]; loc = s; }
@@ -7738,7 +7927,7 @@ function sondeUpdate(f) {
 
 // SONDE TRACKER (rotor source, RCTRL › SETTINGS, disconnected by default): the rotor follows the chosen sonde. Only
 // its GPS position and altitude are used; the azimuth and elevation are calculated here from the QTH (with its
-// altitude, SETTINGS › GENERAL › LOCATION) on the WGS84 ellipsoid. At most every SONDE_ROT_S, and only a change of
+// altitude, SETTINGS › STATION) on the WGS84 ellipsoid. At most every SONDE_ROT_S, and only a change of
 // SONDE_ROT_STEP° moves the rotor (it would otherwise step after every frame).
 const SONDE_ROT_S = 5, SONDE_ROT_STEP = 2;
 const sondeRot = { busy: false, t: 0, last: null };
@@ -10043,6 +10232,11 @@ function ismPlotOpts(s) {
       }))],
     legend: { live: true },
     hooks: {
+      // the legend label of a series in its line colour (the marker alone is small)
+      ready: [(u) => u.root.querySelectorAll(".u-legend .u-series").forEach((r, i) => {
+        const th = r.querySelector("th");
+        if (i && th && s.series[i - 1]) th.style.color = s.series[i - 1].color;
+      })],
       setScale: [(u, key) => {
         if (key !== "x" || ismScaleBusy) return;            // the user dragged: all charts follow
         const { min, max } = u.scales.x, [a, b] = ismWin();
@@ -10540,6 +10734,7 @@ async function renderHfdlMap() {
         `<span class="ext">${escHtml(ac ? ac.type : "")}</span><span class="ext">${escHtml(hfdlFl(ac))}</span><span class="age">${hfdlAge(a.last)}</span></div>`;
     }).join("");
   $("hfdlMapNote").textContent = `${list.length} aircraft with a position · ▲ HFDL ground stations (green = heard) · white trail = positions sent over HFDL · red = selected · grey = no message for an hour · map © OpenStreetMap`;
+  if (typeof hfdlGlobeDraw === "function") hfdlGlobeDraw();   // the globe (decglobe.js)
 }
 
 /** Selects an aircraft (map list, AIRCRAFT position link, click on its icon): yellow, popup, centred. */
@@ -10550,6 +10745,7 @@ function hfdlSelect(key, pan = true) {
     if (!mk) return;
     if (pan) hfdlMap.setView(mk.getLatLng(), Math.max(hfdlMap.getZoom(), 4));
     mk.openPopup();
+    if (typeof hfdlGlobeSelect === "function") hfdlGlobeSelect(key, pan);   // the globe (decglobe.js)
   });
 }
 
@@ -11415,7 +11611,7 @@ async function renderAdsbMap() {
     adsbMapFitted = true;
     adsbMap.fitBounds(L.featureGroup([...lay.marks.values()]).getBounds().pad(0.3), { maxZoom: 10 });
   }
-  const nFr24 = await fr24MapDraw();   // FR24 RECEIVER layer (fr24.js)
+  const nFr24 = await fr24MapDraw();   // ADS-B RECEIVER layer (fr24.js)
   const nNet = list.filter((a) => adsbPos(a).net).length;
   $("adsbMapList").innerHTML = `<div class="ais-ml-head">${list.length} aircraft with a position${nNet ? `, <span class="ext">${nNet} from adsb.fi</span>` : ""}${adsbAc.size > list.length ? ` (${adsbAc.size - list.length} without)` : ""}</div>` +
     list.map((a) => {
@@ -11424,8 +11620,8 @@ async function renderAdsbMap() {
         `${c && c.cc ? `<img src="${flagUrl(c.cc)}" alt="" title="${escHtml(c.name)}">` : "<span></span>"}` +
         `<b>${escHtml(adsbLabel(a))}</b><span class="mmsi">${a.icao}</span><span class="stype">${adsbAlt(a)}</span>` +
         `<span${p.net ? ' class="ext"' : ""}>${p.dist == null ? "" : `${Math.round(p.dist)} km`}</span><span class="age">${adsbAge(a.last)}</span></div>`;
-    }).join("") + fr24MapListHtml();   // FR24 RECEIVER layer (fr24.js)
-  $("adsbMapNote").textContent = `${list.length} with a position · yellow = aircraft turned to its track · blue = position from adsb.fi (not received here)${adsbLast.fr24 ? " · cyan = only the local FR24 receiver hears it" : ""} · red = selected · grey = not heard for 1 min · white trail = decoded positions${adsbQth ? " · blue rings 50 / 100 / 200 / 300 km" : ""}${fr24MapNote(nFr24)}${adsbRangeNote()} · map © OpenStreetMap`;
+    }).join("") + fr24MapListHtml();   // ADS-B RECEIVER layer (fr24.js)
+  $("adsbMapNote").textContent = `${list.length} with a position · yellow = aircraft turned to its track · blue = position from adsb.fi (not received here)${adsbLast.fr24 ? " · cyan = only the ADS-B RECEIVER hears it" : ""} · red = selected · grey = not heard for 1 min · white trail = decoded positions${adsbQth ? " · blue rings 50 / 100 / 200 / 300 km" : ""}${fr24MapNote(nFr24)}${adsbRangeNote()} · map © OpenStreetMap`;
 }
 
 // ----- RANGE: the farthest decoded position per 2° sector and altitude band (adsb.py RangeMap, data\adsb_range.json) -----
@@ -12274,7 +12470,7 @@ $("wefaxSave").addEventListener("click", () => {
 
 // ---------- clock, CW row ----------
 
-// Pages of the SETTINGS tab: GENERAL (gen:skins, gen:meter, gen:wheel, gen:location, gen:rotor, gen:recs – the whole station)
+// Pages of the SETTINGS tab: GENERAL (gen:skins, gen:meter, gen:wheel, gen:spots, gen:ant, gen:recs – the whole station)
 // and VFO (vfo:dongle, vfo:audio, vfo:tx – the VFO chosen by the keys on its left).
 // The open ones are remembered in the browser.
 function showSetTab(name) {
@@ -12284,6 +12480,7 @@ function showSetTab(name) {
     b.setAttribute("aria-selected", on);
   }
   for (const p of document.querySelectorAll("[data-set-panel]")) p.hidden = p.dataset.setPanel !== name;
+  if (typeof renderSetCats === "function") renderSetCats();   // "home" = the category panels (setcat.js)
   setSubOpened(openSetSub(name));
 }
 /** The open sub-page of a page ("gen" -> "gen:rotor"). */
@@ -12294,7 +12491,6 @@ function openSetSub(page) {
 /** A sub-page was opened: the ones that load something fill at once. */
 function setSubOpened(name) {
   if (bodyTab !== "set") return;      // setBodyTab("set") calls it again
-  if (name === "gen:location") setTimeout(() => locLoad());
   if (name === "gen:spots") setTimeout(() => spLoad());                    // SETTINGS › GENERAL › SPOTS (declared further down)
   if (name === "gen:ant") setTimeout(() => antLoad(true));
   if (name === "gen:recs") setTimeout(() => recDirLoad());
@@ -12302,11 +12498,15 @@ function setSubOpened(name) {
   if (name.startsWith("logs:")) setTimeout(() => lgOpened(name));          // SETTINGS › LOGS (declared further down)
   if (name === "dbg:atc") setTimeout(() => atcDbgOpened());                // SETTINGS › DEBUG › ATC-AI (atc.js)
   if (name === "dbg:cat") setTimeout(() => catDbgOpened());                // SETTINGS › DEBUG › CAT (catdbg.js)
-  if (name === "" && !document.querySelector('[data-set-panel="sta"]').hidden) setTimeout(sdgStart);   // STATION: no sub-pages
+  if (name === "" && !document.querySelector('[data-set-panel="my"]').hidden) setTimeout(stnStart);   // STATION (station.js)
+  if (name === "" && !document.querySelector('[data-set-panel="sta"]').hidden) setTimeout(sdgStart);   // RADIMCOM: no sub-pages
   if (name === "" && !document.querySelector('[data-set-panel="rtl"]').hidden) setTimeout(rtlStart);   // RTL_TCP: no sub-pages
-  if (name === "" && !document.querySelector('[data-set-panel="fr24"]').hidden) setTimeout(fr24SetStart);   // FR24 RECEIVER (fr24.js)
+  if (name === "" && !document.querySelector('[data-set-panel="fr24"]').hidden) setTimeout(fr24SetStart);   // ADS-B RECEIVER (fr24.js)
+  if (name === "" && !document.querySelector('[data-set-panel="mqtt"]').hidden) setTimeout(mqttSetStart);   // MQTT (mqttwx.js)
+  if (name === "" && !document.querySelector('[data-set-panel="wx"]').hidden) setTimeout(wxSetStart);   // WEATHER (wxset.js)
   if (name === "" && !document.querySelector('[data-set-panel="spy"]').hidden) setTimeout(spyStart);   // SPYSERVER (spyshare.js)
-  if (name === "" && !document.querySelector('[data-set-panel="rig"]').hidden) setTimeout(rigSetStart);   // FT-897 (rig.js)
+  if (name.startsWith("rig:")) setTimeout(() => { if (!rigTimer) rigSetStart(); });   // FT-897 › CAT / FT8 / AUDIO (rig.js): loaded when opened, not on each sub-page
+  if (name.startsWith("cal:")) setTimeout(() => { if (typeof hcOpened === "function") hcOpened(name); });   // CALENDAR › METEORS / CONTESTS (hamcal.js)
   if (name === "" && !document.querySelector('[data-set-panel="src"]').hidden) setTimeout(srcsStart);  // SDR SOURCES
 }
 /** The rotor settings (RCTRL › SETTINGS; SETTINGS › GENERAL › ROTOR until 1.0beta2) are on the screen. */
@@ -12322,6 +12522,11 @@ function openSetPage(name) {
     rctrlOpened();
     return;
   }
+  if (name === "location" || name === "station") {   // SETTINGS › STATION: a page without sub-pages
+    showSetTab("my");
+    store("setTab", "my");
+    return;
+  }
   const sub = SET_PAGE_OF[name];
   if (!sub) return;
   const page = sub.split(":")[0];
@@ -12330,7 +12535,7 @@ function openSetPage(name) {
   showSetTab(page);
   store("setTab", page);
 }
-const SET_PAGE_OF = { ui: "gen:skins", display: "gen:skins", skins: "gen:skins", meter: "gen:meter", wheel: "gen:wheel", location: "gen:location", spots: "gen:spots", ant: "gen:ant", antennas: "gen:ant", recs: "gen:recs", backup: "gen:backup",
+const SET_PAGE_OF = { ui: "gen:skins", display: "gen:skins", skins: "gen:skins", meter: "gen:meter", wheel: "gen:wheel", spots: "gen:spots", ant: "gen:ant", antennas: "gen:ant", recs: "gen:recs", backup: "gen:backup",
   dongle: "vfo:dongle", adv: "vfo:dongle", audio: "vfo:audio", tx: "vfo:tx" };
 
 // SETTINGS › VFO: one key per VFO window, like the VFO keys beside the S-meter; the lit one (= the active VFO)
@@ -12393,6 +12598,7 @@ function showSetSub(name) {
     b.setAttribute("aria-selected", on);
   }
   for (const p of document.querySelectorAll(`[data-set-subpanel^="${page}:"]`)) p.hidden = p.dataset.setSubpanel !== name;
+  if (typeof renderSetCats === "function") renderSetCats();   // "<page>:home" = the tiles of its sub-pages (setcat.js)
   setSubOpened(name);
 }
 for (const b of document.querySelectorAll("[data-set-tab]")) {
@@ -12419,7 +12625,12 @@ for (const b of document.querySelectorAll("[data-set-sub]")) {
   if (logsSub && document.querySelector(`[data-set-sub="${logsSub}"]`)) showSetSub(logsSub);
   const dbgSub = recall("setSub_dbg");
   if (dbgSub && document.querySelector(`[data-set-sub="${dbgSub}"]`)) showSetSub(dbgSub);
-  showSetTab(t === "vfo" || (oldTab && oldTab.startsWith("vfo:")) ? "vfo" : t === "sta" || t === "rtl" || t === "logs" || t === "src" || t === "dbg" ? t : "gen");
+  const rigSub = recall("setSub_rig");   // SETTINGS › FT-897 › CAT / FT8 / AUDIO
+  if (rigSub && document.querySelector(`[data-set-sub="${rigSub}"]`)) showSetSub(rigSub);
+  const calSub = recall("setSub_cal");   // SETTINGS › CALENDAR › METEORS / CONTESTS
+  if (calSub && document.querySelector(`[data-set-sub="${calSub}"]`)) showSetSub(calSub);
+  showSetTab(t === "vfo" || (oldTab && oldTab.startsWith("vfo:")) ? "vfo" : t === "my" || t === "sta" || t === "rtl" || t === "logs" || t === "src" || t === "dbg" || t === "cal" ? t
+    : !t || t === "home" ? "home" : "gen");   // "home" = the category panels (setcat.js)
 }
 
 // ---------- RCTRL › SETTINGS (SETTINGS › GENERAL › ROTOR until 1.0beta2): K3NG rotor (rotor.py) ----------
@@ -12714,7 +12925,7 @@ async function rcLoadQth() {
   } catch { /* server unreachable: keep the last one */ }
 }
 
-/** The tab opened (RCTRL key, tab, page switch): the QTH may have changed in SETTINGS › GENERAL › LOCATION, read it again. */
+/** The tab opened (RCTRL key, tab, page switch): the QTH may have changed in SETTINGS › STATION, read it again. */
 async function rctrlOpened() {
   rcShowPage();
   if (rcPage === "set") {        // the switches need the links now, not at the next poll
@@ -12761,7 +12972,7 @@ async function rcMapOpen() {
 /** Aim at a place: draws the target and sends the rotor there (when it can take a hand command and the source
  *  – "map" or "mem" – is connected in RCTRL › SETTINGS). */
 function rcAim(t, source = "map") {
-  if (!rcQth) { rcSay("Set the station location first (SETTINGS › GENERAL › LOCATION)", true); return; }
+  if (!rcQth) { rcSay("Set the station location first (SETTINGS › STATION)", true); return; }
   const [az, km] = rcBearing(rcQth, t);
   rcTarget = { lat: t.lat, lon: t.lon, name: t.name || "", az, km };
   rcMemPick = t.id || null;
@@ -12857,7 +13068,7 @@ function rctrlRotor(info) {
 
 function rcRenderInfo() {
   const i = rotorInfo, parts = [];
-  if (!rcQth) parts.push("QTH not set (SETTINGS › GENERAL › LOCATION)");
+  if (!rcQth) parts.push("QTH not set (SETTINGS › STATION)");
   if (rcTarget && rcTarget.az != null) parts.push(`target ${rcTarget.name ? `${rcTarget.name} ` : ""}AZ ${Math.round(rcTarget.az)}° · ${rcKm(rcTarget.km)}`);
   parts.push(!i ? "rotor: no answer yet" : i.error && !i.on ? `rotor: ${i.error}` : !i.on ? "rotor off (RCTRL › SETTINGS)" : !i.connected ? "rotor connecting…"
     : i.fault ? `rotor fault: ${i.fault}`
@@ -13591,7 +13802,7 @@ const MED_COLS = [   // [key, header, class of the column (its fixed width), com
   ["note", "Note", "c-note", (a, b) => (a.note || "~").localeCompare(b.note || "~", "en", { sensitivity: "base" })],
 ];
 const RECORD_ORDER = ["on", "sq", "asq", "off"];
-// Azimuth and distance of a channel from the station location of SETTINGS › GENERAL › LOCATION (/api/location,
+// Azimuth and distance of a channel from the station location of SETTINGS › STATION (/api/location,
 // data\location.json), not from the browser. medQth: {lat, lon}, null = not set (0 / 0), undefined = not read yet.
 let medQth;
 const medNum = (v) => (v == null || v === "" ? Infinity : Number(v));   // channels without a value sort last
@@ -13712,7 +13923,7 @@ function medLocCells(m) {
   const has = m.lat != null && m.lon != null;
   const ak = medAzKm(m);
   const azT = ak ? `${Math.round(ak[0])}°` : "", kmT = ak ? rcKm(ak[1]) : "";
-  const why = has && !medQth ? ` title="Set the station location in SETTINGS › GENERAL › LOCATION"` : "";
+  const why = has && !medQth ? ` title="Set the station location in SETTINGS › STATION"` : "";
   return `<td class="num mono">${has ? m.lat.toFixed(4) : ""}</td><td class="num mono">${has ? m.lon.toFixed(4) : ""}</td>` +
     `<td class="num mono"${why}>${azT}</td><td class="num mono"${why}>${kmT}</td>`;
 }
@@ -13831,7 +14042,7 @@ $("medBulk").addEventListener("click", async (e) => {
   await memChanged();
 });
 
-// CHOOSE ON MAP of the channel form: an OpenStreetMap map in place of the table (as in SETTINGS › GENERAL › LOCATION);
+// CHOOSE ON MAP of the channel form: an OpenStreetMap map in place of the table (as in SETTINGS › STATION);
 // a click puts its place into LAT / LON of the form, SAVE keeps it. Red = the station location, yellow = the channel.
 let medMap = null, medMapMark = null, medMapQth = null;
 async function medMapOpen() {
@@ -13880,7 +14091,7 @@ function medMapShow(center = true) {
   }
   const ak = ok && medQth ? rcBearing(medQth, { lat, lon }) : null;
   $("medMapNote").textContent = (ok ? `${lat.toFixed(6)}, ${lon.toFixed(6)}` + (ak ? ` · AZ ${Math.round(ak[0])}° · ${rcKm(ak[1])} from the station` : "") +
-    " · SAVE keeps it" : "Click the place of the station on the channel") + (medQth ? "" : " · station location not set (SETTINGS › GENERAL › LOCATION)");
+    " · SAVE keeps it" : "Click the place of the station on the channel") + (medQth ? "" : " · station location not set (SETTINGS › STATION)");
 }
 function medMapClose() {
   if ($("medMapBox").hidden) return;
@@ -14556,9 +14767,11 @@ function onStatus(s) {
   renderScanNow();
   renderStatusPill();
   renderSpurInfo();
-  setMeterTarget(s.smeter);
-  $("smeterText").innerHTML = `<b>${sReading(s.smeter)}</b> · <span>${s.smeter.toFixed(1)} dBFS</span>`;
-  $("smeterText").classList.toggle("over-s9", s.smeter > s9Dbfs);   // above S9: red
+  meterPwr = pwrOf(s);        // the radio held by this VFO transmits: the meters show watts (pwrscale.js)
+  setMeterTarget(meterPwr != null ? meterPosDbfs(pwrPos(meterPwr)) : s.smeter);
+  $("smeterText").innerHTML = meterPwr != null ? `<b>PWR ${pwrText(meterPwr)}</b> · <span>PO ${s.rig_po ?? 0} / 15</span>`
+    : `<b>${sReading(s.smeter)}</b> · <span>${s.smeter.toFixed(1)} dBFS</span>`;
+  $("smeterText").classList.toggle("over-s9", meterPwr == null && s.smeter > s9Dbfs);   // above S9: red
   renderTuner();
   drawOverlays();
   renderSqlBadge();
@@ -14567,6 +14780,9 @@ function onStatus(s) {
   renderFt8Info();
   if (typeof ft8TxStatus === "function") ft8TxStatus(s);   // DECODERS › FT8 › TX (static/ft8tx.js)
   if (typeof micTxStatus === "function") micTxStatus(s);   // the MIC key (static/mictx.js)
+  if (typeof dvkRender === "function") dvkRender();        // the DVK key (static/dvk.js)
+  if (typeof cwTxStatus === "function") cwTxStatus(s);     // DECODERS › CW › CW TX (static/cwtx.js)
+  if (typeof ncStatus === "function") ncStatus(s);         // NC key + RX CHAIN card (static/nc.js)
   wsprStatus(s);
   mskStatus(s);
   q65Status(s);
@@ -14845,7 +15061,6 @@ const SAT_ANN_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 
   `<circle cx="14.6" cy="7.4" r="1.6"/><path d="M16.6 3.1A5 5 0 0 1 19 5.5"/><path d="M7.6 15.4L5.8 20.6M11 17.2L12.4 20.6M3.2 21.2H15"/></svg>`;
 const VFO_ANNS = [
   ["agc", "AGC<i>+</i>", "AGC: automatic tuner gain · AGC+: highest gain without A/D clipping"],
-  ["nf", "NF", "NF: automatic notch filter (AM/LSB/USB)"],
   ["sp", "SP", "SP: spur removal"],
   ["alc", "ALC", "ALC: automatic audio level (AM/LSB/USB/CW)"],
   ["nb", "NB", "NB: Noise Blanker – pulses blanked (all modes except WFM / DAB)"],
@@ -14861,7 +15076,8 @@ const vfoAnnsHtml = (mode = "") => `<div class="vfo-anns"><span class="ann vfo-m
 // the unit of the frequency with REC on top and CUE just above the unit (CUE moved there from the annunciator row,
 // which got too long; REC replaced the red dot of the top row). cue = false: a standalone receiver without CUE.
 const freqUnitHtml = (unit, cue = true) => `<span class="unit-col"><span class="ann vfo-rec">REC</span>` +
-  (cue ? `<span class="ann vfo-cue" role="button">CUE</span>` : "") + `<span class="unit">${unit}</span></span>`;
+  (cue ? `<span class="ann vfo-mute" role="button">MUTE</span><span class="ann vfo-cue" role="button">CUE</span>` : "") +   // MUTE: layout B only
+  `<span class="unit">${unit}</span></span>`;
 /** Lights the annunciators of one VFO window from its state s. */
 function renderVfoAnns(row, s) {
   const a = (c) => row.querySelector(`.vfo-anns .${c}`);
@@ -14870,7 +15086,6 @@ function renderVfoAnns(row, s) {
   agc.classList.toggle("on", auto || smart);
   agc.classList.toggle("plus", smart);   // the + is always there, lit only with AGC+
   agc.classList.toggle("clip", smart && adcClip(s).over);
-  a("nf").classList.toggle("on", ["AM", "LSB", "USB"].includes(s.mode) && !!s.notch);
   a("sp").classList.toggle("on", !!s.spur_on);
   a("alc").classList.toggle("on", ["AM", "LSB", "USB", "CW"].includes(s.mode) && s.audio_agc !== false);
   a("afi").classList.toggle("on", s.mode !== "WFM" && s.mode !== "DSD" && s.mode !== "DRM" && !!s.afi);
@@ -14972,6 +15187,8 @@ function renderVfoKeys() {
     b.classList.toggle("on", r.classList.contains("active"));
     b.classList.toggle("busy", r.classList.contains("busy"));
     b.classList.toggle("tx", r.classList.contains("tx"));
+    b.classList.toggle("vfo-rec-on", r.classList.contains("vfo-recording"));
+    b.classList.toggle("vfo-rec-w", r.classList.contains("vfo-rec-writing"));
     b.title = spare ? r.title : `Select ${name.replace("-", " ")}`;
     c.classList.toggle("on", !!(v && v.cue));
     c.title = spare ? r.title : v && v.cue ? `CUE on: ${name.replace("-", " ")} stays audible at CUE level (click to turn off)`
@@ -14979,6 +15196,7 @@ function renderVfoKeys() {
   });
   renderVfoBanks(rows);
   renderSetVfoKeys();
+  if (typeof lbVfoKeys === "function") lbVfoKeys();   // LAYOUT B: the keys A–H beside the VFO window (layoutb.js)
 }
 $("vfoKeys").addEventListener("click", (e) => {
   const b = e.target.closest(".vfo-sel, .vfo-cuekey, .vfo-mutekey");
@@ -15172,6 +15390,8 @@ function renderVfoDisplaysNow(only) {
       mt.hidden = !s.audio_muted && !v.mute;
       mt.title = v.mute ? "MUTE: this VFO is silenced in this browser (MUTE key under the VFO window)"
         : "Audio muted while the ACARS, VDL2, HFDL or ISM decoder runs";
+      const mu = row.querySelector(".vfo-mute");   // the same in the column beside the frequency (layout B)
+      if (mu) { mu.classList.toggle("on", !mt.hidden); mu.title = mt.hidden ? "MUTE: click to silence this VFO in this browser" : mt.title; }
       if (typeof spyVfoTag === "function") spyVfoTag(row, s, !v.name || v.online);   // SpyServer icon (spyshare.js)
       if (v.name) { renderVfoAnns(row, s); renderVfoTone(row, s); renderVfoInfo(row, s); }
       // REC above CUE beside the frequency: red, blinks while a file is being written, steady while waiting for the squelch
@@ -15184,6 +15404,12 @@ function renderVfoDisplaysNow(only) {
         recTag.classList.toggle("on", on);
         recTag.classList.toggle("writing", writing);
         recTag.title = !on ? "REC: not recording" : iqOn ? "REC: recording IQ to WAV" : writing ? "REC: recording, writing a file" : "REC: recording on, waiting for the squelch to open";
+        // the key of this VFO (A: under the windows, B: A–H) red as well, blinking while a file is written
+        if (row.classList.contains("vfo-recording") !== on || row.classList.contains("vfo-rec-writing") !== writing) {
+          row.classList.toggle("vfo-recording", on);
+          row.classList.toggle("vfo-rec-writing", writing);
+          renderVfoKeys();
+        }
       }
     }
     // Frame on top of the VFO: satellite and transponder of the Doppler correction, otherwise the memory on this frequency, otherwise the band plan (narrowest band).
@@ -15279,6 +15505,7 @@ rtl_tcp SERVER: ${netWarn.join(", ").toUpperCase()} (SETTINGS › RTL_TCP SERVER
       const auto = sqOk && !!s.auto_sql_on, lvl = auto ? (s.auto_sql_level ?? SQUELCH_OFF) : set;
       const sq = row.querySelector(".vfo-sq input");
       row.querySelector(".vfo-sqrow").classList.toggle("na", !sqOk);
+      row.querySelector(".vfo-sqrow").classList.toggle("auto", auto);   // LAYOUT B: the bar dark, AUTO (layoutb.css)
       sq.disabled = !sqOk || (auto && !!s.auto_sql);
       if (document.activeElement !== sq) sq.value = auto && !s.auto_sql ? set : lvl;
       setBarFill(sq);
@@ -15356,6 +15583,7 @@ function pttUp() {
   pttSend(ptt.v, false);
   if (typeof micTxPtt === "function") micTxPtt(ptt.v, false);
   if (ptt.tune && typeof tuneEnd === "function") tuneEnd(ptt);   // TUNE key (static/mictx.js)
+  if (ptt.dvk && typeof dvkEnd === "function") dvkEnd(ptt);     // DVK key (static/dvk.js)
   ptt = null;
   renderTx();
 }
@@ -15364,20 +15592,17 @@ function pttError(msg) {
   adError(`TX: ${msg}`);
 }
 
-// While anything transmits (PTT held here or a VFO reports TX) the page plays no VFO (MAIN and CUE at 0): the other
-// receivers hear our own signal and would feed it back into the microphone.
-let txMuted = false;
+// While a VFO transmits (PTT held here for it, or it reports TX) only that VFO is silent in the page (its MAIN or CUE
+// audio, applyVfoMute); the other VFOs and the main MUTE stay as they are.
+var txVfos = new Set();   // var: applyVfoMute can run before this line
+const vfoTxNow = (v) => !!(ptt && ptt.v === v) || !!((v === active ? st || v.st : v.st) || {}).tx;
 
 /** RX / TX in the info row of each VFO window (TX = that VFO transmits, also while PTT is held before the server answers). */
 function renderTx() {
-  const txNow = !!ptt || vfos.some((v) => { const s = v === active ? st || v.st : v.st; return !!(s && s.tx); });
-  if (txNow !== txMuted) {
-    txMuted = txNow;
-    if (actx) {
-      masterGain.gain.setTargetAtTime(volumeNow(), actx.currentTime, 0.01);
-      cueGain.gain.setTargetAtTime(cueVolumeNow(), actx.currentTime, 0.01);
-    }
-    renderVolume();                   // MUTE lit while transmitting
+  const txNow = new Set(vfos.filter(vfoTxNow));
+  if (txNow.size !== txVfos.size || [...txNow].some((v) => !txVfos.has(v))) {
+    txVfos = txNow;
+    applyVfoMute();                   // the transmitting VFO silent, the others back
     renderVfoDisplays();              // the TX frequency in the VFO window (red)
   }
   for (const v of vfos) {
@@ -15695,11 +15920,13 @@ function syncCue() {
   applyVfoMute();
 }
 
-/** MUTE of each VFO (keys under the VFO windows): the active one silenced after the tap (MAIN), the others in their
- *  CUE stream. Only this browser; the receiver, its decoders, recording and the scanner go on. */
+/** MUTE of each VFO (keys under the VFO windows), and the VFO that transmits (renderTx): the active one silenced after
+ *  the tap (MAIN), the others in their CUE stream. Only this browser; the receiver, its decoders, recording and the
+ *  scanner go on. */
 function applyVfoMute() {
-  if (vfoMuteGain) vfoMuteGain.gain.value = active && active.mute ? 0 : 1;
-  for (const v of vfos) if (v.cueAudio) v.cueAudio.gain.gain.value = v.mute ? 0 : 1;
+  const off = (v) => !!v && (v.mute || txVfos.has(v));
+  if (vfoMuteGain) vfoMuteGain.gain.value = off(active) ? 0 : 1;
+  for (const v of vfos) if (v.cueAudio) v.cueAudio.gain.gain.value = off(v) ? 0 : 1;
 }
 
 function setVfoMute(v, on) {
@@ -15724,7 +15951,7 @@ function setCue(v, on) {
 async function pumpStream(ctx, base, me, isMain) {
   const { gain, ctrl } = me;
   try {
-    const res = await fetch(base + "/api/audio", { signal: ctrl.signal });
+    const res = await fetch(base + "/api/audio" + (isMain ? `?cid=${EV_ID}` : ""), { signal: ctrl.signal });   // cid: AUDIO LATENCY
     const rate = Number(res.headers.get("X-Sample-Rate")) || st.audio_rate;
     const chans = Number(res.headers.get("X-Channels")) || 1;
     const frame = 2 * chans; // bytes per sample of all channels
@@ -15733,6 +15960,7 @@ async function pumpStream(ctx, base, me, isMain) {
     for (;;) {
       const { value, done } = await reader.read();
       if (done || !me.live) break;
+      me.rx = (me.rx || 0) + value.length;   // bytes of the stream so far (AUDIO LATENCY joins the server's stamps by it)
       let bytes = value;
       if (carry) {
         bytes = new Uint8Array(carry.length + value.length);
@@ -15750,22 +15978,60 @@ async function pumpStream(ctx, base, me, isMain) {
         for (let i = 0; i < n; i++) ch[i] = dv.getInt16(i * frame + c * 2, true) / 32768;
       }
       const now = ctx.currentTime;
-      // Adaptive buffer against dropouts (as the SpyServer source of SDR#): 150 ms; each time the sound ran dry (the
-      // samples come in bursts, e.g. a SpyServer over the internet) it grows by 250 ms up to 2 s, after 30 s without a
-      // dropout it shrinks by 50 ms. If latency builds up over the buffer, a bit is dropped.
-      if (me.jbuf == null) { me.jbuf = 0.15; me.calmAt = now; }
+      // Adaptive buffer against dropouts (as the SpyServer source of SDR#): 100 ms; each time the sound ran dry (the
+      // samples come in bursts, e.g. a SpyServer over the internet; or the page was busy) it grows by 250 ms up to 2 s,
+      // after 10 s without a dropout it shrinks by 50 ms (600 -> 100 ms in ~100 s; it was 30 s, 5 min, while the cut
+      // below did not exist). If latency builds up over the buffer, it is cut out (below).
+      // (A 60 ms low-latency buffer for local dongles was tried in 1.4beta4 and removed: the server's own 64 ms blocks
+      // came with gaps up to ~175 ms, so it ran dry ~7× and dropped ~80 blocks a minute, audible; playing the surplus
+      // 5 % faster shifted the pitch and a CW tone wobbled. After the DSP speed-up of 1.4beta4 the gaps are at most
+      // ~116 ms: 100 ms instead of 150 ran dry 0× in 11 recordings of 60 s on 5 VFOs, ~50 ms less latency.)
+      if (me.jbuf == null) { me.jbuf = 0.10; me.calmAt = now; }
       if (me.playTime < now + 0.03) {
         if (me.playTime) { me.jbuf = Math.min(2, me.jbuf + 0.25); me.calmAt = now; }
         me.playTime = now + me.jbuf;
-      } else if (now - me.calmAt > 30 && me.jbuf > 0.15) {
-        me.jbuf = Math.max(0.15, me.jbuf - 0.05); me.calmAt = now;
+      } else if (now - me.calmAt > 10 && me.jbuf > 0.10) {
+        me.jbuf = Math.max(0.10, me.jbuf - 0.05); me.calmAt = now;
       }
-      if (me.playTime > now + me.jbuf + 0.65) continue;
+      // A surplus over the buffer (a burst after the page was busy, e.g. while it loaded, or after a dropout) would stay
+      // as latency for good: nothing else shrinks the queue (SETTINGS › RADIMCOM › AUDIO LATENCY showed 500–700 ms).
+      // It is cut out at one place when it is over 150 ms, or when it stays: the least surplus of the last 3 s over
+      // 40 ms (the normal jitter takes it under 0 within 3 s). Whole chunks are dropped until the rest is shorter than
+      // one, the rest is cut from the start of the next chunk and joined to the scheduled sound with an 8 ms crossfade
+      // (no pitch change as with a faster playbackRate, one soft joint instead of many drops).
+      const excess = me.playTime - (now + me.jbuf);
+      if (me.exAt == null || now - me.exAt > 3) {
+        if (me.exMin > 0.04) me.cut = me.exMin;
+        me.exMin = excess; me.exAt = now;
+      } else me.exMin = Math.min(me.exMin, excess);
+      if (excess > 0.15) me.cut = excess;
+      if (me.cut > excess) me.cut = Math.max(0, excess);   // never more than is over the buffer now
+      let skip = 0;
+      if (me.cut) {
+        if (me.cut >= buf.duration) { me.cut -= buf.duration; continue; }
+        if (me.cut > 0.02) skip = Math.floor(me.cut * rate);
+        me.cut = 0; me.exAt = null;
+      }
+      const XF = 0.008;
+      let play = buf, start = me.playTime;
+      if (skip && me.lastG && n - skip > XF * rate) {
+        play = ctx.createBuffer(chans, n - skip, rate);
+        for (let c = 0; c < chans; c++) play.getChannelData(c).set(buf.getChannelData(c).subarray(skip));
+        start = me.playTime - XF;                    // over the end of the scheduled sound, which fades out there
+        me.lastG.gain.setValueAtTime(1, start);
+        me.lastG.gain.linearRampToValueAtTime(0, me.playTime);
+      } else skip = 0;
+      if (isMain && typeof audioLatPlay === "function") audioLatPlay(me, base, me.rx - bytes.length + skip * frame, even - skip * frame, now, ctx, start);   // audiolat.js
       const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.connect(gain);
-      src.start(me.playTime);
-      me.playTime += buf.duration;
+      src.buffer = play;
+      const g = ctx.createGain();                    // each chunk its own gain: the crossfade of a later cut needs it
+      if (skip) { g.gain.setValueAtTime(0, start); g.gain.linearRampToValueAtTime(1, start + XF); }
+      src.connect(g);
+      g.connect(gain);
+      src.onended = () => g.disconnect();
+      src.start(start);
+      me.lastG = g;
+      me.playTime = start + play.duration;
     }
   } catch (e) {
     if (e.name === "AbortError") return true;
@@ -17356,24 +17622,19 @@ requestAnimationFrame(animateVu);
 
 let muted = false;
 // MUTE silences both MAIN and CUE.
-function volumeNow() { return muted || txMuted ? 0 : Number($("volume").value); }
-function cueVolumeNow() { return muted || txMuted ? 0 : Number($("cueVolume").value); }
+function volumeNow() { return muted ? 0 : Number($("volume").value); }
+function cueVolumeNow() { return muted ? 0 : Number($("cueVolume").value); }
 // colouring of the slider track by level (CSS --p = fill height, --vc = thumb colour)
 function renderVolume() {
   for (const [id, name] of [["volume", "MAIN"], ["cueVolume", "CUE"]]) {
     const el = $(id);
     const p = (el.value - el.min) / (el.max - el.min);
     el.style.setProperty("--p", (p * 100).toFixed(1) + "%");
-    el.style.setProperty("--vc", muted || txMuted ? "#7d8794" : p <= 0.67 ? "#3cf07c" : p < 0.84 ? "#ffd84a" : "#ff4b3e");
+    el.style.setProperty("--vc", muted ? "#7d8794" : p <= 0.67 ? "#3cf07c" : p < 0.84 ? "#ffd84a" : "#ff4b3e");
     el.title = `${name} level ${Math.round(el.value * 100)} %`;
   }
-  $("volume").closest(".vol").classList.toggle("muted", muted || txMuted);
-  // MUTE lit also while transmitting (the page's own mute for TX, renderTx), with the reason in its tip
-  const mb = $("muteBtn");
-  mb.classList.toggle("on", muted || txMuted);
-  mb.classList.toggle("tx-mute", txMuted && !muted);
-  if (!mb.dataset.tip0) mb.dataset.tip0 = mb.title;
-  mb.title = txMuted && !muted ? "MUTE: on while transmitting (all VFOs are silent until PTT is released)" : mb.dataset.tip0;
+  $("volume").closest(".vol").classList.toggle("muted", muted);
+  $("muteBtn").classList.toggle("on", muted);   // not while transmitting: then only the transmitting VFO is silent (renderTx)
 }
 function applyVolume() {
   if (masterGain) masterGain.gain.value = volumeNow();
@@ -17563,7 +17824,7 @@ const COM_SRC = {   // source key → name and colour
   adsb: ["ADS-B", "#ffd84a"], acars: ["ACARS", "#6cb8ff"], vdl2: ["VDL2", "#6cb8ff"], hfdl: ["HFDL", "#ff9a3c"],
   ais: ["AIS", "#6cff9c"], sonde: ["SONDE", "#ff6cd2"], adsbfi: ["adsb.fi", "#9ad0ff"],
   aisstream: ["aisstream", "#7affd0"], sondehub: ["SondeHub", "#ffa0e6"],
-  fr24: ["FR24", "#5ee6e6"],   // the local FR24 receiver (fr24.js): a feed of its own, "~fr24"
+  fr24: ["FR24", "#5ee6e6"],   // the ADS-B RECEIVER (fr24.js): a feed of its own, "~fr24"
 };
 const COM_SHARED = new Set(["adsbfi", "aisstream", "sondehub"]);
 let comShareSh = { sondes: [], t: 0, err: "", got: 0, shown: 0 }, comShareShAt = 0;   // sources from other stations (Sharing)
@@ -17715,7 +17976,7 @@ async function comPoll() {
   }));
   const got = await (comFeeds.size ? all : busy("com", all));   // the first read (6 h history) takes a while
   comFeeds = new Map(got.filter(([, d]) => d));
-  const f24 = await fr24ComFeed();   // the local FR24 receiver (fr24.js), when set up
+  const f24 = await fr24ComFeed();   // the ADS-B RECEIVER (fr24.js), when set up
   if (f24) comFeeds.set("~fr24", f24);
   await comShareLoad();
   renderComSrcs();
@@ -20355,7 +20616,8 @@ init();
   document.addEventListener("pointerdown", (e) => {
     if (owner && !pop.contains(e.target) && e.target !== owner) { pop.hidden = true; owner.classList.remove("open"); owner = null; }
   });
-  for (const card of document.querySelectorAll("#settingsCard .setting")) {
+  // also STATION-style blocks marked data-info (their title gets the icon): MIC TX AUDIO
+  for (const card of document.querySelectorAll("#settingsCard .setting, #settingsCard .sdg-b[data-info]")) {
     const notes = [...card.children].filter((n) => n.classList.contains("note") && !n.id && !n.hidden
       && !n.classList.contains("warn") && !n.classList.contains("error") && !n.querySelector("input, select, button, textarea"));
     if (!notes.length) continue;
@@ -20372,12 +20634,13 @@ init();
     btn.addEventListener("mouseleave", hide);
     btn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); if (owner === btn && !pop.hidden) hide(); else show(btn); });
     const row = card.firstElementChild && card.firstElementChild.classList.contains("row") ? card.firstElementChild : null;
-    if (row) { row.classList.add("has-i"); row.append(btn); } else card.append(btn);   // absolute, top right
+    if (card.matches(".sdg-b")) card.firstElementChild.append(btn);                    // in the block's title
+    else if (row) { row.classList.add("has-i"); row.append(btn); } else card.append(btn);   // absolute, top right
     card.append(box);
   }
 })();
 
-// ---------- SETTINGS › STATION: a simplified scheme of the whole receiver, live ----------
+// ---------- SETTINGS › RADIMCOM: a simplified scheme of the whole receiver, live ----------
 // The station on top (QTH, rotor, satellite Doppler, audio), below one lane per VFO from the antenna to the speaker
 // and the decoders. The VFO states come from their event streams (vfos[].st); the rotor, the Doppler of each VFO and
 // the QTH are read while the page is open. Redrawn once a second, only when something changed.
@@ -20441,7 +20704,7 @@ async function sdgPoll() {
   await Promise.all(jobs);
 }
 
-/** SETTINGS › STATION: the FT-897 the station controls (CAT follow, PTT, PO / SWR) and FT8 TX on the VFO holding it. */
+/** SETTINGS › RADIMCOM: the FT-897 the station controls (CAT follow, PTT, PO / SWR) and FT8 TX on the VFO holding it. */
 function sdgRig() {
   const d = sdg.rig, c = (d && d.cfg) || {};
   if (!d || !c.vfo || d.status === "off") return sdgBlk("FT-897", "<span>off</span>", "off k-rig", "SETTINGS › FT-897: the radio follows a VFO over CAT");
@@ -20451,7 +20714,7 @@ function sdgRig() {
   const ptt = String(c.ptt || "off").toUpperCase();
   const swr = r.high_swr || fault;
   const chips = sdgChip(tx ? "TX" : "RX", tx ? "bad" : on ? "on" : "", tx ? "transmitting" : "receiving") +
-    sdgChip(ptt === "OFF" ? "PTT OFF" : `PTT ${ptt}`, ptt === "OFF" ? "" : "on", ptt === "OFF" ? "no transmitting (SETTINGS › FT-897 › PTT)" : "PTT key, SPACE, FT8 TX, MIC, TUNE") +
+    sdgChip(ptt === "OFF" ? "PTT OFF" : `PTT ${ptt}`, ptt === "OFF" ? "" : "on", ptt === "OFF" ? "no transmitting (SETTINGS › FT-897 › CAT › PTT)" : "PTT key, SPACE, FT8 TX, MIC, TUNE") +
     (swr ? sdgChip("HIGH SWR", "bad", fault ? `${fault.msg}; TX blocked until OK under the clock` : "the radio reports a high SWR") : "");
   const stTxt = { connecting: "connecting…", error: "error" }[d.status] || d.status || "–";
   return sdgBlk("FT-897", `<span class="v">${on ? `${escHtml(mhz(r.hz))} ${escHtml(r.mode || "")}` : escHtml(stTxt)}</span>` +
@@ -20494,7 +20757,7 @@ function sdgTx() {
   const lv = s.tx_mod, vol = s.tx_vol;
   const card = sdgBlk("TX AUDIO", `<span class="v" title="${escHtml(t.device || "")}">${escHtml(t.device || "no card chosen")}</span>` +
     `<span>${lv != null ? `peak ${minusSign(lv)} dBFS${vol && vol.db != null ? ` · Windows ${minusSign(vol.db)} dB` : ""}` : "→ DATA jack"}</span>`,
-  `${!t.device ? "lit warn" : lv != null ? "lit bad" : "lit"} k-out`, "SETTINGS › FT-897 › FT8 TX AUDIO: the sound card to the radio's DATA jack (FT8, MIC, TUNE)");
+  `${!t.device ? "lit warn" : lv != null ? "lit bad" : "lit"} k-out`, "SETTINGS › FT-897 › FT8 › FT8 TX AUDIO: the sound card to the radio's DATA jack (FT8, MIC, TUNE)");
   return `<div class="sdg-txsrc-col">${sdgFt8Tx()}${mic}</div>${card}${sdgRig()}`;
 }
 
@@ -20502,7 +20765,7 @@ function sdgShared() {
   const q = sdg.qth, r = sdg.rotor;
   const out = [];
   out.push(sdgBlk("QTH", q && q.locator ? `<span class="v">${escHtml(q.locator)}</span><span>${(+q.lat).toFixed(3)}° ${(+q.lon).toFixed(3)}°</span>` : "<span>not set</span>",
-    q && q.locator ? "lit k-qth" : "off k-qth", "SETTINGS › GENERAL › LOCATION"));
+    q && q.locator ? "lit k-qth" : "off k-qth", "SETTINGS › STATION"));
   if (!r || (!r.on && !r.connected)) out.push(sdgBlk("ROTOR", "<span>off</span>", "off k-rot", "RCTRL › SETTINGS"));
   else {
     const err = r.error || r.fault;
@@ -20522,6 +20785,7 @@ function sdgShared() {
   out.push(sdgBlk("AUDIO", `<span class="v">MAIN ${active && active.name ? "VFO-" + escHtml(active.name) : "–"}</span><span>CUE ${cues.length ? escHtml(cues.join(" ")) : "–"}</span>` +
     (mutes.length ? `<span class="err">MUTE ${escHtml(mutes.join(" "))}</span>` : ""),
     "lit k-mon", "The VFO you listen to and the VFOs on CUE"));
+  if (typeof audioLatBlk === "function") out.push(audioLatBlk());   // AUDIO LATENCY (audiolat.js)
   return out.join("");
 }
 
@@ -20638,7 +20902,7 @@ function sdgLane(v) {
     sdgOn(s.hum, "HUM", s.hum ? `mains hum filter, ${s.hum_hz ?? s.hum_base} Hz` : "mains hum filter"),
     sdgOn(s.notch, "NF", "notch filter (whistles)"), sdgOn(s.dnr, "DNR", `noise reduction${s.dnr ? `, level ${s.dnr_level}` : ""}`),
     sdgOn(apfOn, "APF", apfOn ? `CW peak filter, ${s.apf_width || 100} Hz at 700 Hz` : s.apf ? `APF: not in ${s.mode}` : "CW peak filter off"),
-    sdgOn(s.audio_agc !== false, "ALC", "audio level control"), sdgOn(s.dyn, "NTH", "noise threshold: expander and limiter"),
+    sdgOn(s.audio_agc !== false, s.alc_plus !== false ? "ALC+" : "ALC", s.alc_plus !== false ? "audio level control, ALC+: follows QSB" : "audio level control"), sdgOn(s.dyn, "NTH", "noise threshold: expander and limiter"),
     sdgOn(s.afi, "AFI", s.afi ? `voice inversion, ${s.afi_hz} Hz` : "voice inversion"), lpfC, hpfC,
     sdgOn(sqlOn, sqlTxt, sqlOn ? (s.squelch_open ? "squelch open" : "squelch closed") : "squelch off", sqlOn && !s.squelch_open),
     sdgOn(binOn, "BIN", binOn ? "binaural: pseudo-stereo, after the squelch" : s.bin ? `BIN: not in ${s.mode}` : "binaural off")];
@@ -20762,8 +21026,10 @@ function sdgLane(v) {
   // AGC+ (in RADIMCOM, not in the dongle): reads the A/D peak and sets the tuner gain – a loop under the dongle;
   // on a shared dongle the owner VFO runs it; with the squelch set it also switches ASQ on
   const ag = s.agc || {};
-  const agcTxt = owner ? `by ${owner}` : smart ? `headroom ${ag.head ?? "–"} / ${ag.target ?? "–"} dB` : auto ? "AGC (tuner)" : "manual gain";
-  const agc = owner || s.iq_play ? "" : sdgBlk("AGC+",   // (IQ PLAYER: no tuner to set, the file has its levels) `<span class="v">${smart ? "on" : "off"}</span><span>${agcTxt}</span>` +
+  const agcTxt = owner ? `by ${owner}` : smart ? `headroom</span><span title="A/D headroom now / its target">${ag.head ?? "–"} / ${ag.target ?? "–"} dB`
+    : auto ? "AGC (tuner)" : "manual gain";
+  // (IQ PLAYER: no tuner to set, the file has its levels)
+  const agc = owner || s.iq_play ? "" : sdgBlk("AGC+", `<span class="v">${smart ? "on" : "off"}</span><span>${agcTxt}</span>` +
     (smart && s.auto_sql_on && !s.auto_sql ? `<span class="chips">${sdgChip("→ ASQ", "on", "AGC+ switched the auto squelch on")}</span>` : ""),
     `sdg-agc k-agc ${smart ? "lit" : "off"}`, "AGC+: keeps the A/D headroom of the signal kind and band – measures the A/D peak and the noise floor of the band, " +
     "sets the TUNER gain (SETTINGS › VFO › RX CHAIN, AGC+ key). Runs in RADIMCOM on the PC" +
@@ -20778,8 +21044,15 @@ function sdgLane(v) {
   // AGC+ -> ASQ: along the bottom of the row up into the ASQ chip in AUDIO (placed by sdgPlace)
   const asqL = !hasSq ? "" : `<i class="sdg-asql${agcAsq ? " on" : ""}" title="AGC+ ${agcAsq ? "switches the auto squelch (ASQ) on" : "does not switch ASQ on now"}">` +
     `<i class="up"></i><em>AGC+ → ASQ ${agcAsq ? "ON" : "OFF"}</em></i>`;
+  // AGC+ -> ALC (AGC+ LINK, alclink.py): a gain step of AGC+ moves the ALC (with DNR, NTH and the AM carrier) at the
+  // very sample it lands at; under AGC+ -> ASQ along the bottom of the row, up into AUDIO under the ALC chip
+  const alcIn = ["AM", "LSB", "USB", "CW"].includes(s.mode) && !s.dab;
+  const linkOn = smart && alcIn && s.alc_link !== false;
+  const alcL = !agc || !alcIn ? "" : `<i class="sdg-alcl${linkOn ? " on" : ""}" title="AGC+ LINK ${linkOn ? "on: when AGC+ changes the RF gain, " +
+      "the ALC moves by the same step at the sample it lands at, so the sound keeps its level" : s.alc_link === false ? "off (SETTINGS › VFO › AUDIO › ALC)" :
+      "waits for AGC+"}"><i class="up"></i><em>AGC+ → ALC ${linkOn ? "LINK" : "OFF"}</em></i>`;
   return head + [ant, sdr, meterOnly(iq, why && !keepIq), meterOnly(mixer, why && !keepIq), meterOnly(spB, why && !keepIq), meterOnly(filt, why), idle(demod, why), dsdOn || drmOn ? `<div class="sdg-pair">${dsdB || drmB}${idle(audio, why)}</div>` : idle(audio, why),
-    dec, `<i class="sdg-busc"></i>`].join("") + out + bbl + wfB + agc + (why ? smB.replace('class="sdg-sml', 'class="sdg-sml nouse') : smB) + raw + recB + atcB + ctl + dop + asqL +
+    dec, `<i class="sdg-busc"></i>`].join("") + out + bbl + wfB + agc + (why ? smB.replace('class="sdg-sml', 'class="sdg-sml nouse') : smB) + raw + recB + atcB + ctl + dop + asqL + alcL +
     // DAB: the sound comes from the DAB decoder on the raw IQ – a line from IQ DECODERS along the bottom up into OUTPUT
     (s.dab ? `<i class="sdg-dabl" title="DAB: the audio of the station comes from the DAB decoder (welle-cli) on the raw IQ samples">` +
       `<i class="up"></i><em>DAB AUDIO → ${outTo === "cue" ? "CUE" : "OUT"}</em></i>` : "");
@@ -20931,11 +21204,28 @@ function sdgPlaceDop() {
     const x0 = box.offsetLeft + box.offsetWidth / 2, y0 = box.offsetTop + box.offsetHeight;
     const x1 = aud.offsetLeft + chip.offsetLeft + chip.offsetWidth / 2;   // the chip is laid out in the AUDIO block
     const y1 = aud.offsetTop + aud.offsetHeight;
-    let yb = lane.clientHeight - (lane.querySelector(".sdg-dop") ? 26 : 9);
+    let yb = lane.clientHeight - (lane.querySelector(".sdg-dop") ? 26 : 9) - (lane.querySelector(".sdg-alcl") ? 17 : 0);
     // AI · ATC in row 3 (and no raw-IQ branch there): through row 3, a little under its top (beside the ATC block, which
     // is right of the line's end) instead of along the bottom of the lane
     const atc = lane.querySelector(".sdg-atc");
     if (atc && !lane.querySelector(".sdg-raw")) yb = Math.max(y0, atc.offsetTop + 14);
+    Object.assign(el.style, { left: `${x0}px`, top: `${y0}px`, width: `${x1 - x0}px`, height: `${yb - y0}px` });
+    el.style.setProperty("--up-h", `${yb - y1}px`);
+  }
+  // AGC+ -> ALC: from the bottom of AGC+ (left of the ASQ line) down, along the bottom of the row under the ASQ line
+  // (above the Doppler one), up into AUDIO under the ALC chip; beside the S-meter level line if that rises there
+  for (const el of $("sdgLanes").querySelectorAll(".sdg-alcl")) {
+    const lane = el.parentElement, box = lane.querySelector(".sdg-agc"), aud = lane.querySelector(".sdg-aud");
+    const chip = aud && [...aud.querySelectorAll(".sdg-chain .sdg-c")].find((c) => /^ALC\+?$/.test(c.textContent));
+    if (!box || !chip) { el.hidden = true; continue; }
+    el.hidden = false;
+    const x0 = box.offsetLeft + Math.round(box.offsetWidth * 0.3), y0 = box.offsetTop + box.offsetHeight;
+    let x1 = aud.offsetLeft + chip.offsetLeft + chip.offsetWidth / 2;
+    const em = lane.querySelector(".sdg-sml:not(.nosq)") && aud.querySelector(".sdg-sq > em");
+    const xs = em ? aud.offsetLeft + em.offsetLeft + Math.min(em.offsetWidth / 2, 30) : null;   // the S-meter riser
+    if (xs != null && Math.abs(x1 - xs) < 14) x1 = xs + 14;
+    const y1 = aud.offsetTop + aud.offsetHeight;
+    const yb = lane.clientHeight - (lane.querySelector(".sdg-dop") ? 26 : 9);
     Object.assign(el.style, { left: `${x0}px`, top: `${y0}px`, width: `${x1 - x0}px`, height: `${yb - y0}px` });
     el.style.setProperty("--up-h", `${yb - y1}px`);
   }
@@ -21389,7 +21679,7 @@ function propHfBlocks(d) {
     : `<span>set the location</span>`, (p ? "lit" : "off") + " k-muf",
     "Estimate over the station: foF2 from the solar flux (mean of today and the 90-day mean), the height of the sun, the season and Kp; " +
     "MUF(3000) = 3 × foF2 (one F2 hop of about 3000 km). Corrected by the ionosondes up to 1000 km away (their measured MUF over the model " +
-    "at their place and time, the nearer the more); the correction fades into the model over the next hours. Location: SETTINGS › GENERAL › LOCATION."));
+    "at their place and time, the nearer the more); the correction fades into the model over the next hours. Location: SETTINGS › STATION."));
   // sporadic E: foEs of the near ionosondes and what the FT8 decoders hear in one Es hop
   const ft = propFt8ByBand(d), esB = Object.entries(ft).filter(([, o]) => o.es.length);
   const ion = (d.iono || []).filter((s) => s.km <= 1000 && s.foes);
@@ -21518,7 +21808,7 @@ function propChartsRender(d) {
 
 function propBandsHtml(d) {
   const p = d.prop;
-  if (!p) return `<div class="muted">The band estimate needs the location of the station: SETTINGS › GENERAL › LOCATION.</div>`;
+  if (!p) return `<div class="muted">The band estimate needs the location of the station: SETTINGS › STATION.</div>`;
   const R = ["poor", "fair", "good"], ft = propFt8ByBand(d), NL = String.fromCharCode(10);
   let h = `<div class="pb-row pb-head"><span>UTC</span><span>NOW</span>${p.hours.map((x, i) => `<span title="${x.t.slice(0, 13).replace("T", " ")} UTC · ${x.day ? "day" : "night"} at the station · MUF ≈ ${x.muf} MHz${x.kp != null ? ` · Kp ${x.kp.toFixed(1)}` : ""}">${i === 0 || +x.t.slice(11, 13) % 3 === 0 ? x.t.slice(11, 13) : ""}</span>`).join("")}</div>`;
   h += `<div class="pb-row pb-sun"><span>SUN</span><span></span>${p.hours.map((x) => `<span class="${x.day ? "d" : "n"}" title="${x.day ? "day" : "night"} at the station"></span>`).join("")}</div>`;
@@ -21984,6 +22274,7 @@ async function drawWsprMap() {
     }).join("");
   $("wsprMapNote").textContent = "▲ green = WSPR station · red = selected · filled chip = our report (SNR we hear the station with) · pale = not heard for 30 min · " +
     "position = centre area of the locator (stations of one square spread inside it) · map © OpenStreetMap";
+  if (typeof wsprGlobeDraw === "function") wsprGlobeDraw();   // the globe (decglobe.js)
 }
 function wsprSelect(call, pan = true) {
   wsprSel = call;
@@ -21992,6 +22283,7 @@ function wsprSelect(call, pan = true) {
     if (!mk) return;
     if (pan) wsprMap.setView(mk.getLatLng(), Math.max(wsprMap.getZoom(), 5));
     mk.openPopup();
+    if (typeof wsprGlobeSelect === "function") wsprGlobeSelect(call, pan);   // the globe (decglobe.js)
   });
 }
 $("wsprMapList").addEventListener("click", (e) => { const r = e.target.closest("[data-call]"); if (r && !r.classList.contains("nopos")) wsprSelect(r.dataset.call); });
@@ -22166,8 +22458,11 @@ function srcsDraw() {
     const net = own && SRCS_NET.includes(s.dev.split("|")[0]);
     const cur = srcs.cur.find((v) => v.name === name);
     const changed = JSON.stringify(s) !== JSON.stringify(base[i] || srcsEmpty());
-    const stTag = changed ? '<i class="srcs-st chg">CHANGED</i>' : !s.dev ? "" : cur && cur.running ? '<i class="srcs-st run">RUNNING</i>'
-      : '<i class="srcs-st off">STOPPED</i>';
+    // RUNNING = the server process of the VFO lives; its dongle may still fail (status "error"): then ERROR
+    const vs = cur && cur.running && vfos.find((x) => x.name === name), vst = vs && (vs === active ? st || vs.st : vs.st);
+    const stTag = changed ? '<i class="srcs-st chg">CHANGED</i>' : !s.dev ? ""
+      : vst && vst.status === "error" ? `<i class="srcs-st err" title="${escHtml(vst.error || "error")}">ERROR</i>`
+      : cur && cur.running ? '<i class="srcs-st run">RUNNING</i>' : '<i class="srcs-st off">STOPPED</i>';
     let body;
     if (own) body = srcsChip(s.dev, i);
     else if (srcsIsChain(s.dev)) body = `<div class="srcs-shared">⇄ shares the dongle of <b>VFO ${s.dev.slice(6)}</b>
@@ -22844,7 +23139,7 @@ const DX_POLL_MS = 60000, DX_MARK = "#ffb84d";   // the yellow of the lit DX key
 function dxTabShown() { return recall("dxOn") === "1"; }
 function setDxOn(on) {
   store("dxOn", on ? "1" : "0");
-  if (on) { setBodyTab("dx"); dxPoll(true); }
+  if (on) { renderDxKey(); dxPoll(true); }   // the DX CLUSTER tab appears, the shown tab (waterfall) stays
   else if (bodyTab === "dx") setBodyTab("scope");
   else renderDxKey();
   drawOverlays();   // the marks in the spectrum go with the key
@@ -22914,7 +23209,7 @@ function renderDx() {
     b.classList.toggle("on", b.dataset.r === dxRange);
     b.querySelector(".dx-n").textContent = dxSpots.filter((s) => dxRangeOf(s.khz) === b.dataset.r).length || "";
   }
-  const list = dxSpots.filter((s) => dxRangeOf(s.khz) === dxRange && dxMatches(s));
+  const list = dxSpots.filter((s) => dxRangeOf(s.khz) === dxRange && dxMatches(s) && (!window.dxBandPick || s.band === window.dxBandPick));   // band: tabtree.js
   const tuned = st ? st.tune_hz / 1000 : null;
   $("dxInfo").textContent = dxErr ? dxErr : dxAt ? `${list.length} spot${list.length === 1 ? "" : "s"} · read ${dxAge(dxAt / 1000)} ago` : "reading…";
   $("dxInfo").classList.toggle("dx-err", !!dxErr);
@@ -23520,7 +23815,7 @@ function snRenderLive() {
   const sunLow = i.sun.el < 0 ? "the Sun is below the horizon" : i.sun.el < 15 ? "the Sun is under 15°: the ground noise gets in" : "";
   $("snSunWarn").textContent = sunLow;
   $("snSunWarn").hidden = !sunLow;
-  $("snHead").textContent = i.located ? "" : "station location not set (SETTINGS › GENERAL › LOCATION): the positions are wrong";
+  $("snHead").textContent = i.located ? "" : "station location not set (SETTINGS › STATION): the positions are wrong";
   $("snHead").classList.toggle("error", !i.located);
 }
 
@@ -23970,6 +24265,7 @@ function mtReset() {
   $("mtStats").innerHTML = mtStatsHtml(null);
   mtWf = mtWfNew();
   mtWfDraw(0);
+  if (typeof mtBubRender === "function") mtBubRender(null);
 }
 
 // ---------- GRAVES › the small waterfall: ±500 Hz around the carrier (the whole watched band), 2 minutes, the same time axis as the chart under it ----------
@@ -24335,6 +24631,7 @@ function mtRender() {
   // only what is shown: drawing the hidden STATS / SETTINGS every second costs frames of the waterfall
   const tab = ["live", "stats", "set"].includes(recall("mtTab")) ? recall("mtTab") : "live";
   mtScope(d); mtTable(d);
+  if (typeof mtBubRender === "function") mtBubRender(d);      // info bubbles over the waterfall (mtbubble.js)
   if (tab === "stats") { mtHours(d); mtDays(d); }
   if (tab === "set") { mtRenderRx(); mtRenderRot(); rotDialDraw("mt", rotorInfo); }
 }
@@ -24385,6 +24682,7 @@ function mtScope(d) {
 }
 /** Moves the curve and the echo marks to the moment t1 (the clock of the waterfall). */
 function mtScopeShift(t1) {
+  if (typeof mtBubShift === "function") mtBubShift(t1);
   const g = document.getElementById("mtScopeMv"), a = mtScopeAt;
   if (!g || !a) return;
   g.setAttribute("transform", `translate(${(-((t1 - a.now) / a.span) * a.W).toFixed(2)},0)`);
@@ -24444,6 +24742,7 @@ const mtFilt = () => recall("mtFilt") || "all";
 function mtSrcList(d) {
   if (mtView.src === "day") return mtView.hist;
   if (mtView.src === "marks") return mtView.marks;
+  if (typeof mtHistList === "function") return mtHistList();     // 48 H in pages (mthist.js)
   return d ? d.events : [];
 }
 async function mtMarksLoad(v) {
@@ -24533,7 +24832,7 @@ async function mtMarkToggle(ts) {
 }
 /** The sub-pages LIVE · STATS · SETTINGS (remembered); the charts are drawn again at their real width when shown. */
 function mtTabShow() {
-  const t = ["live", "stats", "set", "how"].includes(recall("mtTab")) ? recall("mtTab") : "live";
+  const t = ["live", "hist", "stats", "set", "how"].includes(recall("mtTab")) ? recall("mtTab") : "live";
   $("mtHowBtn").classList.toggle("open", t === "how");
   for (const b of $("mtTabs").querySelectorAll("[data-mt-tab]")) {
     b.classList.toggle("on", b.dataset.mtTab === t);
@@ -24636,7 +24935,7 @@ function mtDetClose() {
   $("mtDetAudio").pause();
   mtDet = null;
   $("mtDet").hidden = true;
-  $("mtRows").closest(".mt-tablebox").hidden = false;     // the table back in place of the detail
+  $("mtDetNone").hidden = false;                          // HISTORY: the detail beside the table, the hint in its place
   for (const r of $("mtRows").querySelectorAll("tr.sel")) r.classList.remove("sel");
 }
 async function mtDetOpen(ts) {
@@ -24657,7 +24956,7 @@ async function mtDetOpen(ts) {
 function mtDetShow() {
   const m = mtDet;
   $("mtDet").hidden = !m;
-  $("mtRows").closest(".mt-tablebox").hidden = !!m;       // the detail in place of the table it was picked from (× brings it back)
+  $("mtDetNone").hidden = !!m;                            // HISTORY: the detail beside the table it was picked from
   if (!m) return;
   const d = m.d, e = d ? d.echo : (mtSrcList(mtData) || []).find((x) => x.ts === m.ts);
   // no detail (loading, or gone: only the last ones are kept): no picture, not the one of the echo shown before
@@ -24924,12 +25223,16 @@ $("mtHead").addEventListener("change", () => {
 }));
 $("meteorOn").addEventListener("change", () => {
   if (!st) return;
+  // ON away from GRAVES: tuned there first, as TUNE does (USB 143.049 MHz, a VFO whose dongle reaches it), then on
+  if ($("meteorOn").checked && Math.abs(st.tune_hz - MT_DIAL) > 1000) { mtTuneGraves(); return; }
   st.meteor = $("meteorOn").checked;
   send({ meteor: st.meteor });
   mtStatus(st);
   renderDecTab();
 });
-$("mtTune").addEventListener("click", async () => {
+$("mtTune").addEventListener("click", () => mtTuneGraves());
+/** TUNE (and ON away from GRAVES): this VFO (or one that reaches 143 MHz) to USB 143.049 MHz, GRAVES on. */
+async function mtTuneGraves() {
   await ensureVfoFor(MT_DIAL);
   if (!st) return;
   decTuneLeave();
@@ -24941,7 +25244,7 @@ $("mtTune").addEventListener("click", async () => {
   send(changes);
   renderDecTab();
   mtRenderRx();
-});
+}
 $("mtPoint").addEventListener("click", async () => {
   const p = mtData && mtData.path;
   if (!p) return;
@@ -24997,7 +25300,7 @@ $("mtReset").addEventListener("click", () => {
 });
 setInterval(() => { const v = mtShown() ? mtTarget() : null; if (v) mtLoad(v); }, 1000);
 
-// ===== SETTINGS › GENERAL › SPOTS: callsign for PSK Reporter (FT8) and WSPRnet (WSPR), spotting.py =====
+// ===== SETTINGS › GENERAL › SPOTS: PSK Reporter (FT8) and WSPRnet (WSPR) with the callsign of SETTINGS › STATION, spotting.py =====
 function spMsg(text, err) {
   $("spMsg").textContent = text || "";
   $("spMsg").classList.toggle("error", !!err);
@@ -25017,8 +25320,9 @@ function spNet(name, st, on) {
 function spFill(s, form) {
   spDecRender(s);
   if (form) {
-    $("spCall").value = s.callsign;
-    $("spAnt").value = s.antenna;
+    $("spStn").textContent = s.callsign ? `Callsign ${s.callsign}${s.antenna ? `, antenna ${s.antenna}` : ""}: from SETTINGS › STATION`
+      : "No callsign yet: enter it in SETTINGS › STATION";
+    $("spStn").classList.toggle("error", !s.callsign);
     $("spPsk").checked = s.pskreporter;
     $("spWspr").checked = s.wsprnet;
   }
@@ -25039,14 +25343,16 @@ async function spLoad(body) {
 }
 $("spSave").addEventListener("click", async () => {
   spMsg("");
-  const ok = await spLoad({ callsign: $("spCall").value.trim().toUpperCase(), antenna: $("spAnt").value,
-    pskreporter: $("spPsk").checked, wsprnet: $("spWspr").checked });
+  const ok = await spLoad({ pskreporter: $("spPsk").checked, wsprnet: $("spWspr").checked });
   if (ok && !$("spMsg").textContent) spMsg("Saved");
 });
+$("spStnGo").addEventListener("click", () => openSetPage("station"));
 // the switch and the counter in the heads of DECODERS › FT8 (PSK Reporter) and WSPR (WSPRnet)
 let spCfg = null;
 function spDecRender(s) {
   spCfg = s;
+  const lc = $("logoCall");                    // the callsign under the logo
+  if (lc) { logoCallDraw(lc, s.callsign); lc.title = s.callsign ? `Station ${s.callsign} (SETTINGS › STATION)` : ""; }
   for (const el of document.querySelectorAll("[data-spot]")) {
     el.checked = !!(s.callsign && s[el.dataset.spot]);
     el.closest("label").classList.toggle("on", el.checked);
@@ -25067,10 +25373,10 @@ function spDecShown() {
 for (const el of document.querySelectorAll("[data-spot]")) {
   el.addEventListener("change", async () => {
     const net = el.dataset.spot;
-    if (el.checked && !(spCfg && spCfg.callsign)) {    // no callsign yet: it is entered in SETTINGS › GENERAL › SPOTS
+    if (el.checked && !(spCfg && spCfg.callsign)) {    // no callsign yet: it is entered in SETTINGS › STATION
       el.checked = false;
-      openSetPage("spots");
-      spMsg("Enter your callsign first, switch the network on and SAVE.", true);
+      openSetPage("station");
+      locMsg("Enter your callsign first and SAVE; then switch the network on.", true);
       return;
     }
     try {
