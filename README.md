@@ -159,6 +159,16 @@ The complete feature list: [docs/features.md](docs/features.md).
 
 | | |
 |---|---|
+| ![QRM: the local interference subtracted with the help of a second receiver](docs/images/qrm.png) | ![GRAVES meteor echoes: STATS of the last hour and the last day](docs/images/graves_stats.png) |
+| [QRM remover](docs/qrm.md) | GRAVES meteor statistics |
+| ![PROP tab: space weather, bands and propagation](docs/images/prop.png) | ![DX cluster spots](docs/images/dx_cluster.png) |
+| PROP / space weather | DX cluster |
+| ![COMPOSITE map with the targets decoded by the station](docs/images/composite.png) | ![SATELLITES › MAP with footprints and ground tracks](docs/images/satellites_map.png) |
+| COMPOSITE map | Satellites |
+| ![SETTINGS › RADIMCOM: overview of the whole station in blocks](docs/images/settings_radimcom.png) | ![FT-897 MIC TX AUDIO settings with DEXP and MIC NR](docs/images/ft897_mic_audio.png) |
+| SETTINGS › RADIMCOM | FT-897 microphone audio |
+| ![CALENDAR › CONTESTS for the next 12 months](docs/images/calendar_contests.png) | ![CALENDAR › METEORS: showers, peaks and radiant altitude at the station](docs/images/calendar_meteors.png) |
+| Contest calendar | Meteor shower calendar |
 | ![WFM broadcast with stereo and RDS](docs/images/fm_with_rds.png) | ![DAB+ card with station list, slideshow and DLS text](docs/images/dab_decoder.png) |
 | WFM with stereo and RDS | DAB+ |
 | ![Satellite map with footprints and a ground track](docs/images/sat_map.png) | ![VDL2 card with ATN CPDLC and ACARS messages](docs/images/decoders_vdl2.png) |

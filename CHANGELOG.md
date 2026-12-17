@@ -1,8 +1,8 @@
 # Changelog
 
-## Ver. 1.4beta4
+## Ver. 1.4
 
-Test beta (GitHub branch `1.4beta4`; continues 1.4beta3).
+What is new against 1.3 (tested in the betas `1.4beta1` … `1.4beta4`).
 
 ### Main Features
 
@@ -75,6 +75,12 @@ Test beta (GitHub branch `1.4beta4`; continues 1.4beta3).
 - **COMPOSITE DECODER tab** (COD key; in layout A in DECODE): the decoders of all VFOs joined, a page per kind in the
   tree of the DECODERS categories. ADS-B and ISM are placeholders for now; `static/cod.js` holds the template for
   contributors' pages. The COMPOSITE tab is renamed **COMPOSITE MAP**. No cost while the tab is closed.
+- **The VFO window behind the glass** has one even brightness: the whole window dimmed by one factor (0.9), the white
+  digits, the name of the memory / band and the VFO tag set to the same brightness as the green ones (they all measure
+  the same on the screen).
+- **Tooltip of the VFO keys A–H:** the VFO with its name and state (selected, squelch open, transmitting, paused,
+  offline or the error), frequency · mode · filter, the memory or band, the gain (AGC+ / RF dB) and REC, the decoders
+  that run. Updated live with the VFO windows, from what the page already has.
 
 #### Performance
 
@@ -103,6 +109,14 @@ Test beta (GitHub branch `1.4beta4`; continues 1.4beta3).
 - **Zoom 32×** takes its points from the finer FFT (65536 points, 23 Hz per point at 1.536 MS/s) as 64× did: 2048
   real points instead of the 47 Hz points doubled. At 32× and 64× the waterfall has 3 rows per block (~35 per second)
   instead of 4. Cost: +~1.5 % of one core per VFO (benchmark), only while the zoom is 32× or 64×.
+- **3D SPECTRUM glides with the waterfall:** the history moves back with every waterfall line, by parts of a row,
+  instead of a whole row every few events (it jumped irregularly while the waterfall below ran smoothly). One draw a
+  waterfall line, measured ~0.1 ms of the main thread each (~0.4 % of one core).
+- **Hover line:** while the frequency bubble under the mouse is shown, a line marks that frequency over the whole
+  waterfall and up through the spectrum, straight in 2D, along the surface to its back edge in the 3D SPECTRUM. Its
+  colour in WATERFALL SETTINGS › Hover line (↺ = green), kept in the browser (`static/hoverline.js`). Nothing runs while
+  no bubble is shown.
+- **The passband** of the filter on the spectrum and waterfall is more transparent (fill 9 % / 5 %, edges 60 %).
 
 #### Transceiver (FT-897)
 
@@ -134,6 +148,37 @@ Test beta (GitHub branch `1.4beta4`; continues 1.4beta3).
   1 ms peak before the pre-emphasis: one DEXP threshold for all three modes (FM within ~3 dB of USB).
 - **MIC TX AUDIO without tooltips:** the explanation of every control is in the **i** bubble of the block's title
   (long bubbles scroll).
+- **PWR on the S-meter while transmitting:** the needle or bar of every S-meter style (also the phone page and the PWR
+  row of the VFO window) shows the output power in watts on a printed W scale (0–100 W), the reading under the S-meter
+  `PWR 60 W · PO 7 / 15`. The radio's PO meter (CAT, 0–15) turned into watts with a table measured on the real radio
+  (FT8 TUNE, 40 m): PO 2 = 5 W, 3 = 10, 4 = 20, 6 = 40, 7 = 60, 9 = 80, 10 = 100 W (5 and 8 in between). The PO meter
+  is coarse (whole steps), so the needle moves in steps; other bands may differ a little. No measurable cost (a table
+  look-up per status).
+- **MIC CHECK – the whole microphone chain from 20 s of speech** (SETTINGS › FT-897, `miccheck.py`, `micsetup.py`):
+  speak 20 s as on the air (nothing is transmitted) and RADIMCOM sets MIC TX AUDIO for the most of the radio's power
+  on SSB. The microphone's long-term spectrum against the standard speech spectrum (ANSI S3.5-1997) gives an EQ kept
+  per microphone (five peaking bands, shown as vertical faders, adjustable) and the Mic level; then the recording runs
+  through the real MIC TX chain with each Comp × Clip (USB / LSB) and FM Comp: the most talk power with distortion
+  SDR ≥ 15 dB and the room's noise ≥ 20 dB under the speech (FM: the speech 14 dB under the peak deviation). Treble
+  +6 (SSB) / 0 (FM); the voice band: High at the radio's upper edge from BW TEST, Low 200 Hz (300 with mains hum), and
+  the LSB shift centred again. Measured on a real voice: Comp 6, Clip 6 dB, +11.5 dB talk power against no processing.
+  A clipping microphone is lowered in Windows by the check itself (`winmic.py`, Core Audio, page on this PC) and the
+  20 s start again. ▶ MIC / ▶ USB / ▶ LSB / ▶ FM play the recording as it came and as receivers hear it (USB / LSB
+  through the radio's passband measured by BW TEST, LSB at the shift − f as on the air). APPLY sets it all. No factory
+  radio or SDR program was found doing this. Cost: ~0.9 % of one core for the 20 s and ~1.3 MB, then once ~8 s of one
+  core (53 runs of 10 s) and < 5 MB; the EQ while transmitting ~0.1 % of one core (0.055 ms per 50 ms block).
+- **BW TEST – the radio's TX passband** (SETTINGS › FT-897, `bwtest.py`): the radio transmits a sweep 100–3300 Hz for
+  ~4 s (at most 4.5 s) on a free frequency into a dummy load at low power, another VFO receives it (raw IQ in RAM) and
+  draws the passband from 0 dB. It sets the LSB shift of MIC TX (the voice band centred), the FT8 TX range (signal
+  inside the −3 dB edges, chosen by itself 100 Hz inside) and lowers MIC TX's High to the upper edge; saved in
+  `data\bwtest.json`, every VFO applies it at its start. Refused when the channel is busy (a signal 12 dB over its
+  floor) and not applied when the receiver was overloaded (it clipped over 100 ppm more during the sweep). Measured on
+  the FT-897's DATA input: flat 100–2750 Hz. Cost: nothing while idle; a test ~25 MB of IQ for ~6 s and ~1.3 s of one
+  core once.
+- **From the measured passband:** LSB shift 2900 Hz (was 3000), FT8 TX 200–2650 Hz (chosen by itself 200–2550) until a
+  BW TEST is made. **Treble** is a presence peak at 2.2 kHz (was a shelf), so the voice keeps its body.
+- **FM has its own Comp and Treble** (FM Comp, FM Treble in MIC TX AUDIO): FM has no talk power to win, a steady
+  deviation; USB / LSB keep Comp / Clip / Treble.
 
 #### Settings
 
@@ -172,6 +217,18 @@ Test beta (GitHub branch `1.4beta4`; continues 1.4beta3).
   night), **FIREBALL** under −4 mag; a satellite: its name, EL / AZ, distance; an aircraft: flight, FL, type,
   distance. Kinds METEORS / SAT / PLANE chosen there; a click on a bubble opens the detail on HISTORY. Built only
   when the echoes change, moved with the waterfall by one transform: no measurable CPU.
+- **The maps of FT8, WSPR and HFDL as a globe:** the Earth turned with the mouse (drag) and zoomed with the wheel,
+  with day, night and the gray line (sun 0 to −6°, darker to −18°) of this moment, sharp coasts and borders when zoomed
+  in, the WW locator fields with GRID (FT8, WSPR). A click opens the popup of a mark and draws the great circle from
+  the QTH with the distance and azimuth; a row of the list turns the globe to it. FT8: WE HEARD / HEARD US as before
+  (double click calls the station). WSPR: the stations with our SNR chip. HFDL: the aircraft turned to their heading
+  with the track of their positions, the ground stations green when heard (their name under the mouse). WebGL2; the map
+  tiles are no longer downloaded (the precipitation radar and the □ map in a new tab are not shown on the globe).
+  Measured: one redraw 0.1–0.5 ms (~3.5 ms zoomed in with the coasts), only on a change, nothing while the tab is
+  hidden; ~11 MB of graphics memory for each globe opened (the Earth texture, 2048 × 1024 with mipmaps).
+- **SETTINGS › FR24 RECEIVER is now SETTINGS › ADS-B RECEIVER**, in the page, the tooltips and the docs: it takes any
+  local ADS-B receiver with a BaseStation stream (TCP 30003), a Flightradar24 box or a Raspberry Pi with dump1090 /
+  readsb. The short tags FR24 (COMPOSITE source, ADS-B checkbox) stay. Only the name; no cost.
 
 #### HAMLOG
 
@@ -199,22 +256,6 @@ Test beta (GitHub branch `1.4beta4`; continues 1.4beta3).
   step: the sound −10 dB → ±0.1 dB (USB), AM −12.6 → −1.3 dB, with DNR −1.7 dB in one 10 ms window. Live steps of AGC+
   are found (e.g. 28.0 → 29.7 dB measured +2.2 dB). Cost: 0.18 % of one core per VFO while AGC+ runs in AM / SSB / CW,
   nothing otherwise.
-
-#### Fixes
-
-- SETTINGS › RADIMCOM: the AGC+ block of the scheme was empty (its on / off and headroom were lost in the code); it
-  shows them again.
-- Waterfall: an error while drawing one row stopped its drawing queue for good, so the waterfall froze on every tab
-  until the page was reloaded; the queue now goes on.
-
-## Ver. 1.4beta3
-
-Test beta (GitHub branch `1.4beta3`; continues 1.4beta2).
-
-### Changes
-
-#### Audio
-
 - **While transmitting only the transmitting VFO is silent:** the VFO with PTT held (or reporting TX) goes quiet in
   the page, as MAIN or as CUE; the other VFOs play on and the main MUTE is no longer lit (it was: all VFOs silent).
   With a microphone near the speakers the other receivers can feed our signal back: use headphones. No cost.
@@ -223,55 +264,17 @@ Test beta (GitHub branch `1.4beta3`; continues 1.4beta2).
   name, unit and value, the mouse wheel steps them; a sentence under them says what the values do. In AUTO they are
   locked and show what AUTO uses now. The curve only shows the result (it was dragged, and HOLD could be changed only
   with the wheel over a small number). No cost.
-
-#### Transceiver (FT-897)
-
-- **PWR on the S-meter while transmitting:** the needle or bar of every S-meter style (also the phone page and the PWR
-  row of the VFO window) shows the output power in watts on a printed W scale (0–100 W), the reading under the S-meter
-  `PWR 60 W · PO 7 / 15`. The radio's PO meter (CAT, 0–15) turned into watts with a table measured on the real radio
-  (FT8 TUNE, 40 m): PO 2 = 5 W, 3 = 10, 4 = 20, 6 = 40, 7 = 60, 9 = 80, 10 = 100 W (5 and 8 in between). The PO meter
-  is coarse (whole steps), so the needle moves in steps; other bands may differ a little. No measurable cost (a table
-  look-up per status).
-- **MIC CHECK – the whole microphone chain from 20 s of speech** (SETTINGS › FT-897, `miccheck.py`, `micsetup.py`):
-  speak 20 s as on the air (nothing is transmitted) and RADIMCOM sets MIC TX AUDIO for the most of the radio's power
-  on SSB. The microphone's long-term spectrum against the standard speech spectrum (ANSI S3.5-1997) gives an EQ kept
-  per microphone (five peaking bands, shown as vertical faders, adjustable) and the Mic level; then the recording runs
-  through the real MIC TX chain with each Comp × Clip (USB / LSB) and FM Comp: the most talk power with distortion
-  SDR ≥ 15 dB and the room's noise ≥ 20 dB under the speech (FM: the speech 14 dB under the peak deviation). Treble
-  +6 (SSB) / 0 (FM); the voice band: High at the radio's upper edge from BW TEST, Low 200 Hz (300 with mains hum), and
-  the LSB shift centred again. Measured on a real voice: Comp 6, Clip 6 dB, +11.5 dB talk power against no processing.
-  A clipping microphone is lowered in Windows by the check itself (`winmic.py`, Core Audio, page on this PC) and the
-  20 s start again. ▶ MIC / ▶ USB / ▶ LSB / ▶ FM play the recording as it came and as receivers hear it (USB / LSB
-  through the radio's passband measured by BW TEST, LSB at the shift − f as on the air). APPLY sets it all. No factory
-  radio or SDR program was found doing this. Cost: ~0.9 % of one core for the 20 s and ~1.3 MB, then once ~8 s of one
-  core (53 runs of 10 s) and < 5 MB; the EQ while transmitting ~0.1 % of one core (0.055 ms per 50 ms block).
-- **BW TEST – the radio's TX passband** (SETTINGS › FT-897, `bwtest.py`): the radio transmits a sweep 100–3300 Hz for
-  ~4 s (at most 4.5 s) on a free frequency into a dummy load at low power, another VFO receives it (raw IQ in RAM) and
-  draws the passband from 0 dB. It sets the LSB shift of MIC TX (the voice band centred), the FT8 TX range (signal
-  inside the −3 dB edges, chosen by itself 100 Hz inside) and lowers MIC TX's High to the upper edge; saved in
-  `data\bwtest.json`, every VFO applies it at its start. Refused when the channel is busy (a signal 12 dB over its
-  floor) and not applied when the receiver was overloaded (it clipped over 100 ppm more during the sweep). Measured on
-  the FT-897's DATA input: flat 100–2750 Hz. Cost: nothing while idle; a test ~25 MB of IQ for ~6 s and ~1.3 s of one
-  core once.
-- **From the measured passband:** LSB shift 2900 Hz (was 3000), FT8 TX 200–2650 Hz (chosen by itself 200–2550) until a
-  BW TEST is made. **Treble** is a presence peak at 2.2 kHz (was a shelf), so the voice keeps its body.
-- **FM has its own Comp and Treble** (FM Comp, FM Treble in MIC TX AUDIO): FM has no talk power to win, a steady
-  deviation; USB / LSB keep Comp / Clip / Treble.
-
-#### Decoders
-
-- **The maps of FT8, WSPR and HFDL as a globe:** the Earth turned with the mouse (drag) and zoomed with the wheel,
-  with day, night and the gray line (sun 0 to −6°, darker to −18°) of this moment, sharp coasts and borders when zoomed
-  in, the WW locator fields with GRID (FT8, WSPR). A click opens the popup of a mark and draws the great circle from
-  the QTH with the distance and azimuth; a row of the list turns the globe to it. FT8: WE HEARD / HEARD US as before
-  (double click calls the station). WSPR: the stations with our SNR chip. HFDL: the aircraft turned to their heading
-  with the track of their positions, the ground stations green when heard (their name under the mouse). WebGL2; the map
-  tiles are no longer downloaded (the precipitation radar and the □ map in a new tab are not shown on the globe).
-  Measured: one redraw 0.1–0.5 ms (~3.5 ms zoomed in with the coasts), only on a change, nothing while the tab is
-  hidden; ~11 MB of graphics memory for each globe opened (the Earth texture, 2048 × 1024 with mipmaps).
-- **SETTINGS › FR24 RECEIVER is now SETTINGS › ADS-B RECEIVER**, in the page, the tooltips and the docs: it takes any
-  local ADS-B receiver with a BaseStation stream (TCP 30003), a Flightradar24 box or a Raspberry Pi with dump1090 /
-  readsb. The short tags FR24 (COMPOSITE source, ADS-B checkbox) stay. Only the name; no cost.
+- **NF card in SETTINGS › VFO › AUDIO:** the automatic notch now has settings: *Level* 6–30 dB (how far a tone must
+  stand above its neighbourhood to be cut, default 15) and *Response* 0.3–3 s (how long it is averaged, default 1),
+  DEFAULT, and *Now* with the number of tones cut. Per VFO, also used by RETRO and MULTIWATCH. NF itself still
+  ~6 % of one core per VFO while on; the settings add nothing measurable.
+- **AF groups in the NEW RC head:** under TX CONTROL the master column opens small groups, stacked in the order they
+  were opened and closed by their red ×: **AF SETTINGS** (right click on HPF / LPF: the passband as a graph, drag an
+  edge or turn the wheel), **AF FFT** (the new AFFT key of AUDIO: the audio spectrum of the active VFO), **DNR** (right
+  click: algorithm, level, the noise taken out now) and **NTH** (right click: EXP / AUTO / FAST / LIM and the
+  expander's curve, drag for sensitivity and depth). When the column is full, a short note says so instead. The AUDIO
+  keys have their own colour (#ff8a65); NF left the VFO block (it stays in AUDIO and in its card). Nothing runs while
+  closed; AF FFT ~0.2 % of one core in the page while open.
 
 #### MQTT and weather
 
@@ -295,6 +298,10 @@ Test beta (GitHub branch `1.4beta3`; continues 1.4beta2).
 
 #### Look
 
+RADIMCOM grew step by step: new functions kept coming and the interface was getting hard to find one's way in. The
+new head and the trees in SETTINGS and the other tabs are the answer to that, one of the steps towards a clearer and
+more pleasant UI.
+
 - **Keys in the tabs as the keys of the NEW RC head:** the legend 700 10 px everywhere (was 11–12 px), raised (3D);
   a lit key has its frame and legend lit in its colour with a glow, no longer pressed in with a line at the bottom.
   FT8 TX keys: red = they transmit (ENABLE TX, CQ, CQ DX, AUTO CQ, TUNE, HUNT; HALT red legend), amber = how TX works
@@ -310,63 +317,6 @@ Test beta (GitHub branch `1.4beta3`; continues 1.4beta2).
   the PROP / DX keys, smaller than the logo, muted as if behind glass. Empty line while no callsign is set. No cost (drawn once per change).
 - **DX key keeps the shown tab:** switching DX on adds the DX CLUSTER tab and loads the spots, but the waterfall (or
   the tab shown) stays open; DX CLUSTER is opened with its tab. No cost.
-
-#### Station
-
-- **SETTINGS › STATION – one place for the station:** callsign, operator name, QTH (place), locator, latitude,
-  longitude, altitude and antenna on one page (`station.py`, `data\station.json`, the same on all VFOs), in three
-  blocks: OPERATOR, LOCATION · QTH (with CHOOSE ON MAP) and USED BY (what takes each value), one SAVE. Every part of
-  RADIMCOM takes them from here: the logo, FT8 TX and HUNT, PSK Reporter and WSPRnet, HAMLOG, the SpyServer directory,
-  the satellites, maps, distances and the weather. Made at the first start from the files of the older version (the
-  location of `location.json`, the callsign and antenna of `spotting.json`), nothing to enter again. The LOCATION page
-  of GENERAL is gone; SPOTS keeps only the two networks and shows the callsign it uses. Part of the BACKUP (Station).
-  The operator name and QTH are only kept for now. No measurable cost: no thread, the file is read again only when it
-  changes (one file check per read), a few kB.
-- **SETTINGS › RADIMCOM:** the overview with the live scheme of the receiver, called STATION until now.
-
-### Fixes
-
-- **PTT with MIC armed sent an empty carrier (0 W modulation)** when the page had no microphone open: PTT now opens
-  the microphone first (waits up to 3 s) and, when it cannot, releases PTT with "MIC: no microphone on this page".
-- **MIC was disarmed by another page in the middle of a QSO** ("MIC: MIC TX is not armed", the voice stopped going
-  out): MIC is armed for the whole station, and every open RADIMCOM page (a second window, the phone page, another
-  PC) then tried to open its own microphone and, when that failed, disarmed MIC for all. Now only the page whose MIC
-  key armed it opens the microphone (also after a reload); the others show MIC armed ("armed by another RADIMCOM
-  page") and a microphone that fails there only shows its error. MIC is disarmed only by a click on MIC (on any page).
-  No cost.
-
-## Ver. 1.4beta2
-
-Test beta (GitHub branch `1.4beta2`; continues 1.4beta1).
-
-### Changes
-
-#### Audio
-
-- **NF card in SETTINGS › VFO › AUDIO:** the automatic notch now has settings: *Level* 6–30 dB (how far a tone must
-  stand above its neighbourhood to be cut, default 15) and *Response* 0.3–3 s (how long it is averaged, default 1),
-  DEFAULT, and *Now* with the number of tones cut. Per VFO, also used by RETRO and MULTIWATCH. NF itself still
-  ~6 % of one core per VFO while on; the settings add nothing measurable.
-- **AF groups in the NEW RC head:** under TX CONTROL the master column opens small groups, stacked in the order they
-  were opened and closed by their red ×: **AF SETTINGS** (right click on HPF / LPF: the passband as a graph, drag an
-  edge or turn the wheel), **AF FFT** (the new AFFT key of AUDIO: the audio spectrum of the active VFO), **DNR** (right
-  click: algorithm, level, the noise taken out now) and **NTH** (right click: EXP / AUTO / FAST / LIM and the
-  expander's curve, drag for sensitivity and depth). When the column is full, a short note says so instead. The AUDIO
-  keys have their own colour (#ff8a65); NF left the VFO block (it stays in AUDIO and in its card). Nothing runs while
-  closed; AF FFT ~0.2 % of one core in the page while open.
-
-#### Receiver
-
-- **SP LEARN sets the band-stops too:** after learning the lines it measures them in the same averaged spectrum and
-  sets *Width* (the core of a line plus 300 Hz of drift each side), *Edge* (its foot down to 3 dB over the noise),
-  *Depth* (its height + 3 dB) and *Shift* 0. Runs once at the end of LEARN, no cost while receiving.
-
-#### Look
-
-RADIMCOM grew step by step: new functions kept coming and the interface was getting hard to find one's way in. The
-new head and the trees in SETTINGS and the other tabs are the answer to that, one of the steps towards a clearer and
-more pleasant UI.
-
 - **NEW RC / OLD RC:** the new head (layout B) is now the default, named **NEW RC** in SETTINGS › GENERAL › SKINS;
   the original head stays as **OLD RC** and is remembered in the browser when chosen.
 - **SETTINGS as a tree:** a tree on the left in the STATION style, category › page › sub-page (VFO with its keys A–H,
@@ -384,16 +334,24 @@ more pleasant UI.
   with the list).
 - **A recording VFO:** its VFO key has a red frame and blinks red while it writes, in both heads.
 
-### Fixes
+#### Station
 
-- The ISM charts: the legend shows the colours of the lines.
-- SETTINGS › VFO › AUDIO: the wire of the block diagram no longer runs out of the panel on the right.
+- **SETTINGS › STATION – one place for the station:** callsign, operator name, QTH (place), locator, latitude,
+  longitude, altitude and antenna on one page (`station.py`, `data\station.json`, the same on all VFOs), in three
+  blocks: OPERATOR, LOCATION · QTH (with CHOOSE ON MAP) and USED BY (what takes each value), one SAVE. Every part of
+  RADIMCOM takes them from here: the logo, FT8 TX and HUNT, PSK Reporter and WSPRnet, HAMLOG, the SpyServer directory,
+  the satellites, maps, distances and the weather. Made at the first start from the files of the older version (the
+  location of `location.json`, the callsign and antenna of `spotting.json`), nothing to enter again. The LOCATION page
+  of GENERAL is gone; SPOTS keeps only the two networks and shows the callsign it uses. Part of the BACKUP (Station).
+  The operator name and QTH are only kept for now. No measurable cost: no thread, the file is read again only when it
+  changes (one file check per read), a few kB.
+- **SETTINGS › RADIMCOM:** the overview with the live scheme of the receiver, called STATION until now.
 
-## Ver. 1.4beta1
+#### Receiver
 
-Test beta (GitHub branch `1.4beta1`; continues 1.3).
-
-### Changes
+- **SP LEARN sets the band-stops too:** after learning the lines it measures them in the same averaged spectrum and
+  sets *Width* (the core of a line plus 300 Hz of drift each side), *Edge* (its foot down to 3 dB over the noise),
+  *Depth* (its height + 3 dB) and *Shift* 0. Runs once at the end of LEARN, no cost while receiving.
 
 #### SATELLITES
 
@@ -408,26 +366,6 @@ Test beta (GitHub branch `1.4beta1`; continues 1.3).
   how far the antenna is off), LOS, the satellite count of the orbital elements and the count of the chosen satellites.
   Cut satellite names in SETUP have the whole name in their tooltip.
 
-#### Spectrum and waterfall
-
-- **3D SPECTRUM glides with the waterfall:** the history moves back with every waterfall line, by parts of a row,
-  instead of a whole row every few events (it jumped irregularly while the waterfall below ran smoothly). One draw a
-  waterfall line, measured ~0.1 ms of the main thread each (~0.4 % of one core).
-- **Hover line:** while the frequency bubble under the mouse is shown, a line marks that frequency over the whole
-  waterfall and up through the spectrum, straight in 2D, along the surface to its back edge in the 3D SPECTRUM. Its
-  colour in WATERFALL SETTINGS › Hover line (↺ = green), kept in the browser (`static/hoverline.js`). Nothing runs while
-  no bubble is shown.
-- **The passband** of the filter on the spectrum and waterfall is more transparent (fill 9 % / 5 %, edges 60 %).
-
-#### Layout B
-
-- **The VFO window behind the glass** has one even brightness: the whole window dimmed by one factor (0.9), the white
-  digits, the name of the memory / band and the VFO tag set to the same brightness as the green ones (they all measure
-  the same on the screen).
-- **Tooltip of the VFO keys A–H:** the VFO with its name and state (selected, squelch open, transmitting, paused,
-  offline or the error), frequency · mode · filter, the memory or band, the gain (AGC+ / RF dB) and REC, the decoders
-  that run. Updated live with the VFO windows, from what the page already has.
-
 #### Other
 
 - **SETTINGS › SDR SOURCES:** a VFO whose server runs but whose dongle fails shows a red **ERROR** (the error in the
@@ -436,6 +374,23 @@ Test beta (GitHub branch `1.4beta1`; continues 1.3).
   waits (layout A and B); the message itself and OK are as before.
 - **GRAVES ON tunes to GRAVES:** switched on while the VFO is elsewhere, it does what TUNE does (a VFO that reaches
   143 MHz, USB 143.049 MHz) and then switches GRAVES on.
+
+### Fixes
+
+- SETTINGS › RADIMCOM: the AGC+ block of the scheme was empty (its on / off and headroom were lost in the code); it
+  shows them again.
+- Waterfall: an error while drawing one row stopped its drawing queue for good, so the waterfall froze on every tab
+  until the page was reloaded; the queue now goes on.
+- **PTT with MIC armed sent an empty carrier (0 W modulation)** when the page had no microphone open: PTT now opens
+  the microphone first (waits up to 3 s) and, when it cannot, releases PTT with "MIC: no microphone on this page".
+- **MIC was disarmed by another page in the middle of a QSO** ("MIC: MIC TX is not armed", the voice stopped going
+  out): MIC is armed for the whole station, and every open RADIMCOM page (a second window, the phone page, another
+  PC) then tried to open its own microphone and, when that failed, disarmed MIC for all. Now only the page whose MIC
+  key armed it opens the microphone (also after a reload); the others show MIC armed ("armed by another RADIMCOM
+  page") and a microphone that fails there only shows its error. MIC is disarmed only by a click on MIC (on any page).
+  No cost.
+- The ISM charts: the legend shows the colours of the lines.
+- SETTINGS › VFO › AUDIO: the wire of the block diagram no longer runs out of the panel on the right.
 
 ## Ver. 1.3
 
