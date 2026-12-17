@@ -1574,7 +1574,9 @@ class MeteorCounter:
                 else:
                     scope.append([round(k * b, 2), v])
                     last_k = k
-        last60 = sum(1 for e in events if e["kind"] in ("under", "over") and now - e["ts"] < 3600)
+        hist = getattr(self, "hist", None)          # meteor_hist.py: the last 48 hours, also over a restart
+        last60 = (hist.meteors_since(now - 3600) if hist else
+                  sum(1 for e in events if e["kind"] in ("under", "over") and now - e["ts"] < 3600))
         today = days.get(hh[-1][:10], [0, 0, 0.0])
         return {"enabled": self.enabled, "status": self.status, "error": self.error, "threshold_db": self.threshold_db,
                 "head": self.head, "head_hz": self.head_hz, "air": self.air, "rx_offset": round(self.rx_offset(), 1),

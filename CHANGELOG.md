@@ -118,6 +118,8 @@ Test beta (GitHub branch `1.4beta4`; continues 1.4beta3).
   per 15 minutes over the last day (underdense / overdense, the sum and the rate in the title), from the HISTORY
   archive; the time before the archive started is shaded "no data". Over the 48-hour and the year charts (2 × 2).
   Fetched every 10 s only while STATS is shown, ~10 ms per request (measured, with HTTP), nothing else.
+- **GRAVES 60 MIN** counts from the HISTORY archive: right also after a server restart (it counted only the echoes in
+  memory since the start, fewer than HOUR).
 - **GRAVES**: no tooltip over the waterfall and its chart any more; what they show (and the THR mouse wheel) is in
   the **i** panel, which also explains HISTORY and STATS now.
 - **GRAVES › BUBBLES** (SETTINGS › BUBBLES under RECEIVER; `static/mtbubble.js`): info bubbles on the LIVE waterfall

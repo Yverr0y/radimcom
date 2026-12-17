@@ -72,6 +72,11 @@ class HistTest(unittest.TestCase):
             self.assertEqual(sum(r["over"]), 10)
             self.assertLessEqual(r["t0"], NOW - 3600 + 60)
             self.assertAlmostEqual(r["since"], NOW - 120 * 29 - 5, places=1)
+            # 60 MIN: the archived ones and those only in memory, the plane not
+            c.events.append(echo(NOW - 20))
+            self.assertEqual(a.meteors_since(NOW - 3600), 31)
+            # the two younger than ARCHIVE_AFTER_S were only in memory: lost by the restart
+            self.assertEqual(mh.Archive(FakeCounter(), "C", root=d).meteors_since(NOW - 3600), 28)
 
     def test_no_double(self):
         with tempfile.TemporaryDirectory() as d:

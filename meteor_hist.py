@@ -199,6 +199,27 @@ class Archive:
         except OSError:
             return None
 
+    def meteors_since(self, t):
+        """Meteor echoes (underdense, overdense) from t on: the archived ones and those in memory not archived yet
+        (the 60 MIN count of the page, right also after a restart). Only the newest part of the index is walked."""
+        self._load()
+        seen, n = set(), 0
+        with self.lock:
+            for k in reversed(self.index):          # about in time order; a satellite can be written minutes late
+                if k < t - 3600:
+                    break
+                if k >= t:
+                    seen.add(k)
+                    n += self.index[k].get("kind") in ("under", "over")
+        with self.counter.lock:
+            mem = list(self.counter.events)
+        for e in mem:
+            k = round(float(e["ts"]), 2)
+            if k >= t and k not in seen and e.get("kind") in ("under", "over"):
+                seen.add(k)
+                n += 1
+        return n
+
     def page(self, page=0, n=PAGE_N, kind="all", min_snr=0.0, now=None):
         """One page of the echoes of the last keep_h hours, newest first: the archived ones and those in memory not
         archived yet -> {"events", "page", "pages", "total", "n", "hours"}."""
