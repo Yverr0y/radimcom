@@ -128,7 +128,6 @@ Up to four SDRs at once, each assigned to a VFO by its serial number; one dongle
 - **Remote RTL-SDR dongles over the network (rtl_tcp)**, e.g. several dongles on a Raspberry Pi, with an install script for the server and a SETTINGS › RTL_TCP SERVER page (link, CPU, power, dongles, restart, update); *by Brano*.
 - **Network sources:** rtl_tcp dongles and **Airspy SpyServers** (also picked from the public Airspy directory; a click on the network icon pauses a SpyServer VFO). → [Configuration](docs/configuration.md#network-sources-rtl_tcp-and-spyserver)
 - **SpyServer server:** each VFO shares its dongle with SDR#, SDR++ or SDR Console, optionally listed in the Airspy directory. → [SpyServer server](docs/configuration.md#spyserver-server-sharing-a-vfo)
-- **Yaesu FT-897:** follows a VFO over CAT; PTT with a HIGH SWR guard, voice from the page's microphone (MIC, also over HTTPS from another PC) set up by one 20 s **MIC CHECK** for the most SSB power, TUNE and **FT8 transmitting like WSJT-X** (auto-sequence, WSJT-X SNR and waterfall, **HUNT** for the stations new for the log); repeater shift, CTCSS / DCS and frequency correction made by RADIMCOM; satellite uplink at PTT. → [Yaesu FT-897](docs/ft897.md)
 - **HAMLOG (LOG key):** one station log for every QSO (FT8 by itself, typed-in QSOs, imports of Swisslog, N1MM, WSJT-X…), ADIF export, QRZ.com lookup, QSL from LoTW / eQSL / QRZ.com, eQSL AUTO UPLOAD, DX cluster spot. → [HAMLOG](docs/hamlog.md)
 - **Mobile page (/m):** one VFO with a narrow waterfall and MP3 audio for a phone, ~1/10 of the data. → [Mobile page](docs/mobile.md)
 - **DX cluster (DX key):** the spots of the last 30 minutes by HF / VHF / UHF, a click tunes the VFO, marks in the spectrum.
@@ -141,6 +140,39 @@ Up to four SDRs at once, each assigned to a VFO by its serial number; one dongle
 - **Rotor control map:** click a place or a memory channel with a location (LAT / LON) and the rotor turns there; channels shown by their MEMORIES groups; beam sector on the map turns with the antenna; page SETTINGS connects the SAT tracker, memory recall, the map, the SONDE tracker or GRAVES to the rotor and holds the rotor controller. → [Rotor control](docs/satellites.md#rotor-control-map)
 - **Scanner** (SCAN tab): memories, a frequency range or the FM broadcast band (FM BCAST, centred on each station) (all 2280 airband 8.33 kHz channels in ~4 s per pass at 1.536 MS/s), all channels in the band of the dongle checked at once from the spectrum; own squelch / ASQ / priority per channel, SKIP, LOCKOUT, carrier lockout, activity log with MP3 recordings, search & store, occupancy heatmap. → [SCAN](docs/controls.md#scan)
 - **MP3 recording** (REC / REC SQ, also DAB) with a RECORDINGS tab to play the files in the browser, **REC IQ** of the whole band of the dongle to WAV (SDR# style), daily decoder logs, **HTTP API**, optional **TX with LimeSDR**. → [Configuration](docs/configuration.md)
+
+### Transmitter
+
+RADIMCOM also transmits, through a transceiver connected to the PC. Tested so far with the **Yaesu FT-897**:
+
+- **Receiving:** the receive signal is taken out of the FT-897 after its filters (an IF tap at the first IF, 68.33 MHz,
+  with a small MAR-3 amplifier) and fed into RADIMCOM by an RTL-SDR dongle, so the VFO shows the band of the radio's
+  own antenna, with the waterfall, the audio chain and all the decoders.
+- **Transmitting:** RADIMCOM makes everything that goes out (the audio, the CTCSS / DCS sub-tone, the repeater shift,
+  the frequency correction) and sends the audio from a sound card into the radio's rear **DATA** input; the radio is
+  only a plain transmitter.
+- **Control over CAT** (through the MIC jack): the radio follows one VFO; PTT, the TX status, the power meter and
+  HIGH SWR are read back from it. PTT is off by default and keys only inside the allowed TX bands.
+
+Transmitting functions:
+
+- **PTT key and SPACE**, with a **HIGH SWR guard** (TX off within 0.25 s, blocked until confirmed) and the output power
+  in watts on the S-meter.
+- **Voice from the page's microphone (MIC)**, also from another PC over HTTPS: mic EQ, compressor, clipper, treble,
+  **DEXP** (quiet in the pauses) and **MIC NR** (spectral noise reduction of the room's noise, DNR / NR4), FM
+  pre-emphasis and CTCSS / DCS; **MIC CHECK** sets the whole chain from 20 s of speech for the most SSB power,
+  **BW TEST** measures the radio's TX passband.
+- **TX MON:** listen to exactly what goes into the radio, after all the processing.
+- **DVK – digital voice keyer:** recorded messages, also in a LOOP (CQ).
+- **FT8 transmitting like WSJT-X:** auto-sequence, auto answer and **HUNT** for the stations new for the log.
+- **CW TX (experimental):** typed text sent as Morse, 5–45 WPM.
+- **CONTEST log** with F-key messages, Cabrillo / EDI export; every QSO also in HAMLOG.
+- **TUNE** for the antenna tuner, and the **satellite uplink** at PTT.
+
+Transmitting is your responsibility; DVK, CW TX, the contest F-keys and MIC NR are not tried on the air yet.
+→ [Yaesu FT-897](docs/ft897.md) · [HAMLOG](docs/hamlog.md)
+
+Also optional: TX with a **LimeSDR Mini** (off by default). → [Configuration](docs/configuration.md)
 
 ### User interface
 
