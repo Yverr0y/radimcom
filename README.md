@@ -191,24 +191,14 @@ The complete feature list: [docs/features.md](docs/features.md).
 
 | | |
 |---|---|
-| ![QRM: the local interference subtracted with the help of a second receiver](docs/images/qrm.png) | ![GRAVES meteor echoes: STATS of the last hour and the last day](docs/images/graves_stats.png) |
-| [QRM remover](docs/qrm.md) | GRAVES meteor statistics |
-| ![PROP tab: space weather, bands and propagation](docs/images/prop.png) | ![DX cluster spots](docs/images/dx_cluster.png) |
-| PROP / space weather | DX cluster |
-| ![COMPOSITE map with the targets decoded by the station](docs/images/composite.png) | ![SATELLITES › MAP with footprints and ground tracks](docs/images/satellites_map.png) |
-| COMPOSITE map | Satellites |
-| ![SETTINGS › RADIMCOM: overview of the whole station in blocks](docs/images/settings_radimcom.png) | ![FT-897 MIC TX AUDIO settings with DEXP and MIC NR](docs/images/ft897_mic_audio.png) |
-| SETTINGS › RADIMCOM | FT-897 microphone audio |
-| ![CALENDAR › CONTESTS for the next 12 months](docs/images/calendar_contests.png) | ![CALENDAR › METEORS: showers, peaks and radiant altitude at the station](docs/images/calendar_meteors.png) |
-| Contest calendar | Meteor shower calendar |
-| ![WFM broadcast with stereo and RDS](docs/images/fm_with_rds.png) | ![DAB+ card with station list, slideshow and DLS text](docs/images/dab_decoder.png) |
-| WFM with stereo and RDS | DAB+ |
-| ![Satellite map with footprints and a ground track](docs/images/sat_map.png) | ![VDL2 card with ATN CPDLC and ACARS messages](docs/images/decoders_vdl2.png) |
-| Satellite map | VDL2 / CPDLC |
-| ![SCAN tab: tiles MEMORY, VISIBLE BAND, RANGE and FM BCAST, and the airband channels](docs/images/scan.png) | ![Rotor control map with memory channels and the antenna beam sector](docs/images/rotor_map.png) |
-| [Scanner](docs/controls.md#scan) | [Rotor control map](docs/satellites.md#rotor-control-map) |
-| ![Memory editor with the channels of the AIR group](docs/images/memory_editor.png) | ![SETTINGS › GENERAL › SKINS with the panel finishes and RAL colours](docs/images/settings_skins.png) |
-| [Memory editor](docs/controls.md#memory-editor) | Skins |
+| ![WFM broadcast with RDS, the 3D spectrum and the FM stations of the memories as tags](docs/images/fm_with_rds.png) | ![HAMLOG: new QSO, callsign lookup, statistics, DX spot and the log](docs/images/hamlog.png) |
+| WFM with RDS and the 3D spectrum | [HAMLOG](docs/hamlog.md) |
+| ![FT8 decoder with TX keys, waterfall, decodes marked NEW CALL / GRID / BAND and the map of stations](docs/images/decoders_ft8.png) | ![WSPR decoder: the decodes of one cycle and the stations on the globe](docs/images/decoders_wspr.png) |
+| [FT8](docs/ft897.md#ft8-transmitting) | [WSPR](docs/decoders/wspr.md) |
+| ![RTTY decoder: DWD weather RTTY with the waterfall tuning indicator](docs/images/decoders_rtty.png) | ![VDL2 messages: ACARS and ATN CPDLC with the aircraft from ADS-B](docs/images/decoders_vdl2.png) |
+| RTTY | [VDL2 / CPDLC](docs/decoders/aircraft.md) |
+| ![RECORDINGS tab: folder, player, filter, IQ PLAYER and the list of recordings](docs/images/recordings.png) | ![MEMORIES › CHANNELS: the memory editor with the CB group](docs/images/memory_editor.png) |
+| [Recordings](docs/controls.md) | [Memory editor](docs/controls.md#memory-editor) |
 
 ## Security
 

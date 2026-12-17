@@ -27,108 +27,6 @@ def C(title, text, box, target):
     return {"title": title, "text": text, "box": box, "target": target}
 
 
-# ---------------------------------------------------------------- main screen
-# screenshot 1660 x 919, placed at (OX, OY)
-MAIN_OX, MAIN_OY = 420, 380
-TW = 196          # width of a box in the top row
-def top(i):       # x of the i-th box of the top row
-    return 20 + i * (TW + 13)
-BW = 290          # width of a box in the bottom row
-def bot(i):
-    return 20 + i * (BW + 22)
-RX = MAIN_OX + 1660 + 30
-
-MAIN = {
-    "name": "main",
-    "image": "0.114main.PNG",
-    "out": "main_annotated.png",
-    "size": (2500, None),
-    "origin": (MAIN_OX, MAIN_OY),
-    "title": "RADIMCOM 0.114 – main screen",
-    "subtitle": "Head with the four VFO windows, the key rows, and the lower part with the tabs (here SPECTRUM). "
-                "Details in docs/controls.md.",
-    "callouts": [
-        # --- top row: the VFO window
-        C("VFO WINDOW", "One display per receiver (VFO-A … D). The active one is faintly lit; a click on another "
-          "window selects it.", (top(0), 110, TW), (258, 18)),
-        C("TONE SQUELCH", "CTCSS tone and DCS code (TSQ-C / TSQ-D): dark = off, orange = on, lit box = the tone "
-          "is received now.", (top(1), 110, TW), (300, 77)),
-        C("INFO ROW", "RX / TX, filter width, audio HPF and LPF, ST stereo, SQL squelch state and CONV / BYPASS "
-          "of the upconverter switch.", (top(2), 110, TW), (282, 92)),
-        C("ANNUNCIATORS", "Lit functions: mode, AGC / AGC+, NF, SP, ALC, AFI, ASQ, ATU, satellite Doppler and CUE "
-          "(a click toggles CUE).", (top(3), 110, TW), (360, 107)),
-        C("RF / SQL BARS", "RF gain and squelch level: drag, click or mouse wheel – also on an inactive VFO "
-          "without switching.", (top(4), 110, TW), (262, 114, 212, 26)),
-        C("NAME", "Memory, band plan entry or satellite transponder on this frequency; a memory with its own tag "
-          "colour shows in that colour.", (top(5), 110, TW), (378, 29)),
-        C("FREQUENCY", "Click to type a new one (7100, 145.5 …). Mouse wheel over a digit tunes by that digit. "
-          "kHz below 30 MHz, MHz above; the small digits are Hz.", (top(6), 110, TW), (316, 42, 150, 34)),
-        C("SDR STATE", "USB icon: green = dongle running, blinking orange = connecting, grey = disconnected "
-          "(hover for details).", (top(7), 110, TW), (464, 30)),
-        C("DECODER MUTE", "Struck-through red speaker: a decoder (ACARS, VDL2, HFDL, AIS, ISM) has muted the audio "
-          "of this VFO.", (top(8), 110, TW), (674, 30)),
-        C("INACTIVE VFOs", "VFO-B, C, D keep receiving at the same time: live frequency, mode, level and squelch. "
-          "A green VFO label = squelch open.", (top(9), 110, TW), (712, 16, 446, 126)),
-        # --- left column
-        C("S-METER", "Signal of the active VFO in S-units and dBFS. Yellow mark = squelch level. Seven layouts in "
-          "SETTINGS › GENERAL › S-METER, S9 calibration per VFO.", (20, MAIN_OY, 370), (32, 20, 214, 86)),
-        C("CPU / MEM", "Load of the processor and memory use of the PC running RADIMCOM (amber over 70 %, "
-          "red over 90 %).", (20, None, 370), (60, 120, 172, 14)),
-        C("VFO + CUE KEYS", "VFO-A … D select the receiver (yellow LED = active, green = squelch open, red = TX). "
-          "CUE keeps that VFO audible at the CUE level while another one is selected.", (20, None, 370),
-          (256, 153, 218, 26)),
-        C("VIEW", "Hides the whole lower part with the tabs and shows it again.", (20, None, 370), (30, 198, 44, 60)),
-        C("BAND KEYS", "Bands in four groups: HF HAM, HF BROADCAST, VHF / UHF HAM, OTHER. If the band is out of "
-          "range of the active VFO, a VFO that can receive it is selected. MENU › BAND hides the row.",
-          (20, None, 370), (26, 286, 1604, 28)),
-        C("TABS", "SPECTRUM, and when switched on DECODERS, SATELLITES, MEMORIES, SCAN, RECORDINGS, SETTINGS, "
-          "ROTOR CONTROL.", (20, None, 370), (34, 337, 84, 18)),
-        C("SPECTRUM", "Live spectrum of the dongle band in dBFS. Click = tune, drag the passband = move it, drag "
-          "its edge = filter width, mouse wheel = step.", (20, None, 370), (30, 460)),
-        C("WATERFALL", "The history of the band. Drag = move the band, click = tune, hover = frequency under the "
-          "mouse.", (20, None, 370), (30, 760)),
-        C("HELP LINE", "Short help for the mouse and the arrow keys (↑ ↓ = next memory in view).",
-          (20, None, 370), (36, 890)),
-        # --- right column
-        C("CLOCK", "Local time or UTC (a click switches), the date of the same zone. The glass under it (AD) shows "
-          "errors, rotor AZ / EL, DAB now on air or RDS.", (RX, 110, 370), (1170, 20, 194, 120)),
-        C("LOGO + VERSION", "A click opens the project on GitHub. Turns red when a newer version is released.",
-          (RX, None, 370), (1428, 30, 166, 62)),
-        C("MAIN / CUE FADERS", "Volume of the active VFO (MAIN) and of the VFOs with CUE, dB scale +3 … −∞ "
-          "between them.", (RX, None, 370), (1392, 152, 64, 102)),
-        C("OUTPUT METER", "Stereo L / R level with 1 s peak hold and a round CLIP LED above each column (0 dBFS).",
-          (RX, None, 370), (1460, 152, 36, 90)),
-        C("MUTE", "Speaker key: green LED = sound on, red = muted.", (RX, None, 370), (1508, 155, 122, 24)),
-        C("REC / REC SQ", "Recording of the active VFO to MP3. REC = everything until switched off; REC SQ = only "
-          "while the squelch is open, one file per transmission.", (RX, None, 370), (1508, 207, 122, 50)),
-        C("ZOOM", "Zoom of the spectrum 1× – 32×: − / +, a click on a cell or the mouse wheel.",
-          (RX, None, 370), (1504, 358, 116, 15)),
-        C("PASSBAND LABEL", "Tuned frequency, mode and filter width. Hover = audio spectrum of the VFO (MPX in WFM, "
-          "decoded text in CW).", (RX, None, 370), (714, 393, 76, 31)),
-        C("WATERFALL SETTINGS", "Gear: colour scheme, range and offset. Bar under it: waterfall speed 1/8 – 4×.",
-          (RX, None, 370), (1596, 573, 26, 142)),
-        C("BAND PLAN", "The band of the band plan (blue bar) and the memories in view as tags above the spectrum.",
-          (RX, None, 370), (1100, 377, 520, 11)),
-        # --- bottom row: the key row
-        C("MODE", "Demodulation AM, FM, WFM, LSB, USB, CW; DAB turns on DAB / DAB+ radio, DSD digital voice "
-          "(DMR, P25, D-Star …).", (bot(0), "B", BW), (110, 198, 188, 58)),
-        C("FILTER", "Bandwidth for the current mode. Any width also by dragging the passband edge in the spectrum.",
-          (bot(1), "B", BW), (330, 198, 130, 58)),
-        C("GAIN", "AGC = automatic tuner gain. AGC+ = as high as possible without clipping the A/D (red line when "
-          "it clips).", (bot(2), "B", BW), (472, 198, 52, 58)),
-        C("STEP + ATU", "Tuning step for the wheel and the arrow keys. ATU (USB, LSB, AM) moves the tuning onto the "
-          "carrier / voice edge after a click.", (bot(3), "B", BW), (554, 198, 190, 58)),
-        C("AUDIO", "S/M stereo / mono, NF notch, SP spurs, LPF / HPF, ALC, AFI inversion, ASQ auto squelch, "
-          "TSQ-C / TSQ-D tone squelch, CUE, RECS = recordings tab.", (bot(4), "B", BW), (776, 198, 292, 58)),
-        C("DECODE", "FT8, WEFAX, CW, RTTY, SSTV, PACKET, ACARS, VDL2, HFDL, AIS, ISM – panels in the DECODERS tab.",
-          (bot(5), "B", BW), (1100, 198, 64, 58)),
-        C("TRACKING", "SAT = satellites tab (passes, map, Doppler, rotor). RCTRL = rotor control map.",
-          (bot(6), "B", BW), (1194, 198, 52, 58)),
-        C("MENU", "Gear = SETTINGS, MEM = memories, SCAN = scanner, BAND = show / hide the band keys.",
-          (bot(7), "B", BW), (1278, 198, 96, 58)),
-    ],
-}
-
 def row(i, n, W, gap=14):
     """(x, width) of the i-th of n boxes spread over a canvas W wide"""
     w = (W - 40 - (n - 1) * gap) // n
@@ -137,6 +35,110 @@ def row(i, n, W, gap=14):
 
 def boxes(n, W, y):
     return [(row(i, n, W)[0], y, row(i, n, W)[1]) for i in range(n)]
+
+
+# ---------------------------------------------------------------- main screen (layout B)
+# screenshot 1914 x 1012 (main_annotated_base.png), placed at (OX, OY); each callout on the side nearest its part
+MAIN_OX, MAIN_OY = 420, 340
+MW = MAIN_OX + 1914 + 30 + 370 + 20
+RX = MAIN_OX + 1914 + 30
+mt = boxes(15, MW, 110)
+mb = [(x + 400, y, w) for x, y, w in boxes(5, MW - 400, "B")]   # bottom row under the screenshot only
+
+MAIN = {
+    "name": "main",
+    "image": "main_annotated_base.png",
+    "out": "main_annotated.png",
+    "size": (MW, None),
+    "origin": (MAIN_OX, MAIN_OY),
+    "title": "RADIMCOM – main screen (layout B)",
+    "subtitle": "The head with the VFO window and the key groups, the right column with monitor, recording, tools and "
+                "TX, and the lower part with the tabs (here SPECTRUM in 3D). Details in docs/controls.md.",
+    "callouts": [
+        # --- top row: the key groups, the logo and the clock
+        C("VFO SELECT", "VFO A–H: the receiver shown in the VFO window (yellow = shown).", mt[0],
+          (599, 20, 101, 117)),
+        C("TUNE STEP", "Step for the mouse wheel and the arrow keys.", mt[1], (599, 142, 101, 66)),
+        C("MODE", "CW, LSB, USB, FM, WFM, AM, SAM (synchronous AM), DSB.", mt[2], (716, 20, 388, 41)),
+        C("DIGI + AI", "DRM, DAB / DAB+ and DSD digital voice; ATC = airband speech to text.", mt[3],
+          (716, 67, 227, 41)),
+        C("RX FILTER", "Filter widths of the mode; any width by dragging the passband edge.", mt[4],
+          (716, 142, 101, 66)),
+        C("GAIN", "AGC = automatic tuner gain; AGC+ = as high as the A/D allows (smart clipping).", mt[5],
+          (827, 142, 53, 66)),
+        C("TUNE", "ATU = onto the carrier after a click; MW = MULTIWATCH, more demodulators in the band.", mt[6],
+          (891, 142, 53, 66)),
+        C("BAND", "Ham bands 1.8 – 430 MHz, AIR, CB, FM broadcast and PMR.", mt[7], (955, 67, 149, 141)),
+        C("AUDIO", "ST, SP spurs, ALC, NF, NB, NTH, DNR, HUM, ASQ, TSQ, AFI, BIN, APF, TNF, BPF, QRM, MUTE, CUE.",
+          mt[8], (1119, 20, 149, 187)),
+        C("PROPAGATION", "PROP = space weather and the HF bands, DX = DX cluster.", mt[9], (1284, 20, 101, 41)),
+        C("TRACKING", "SAT = satellites (passes, map, Doppler), RCTRL = rotor control map.", mt[10],
+          (1284, 69, 101, 41)),
+        C("DEC", "The DECODERS tab: FT8, CW, RTTY, ACARS, VDL2, ADS-B, AIS, GRAVES …", mt[11], (1284, 118, 53, 41)),
+        C("MEM / SCAN", "MEM = memories and the memory editor, SCAN = scanner.", mt[12], (1284, 166, 101, 41)),
+        C("LOGO + VERSION", "A click opens the project on GitHub; the version turns red when a newer one is "
+          "released.", mt[13], (1475, 58, 175, 32)),
+        C("CLOCK + CALLSIGN", "Local time or UTC (a click switches); under it the callsign of the station "
+          "(SETTINGS › STATION).", mt[14], (1500, 100, 120, 52)),
+        # --- left column: the S-meter and the VFO window, from the top down
+        C("S-METER", "Signal of the VFO in S-units and dBFS; while transmitting the output power in watts. Seven "
+          "layouts in SETTINGS.", (20, MAIN_OY, 370), (45, 29, 239, 92)),
+        C("VFO + NAME", "The VFO shown (A–H) and the memory, band plan entry, RDS station or satellite "
+          "transponder on this frequency.", (20, None, 370), (303, 30, 245, 16)),
+        C("SDR STATE", "Green = the dongle runs, blinking orange = connecting, grey = disconnected (hover for "
+          "details).", (20, None, 370), (564, 38)),
+        C("REC / MUTE / CUE", "Lit when this VFO records, is muted or is heard as CUE.", (20, None, 370),
+          (533, 53, 40, 46)),
+        C("FREQUENCY", "Click to type a new one (7100, 145.5 …). Mouse wheel over a digit tunes by that digit; "
+          "kHz below 30 MHz, MHz above.", (20, None, 370), (308, 72, 222, 46)),
+        C("TONE SQUELCH", "CTCSS tone and DCS code (TSQ-C / TSQ-D): dark = off, lit = on, box = the tone is "
+          "received now.", (20, None, 370), (303, 118, 140, 11)),
+        C("ANT", "The antenna of this VFO; it warns when the VFO is tuned outside the range of the antenna.",
+          (20, None, 370), (448, 123)),
+        C("WX / RDS", "The weather of the station (temperature, humidity, pressure, wind); on a WFM station its "
+          "RDS: name, programme type and radio text.", (20, None, 370), (45, 125, 239, 75)),
+        C("INFO ROW", "RX / TX, filter width, ST stereo, SQL squelch state and CONV of the upconverter.",
+          (20, None, 370), (303, 135, 270, 11)),
+        C("ANNUNCIATORS", "Lit functions of the VFO: mode, AGC / AGC+, NF, SP, ALC, ASQ, ATU, satellite Doppler, "
+          "CUE.", (20, None, 370), (303, 151, 90, 11)),
+        C("RF / SQL BARS", "RF gain (with the dB value) and the squelch level: drag, click or mouse wheel.",
+          (20, None, 370), (303, 169, 270, 28)),
+        # --- right column: monitor, recording, tools, TX, then the spectrum and the waterfall
+        C("MONITOR", "MAIN and CUE faders (the VFO shown and the VFOs with CUE) and the L / R output meter with a "
+          "CLIP LED.", (RX, MAIN_OY, 370), (1745, 30, 130, 112)),
+        C("MUTE", "Speaker key: sound on / off.", (RX, None, 370), (1739, 150, 140, 26)),
+        C("RECORD", "REC = MP3 of the VFO, REC SQ = only while the squelch is open, REC IQ = the whole band to WAV, "
+          "PLAY = recordings and IQ PLAYER, PRE-REC = the last minute of IQ.", (RX, None, 370),
+          (1739, 205, 140, 90)),
+        C("TOOLS", "HAMLOG, SETTINGS (gear), COM = COMPOSITE map, COD = COMPOSITE DECODER.", (RX, None, 370),
+          (1739, 325, 140, 58)),
+        C("TX CONTROL", "The transceiver (FT-897): MIC = voice from the page, TUNE, DVK voice keyer, TX MON, PTT "
+          "(also SPACE).", (RX, None, 370), (1739, 413, 140, 90)),
+        C("QUICK GROUPS", "AF FFT (the AFFT key), QRM, DNR …: the controls of a function at hand, opened by a right "
+          "click on its key; × closes.", (RX, None, 370), (1739, 518, 140, 226)),
+        C("ZOOM", "Zoom of the spectrum 1× – 64×: − / +, a click on a cell or the mouse wheel.", (RX, None, 370),
+          (1567, 258, 150, 18)),
+        C("SPECTRUM SCALE", "Gear = spectrum settings; the bar = the dB range of the spectrum.", (RX, None, 370),
+          (1685, 298, 32, 152)),
+        C("SPECTRUM", "Live spectrum of the dongle band, flat or 3D (SPECTRUM SETTINGS). Click = tune, drag the "
+          "passband = move it, drag its edge = filter width, wheel = step.", (RX, None, 370), (1560, 470)),
+        C("WATERFALL SETTINGS", "Gear = colours and range; speed 1/8 – 4×, WF gain and the RF gain of the dongle.",
+          (RX, None, 370), (1685, 543, 32, 180)),
+        C("WATERFALL", "The history of the band. Drag = move the band, click = tune, Ctrl+click = one more "
+          "demodulator (MULTIWATCH), Alt+click = replay from PRE-REC.", (RX, None, 370), (1560, 860)),
+        # --- bottom row: the tabs, the axis and the help line, from the left
+        C("HELP LINE", "Short help for the mouse and the arrow keys (↑ ↓ = next memory in view).", mb[0],
+          (45, 970, 610, 16)),
+        C("TABS", "SPECTRUM and the tabs the keys open: DECODERS, DX CLUSTER, HAMLOG, MEMORIES, SETTINGS …; "
+          "× closes a tab.", mb[2], (40, 234, 700, 20)),
+        C("PASSBAND LABEL", "Tuned frequency, mode, filter width and SNR. Hover = audio spectrum of the VFO.",
+          mb[1], (420, 300, 95, 46)),
+        C("MEMORY TAGS", "The memories in view as tags above the spectrum (here the FM stations).", mb[3],
+          (40, 301, 1560, 72)),
+        C("BAND PLAN", "The frequency axis and the band of the band plan as a coloured bar (here FM BCAST).",
+          mb[4], (38, 258, 1520, 36)),
+    ],
+}
 
 
 # ---------------------------------------------------------------- SATELLITES › TRACK (sat_track.png 1887 x 601)

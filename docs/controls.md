@@ -135,8 +135,6 @@ a chained VFO first, then one of the same bank.
     **AFC VFO** (on by default): once the decoder locks, the VFO is retuned so that the signal centre is at 1900 Hz in USB, without a break in the image.
     Next to the live image a gallery of the last 12 saved images: a click opens one, × deletes it, **DEL ALL** deletes all.
 
-    ![WEFAX decoder: the stations of DWD and Northwood, LPM, IOC, SLANT with ALIGN, AFC VFO, and the gallery of the last saved weather charts](images/decoders_wefax.png)
-
   - CW: a skimmer – a table of up to 16 stations decoded at once (frequency, call, country, WPM, SNR and as much of the
     text as the width takes); SPAN = filter passband, Wide ±3.4 kHz or Visible (the whole spectrum shown on the
     waterfall, up to 64 stations). A click opens a row: the whole text of the station,
@@ -663,8 +661,6 @@ The memory editor was written by **Brano ([brjanicek](https://github.com/brjanic
   channels, which can then be changed without touching the original) and **🗑** deletes it (asks whether the channels that are in no
   other group are deleted too, or kept without a group). Tick groups to **MERGE** them into one (asks for its name; the
   notes are joined), to delete them or to put their channels on the export list.
-
-  ![MEMORIES › GROUPS: every group with its number of channels and its note, MERGE, TO EXPORT and DELETE, and the icons of each group](images/memory_groups.png)
 
 - **IMPORT**: **LOAD FILE…** reads one or more files and recognises their format by the content: a RADIMCOM export
   (JSON, also the older lists of 0.111 and 0.112, or CSV), SDR# `frequencies.xml`, the SDR++ frequency manager
