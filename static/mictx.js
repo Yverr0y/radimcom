@@ -409,7 +409,7 @@ if (micKeyEl) micKeyEl.addEventListener("click", () => {
 });
 
 // ---------- SETTINGS › FT-897 › MIC TX AUDIO ----------
-const MIC_FIELDS = { micTxMic: "mic_db", micTxComp: "comp_db", micTxClip: "clip_db", micTxTreble: "treble_db", micTxFmComp: "fm_comp_db", micTxFmTreble: "fm_treble_db", micTxSsb: "ssb_db", micTxFm: "fm_db", micTxLow: "low_hz", micTxHigh: "high_hz", micTxDexp: "dexp_db", micTxDexpDepth: "dexp_depth_db" };
+const MIC_FIELDS = { micTxMic: "mic_db", micTxComp: "comp_db", micTxClip: "clip_db", micTxTreble: "treble_db", micTxFmComp: "fm_comp_db", micTxFmTreble: "fm_treble_db", micTxSsb: "ssb_db", micTxFm: "fm_db", micTxLow: "low_hz", micTxHigh: "high_hz", micTxDexp: "dexp_db", micTxDexpDepth: "dexp_depth_db", micTxNrLevel: "nr_level" };
 
 async function micTxSetLoad() {
   try {
@@ -420,6 +420,7 @@ async function micTxSetLoad() {
       el.min = lo; el.max = hi; el.value = d.cfg[k];
       if (k in micBandLim) micBandLim[k] = [lo, hi];
     }
+    $("micTxNr").value = d.cfg.nr || "";
     micSlOut();
     $("micTxPre").checked = !!d.cfg.preemph;
     micDevList();
@@ -430,7 +431,7 @@ async function micTxSetLoad() {
 
 async function micTxSave() {
   const msg = $("micTxSetMsg");
-  const body = { preemph: $("micTxPre").checked };
+  const body = { preemph: $("micTxPre").checked, nr: $("micTxNr").value };
   for (const [id, k] of Object.entries(MIC_FIELDS)) body[k] = Number($(id).value);
   try {
     await micApi(vbase, "/api/mictx/settings", body);
@@ -449,10 +450,13 @@ function micSlOut() {
   const depth = Number($("micTxDexpDepth").value);           // DEXP depth: a cut, no sign; 0 = DEXP off
   $("micTxDexpDepthV").textContent = depth > 0 ? `${depth} dB` : "OFF";
   $("micTxDexp").disabled = depth <= 0;
+  const nr = $("micTxNr").value, lv = Number($("micTxNrLevel").value);   // NR level -> its floor (micnr / DNR key)
+  $("micTxNrLevelV").textContent = nr ? `${Math.round(3 + 2.7 * lv)} dB` : "OFF";
+  $("micTxNrLevel").disabled = !nr;
 }
-$("micTxSetB").addEventListener("input", (e) => { if (e.target.type === "range") micSlOut(); });
+$("micTxSetB").addEventListener("input", (e) => { if (e.target.type === "range" || e.target.id === "micTxNr") micSlOut(); });
 // while TEST runs, every change is saved at once, so it is heard (seen) in the meter right away
-$("micTxSetB").addEventListener("change", (e) => { if (micSend && micSend.test && e.target.matches("input")) micTxSave(); });
+$("micTxSetB").addEventListener("change", (e) => { if (micSend && micSend.test && e.target.matches("input, #micTxNr")) micTxSave(); });
 
 // ---------- Input: which microphone of this PC (kept by this browser, not by the station) ----------
 const MIC_DEV_KEY = "mic_tx_dev";

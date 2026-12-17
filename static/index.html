@@ -27,6 +27,7 @@
 <link rel="stylesheet" href="/static/hamcal.css"><!-- SETTINGS › CALENDAR (hamcal.js) -->
 <link rel="stylesheet" href="/static/mtbubble.css"><!-- GRAVES: info bubbles over the LIVE waterfall (mtbubble.js) -->
 <link rel="stylesheet" href="/static/mthist.css"><!-- GRAVES: LIVE over the whole width, HISTORY = echoes | detail (mthist.js) -->
+<link rel="stylesheet" href="/static/audiolat.css"><!-- SETTINGS › RADIMCOM › AUDIO LATENCY (audiolat.js) -->
 <!-- SET → SKINS: the chosen finish is applied before the first paint (app.js keeps it up to date) -->
 <script>try { const d = document.documentElement, k = localStorage.getItem("skin"), c = localStorage.getItem("skinPaint");
   if (k) d.dataset.skin = k; if (c) d.style.setProperty("--paint", c);
@@ -3378,28 +3379,49 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
                 <b><span>TX MON · THIS PAGE</span><span class="rig-st" id="txMonSt"></span></b>
                 <div class="rig-ctl txmon-row"><span title="Loudness of TX MON on this page (kept by this browser): 0 dB = as it goes to the radio">Volume</span><input id="txMonVol" type="range" min="-20" max="30" step="1"><output id="txMonVolV"></output><span class="note" id="txMonMsg"></span></div>
               </div>
-              <div class="sdg-b rig-b" id="micTxSetB" title="MIC key (TX group): the microphone of this page through the radio's DATA input, on the output of FT8 TX AUDIO">
+              <div class="sdg-b rig-b" id="micTxSetB" data-info>
                 <b><span>MIC TX AUDIO · WHOLE STATION</span></b>
-                <div class="rig-form"><label title="The microphone of this page — kept by this browser (each PC its own); the levels below are for the whole station. The names show once the browser has allowed the microphone (TEST)">Input <select id="micTxDev"><option value="">Browser default</option></select></label></div>
+                <p class="note info">MIC key (TX group): the microphone of this page through the radio's DATA input, on the output of FT8 TX AUDIO.</p>
+                <p class="note info"><b>Input</b> — the microphone of this page, kept by this browser (each PC its own); the levels are for the whole station. The names show once the browser has allowed the microphone (TEST).</p>
+                <p class="note info"><b>Mic</b> — gain of the microphone before the processing.</p>
+                <p class="note info"><b>Comp</b> — compression in USB / LSB: 0 = the envelope processor's own (threshold −14 dB); more = louder average, more background noise. MIC CHECK sets it.</p>
+                <p class="note info"><b>Clip</b> — USB / LSB: how far the voice drives the envelope clipper. The PEP stays at TONE's, the average power rises: 3 dB = +2.6 dB talk power, 5 dB = +3.5 dB; over ~6 dB the voice gets rough. 0 = only the limiter.</p>
+                <p class="note info"><b>Treble</b> — USB / LSB: a presence peak at 2.2 kHz (+3.5 dB at 1.5 kHz with 10): the consonants that carry the words on HF SSB rise over the body of the voice. After the microphone's EQ, so the same for every microphone; MIC CHECK sets +6.</p>
+                <p class="note info"><b>FM Comp</b> — compression in FM: 0 = only the limiter; more = a louder, steadier deviation, more background noise. MIC CHECK sets it (the speech's mean ~14 dB under the peak deviation).</p>
+                <p class="note info"><b>FM Treble</b> — the same presence peak in FM; 0 by MIC CHECK (FM's own pre-emphasis is the FM pre-emphasis switch).</p>
+                <p class="note info"><b>DEXP</b> — USB / LSB / FM, measured the same way in all three (in FM before the pre-emphasis): the voice under this level (dBFS after Mic) is a pause and goes down by Depth — the room's noise, fan, keyboard between the words. Too high: quiet syllables are cut; too low: the noise stays. MIC CHECK proposes it 12 dB over the room's noise.</p>
+                <p class="note info"><b>Depth</b> — how much DEXP lowers the pauses (0 = DEXP off). Opens at once with the voice, closes 150 ms after it.</p>
+                <p class="note info"><b>NR</b> — spectral noise reduction of the microphone (USB / LSB / FM): the room's noise (fan, PC, hum) goes out also under the words; DEXP only lowers the pauses. DNR: for a steady noise, learns it in the pauses (~1.5 s). NR4: follows a changing noise, smoother. The noise learnt stays from one over to the next; +32 ms delay. The slider: level 1–10, shown as how far the noise goes down where there is no voice (6–30 dB); stronger makes the voice rough, 3 as the receiver's DNR.</p>
+                <p class="note info"><b>SSB</b> — level to the DATA input in USB / LSB (radio: DIG, menu 037 DIG GAIN): the ALC meter should stay low.</p>
+                <p class="note info"><b>FM</b> — level to the DATA input in FM (radio: PKT, menu 073 PKT RATE = 1200, 071 PKT 1200): set for ±2.5 kHz deviation.</p>
+                <p class="note info"><b>Listen</b> — TEST plays the processed voice here as a receiver in this mode hears it (LSB as on the air: turned over for the radio and back). Use headphones: from the speakers it goes back into the microphone and howls. OFF = only the meter, in the VFO's mode.</p>
+                <p class="note info"><b>FM pre-emphasis</b> — +6 dB/octave 300–3000 Hz, if the radio's PKT input does not add it (to be measured).</p>
+                <p class="note info"><b>Voice band</b> — drag the two lines: the high-pass (rumble, hum) and the low-pass (the SSB width, no splatter); the darkened sides are cut. During TEST the spectrum of the processed microphone: IN = the microphone itself (red at 0 dB: it clips in the browser, lower it in Windows), PK = the peak after the processing, GR = how much the compressor holds it down.</p>
+                <p class="note info"><b>TEST</b> — speak and watch the meter: the microphone goes through the same processing as on the air, but nothing is transmitted (no PTT, no sound card, the radio is not touched). Changes are saved at once while it runs.</p>
+                <p class="note info"><b>TONE</b> — while MIC is armed, PTT / SPACE sends a steady 1 kHz tone at the voice's peak instead of the microphone. SSB: raise the radio's 037 DIG GAIN (or SSB here) until full PO with only a little ALC, lower SSB here if the radio distorts first; FM: 071 PKT 1200 / FM here for ±2.5 kHz.</p>
+                <p class="note info"><b>2-TONE</b> — while MIC is armed, PTT / SPACE sends 700 + 1900 Hz at TONE's PEP (half the average power). The transmitter's linearity: on another VFO's spectrum the 3rd-order IMD products 1200 Hz outside each tone should stay over 30 dB under each tone; if they rise, lower SSB here or the radio's power. The ALC should barely move.</p>
+                <div class="rig-form"><label>Input <select id="micTxDev"><option value="">Browser default</option></select></label></div>
                 <div class="mic-sl">
-                  <span title="Gain of the microphone before the processing">Mic</span><input id="micTxMic" type="range" step="1"><output id="micTxMicV"></output>
-                  <span title="Compression in USB / LSB (FM: FM Comp): 0 = the envelope processor's own (threshold −14 dB); more = louder average, more background noise. MIC CHECK sets it">Comp</span><input id="micTxComp" type="range" step="1"><output id="micTxCompV"></output>
-                  <span title="Clip (USB / LSB): how far the voice drives the envelope clipper. The envelope's peak (the PEP) stays at TONE's, the average power rises: 3 dB = +2.6 dB talk power with less distortion than before; 5 dB = +3.5 dB; over ~6 dB the voice gets rough. 0 = only the limiter">Clip</span><input id="micTxClip" type="range" step="0.5"><output id="micTxClipV"></output>
-                  <span title="Treble in USB / LSB: a presence peak at 2.2 kHz by this much (+3.5 dB at 1.5 kHz with 10): the consonants that carry the words on HF SSB rise over the body of the voice. After the microphone's EQ (MIC CHECK makes it neutral), so the same for every microphone; MIC CHECK sets +6">Treble</span><input id="micTxTreble" type="range" step="1"><output id="micTxTrebleV"></output>
-                  <span title="Compression in FM: 0 = only the limiter; more = a louder, steadier deviation, more background noise. MIC CHECK sets it (the speech's mean ~14 dB under the peak deviation)">FM Comp</span><input id="micTxFmComp" type="range" step="1"><output id="micTxFmCompV"></output>
-                  <span title="Treble in FM: the same presence peak; 0 by MIC CHECK (FM's own pre-emphasis is the FM pre-emphasis switch)">FM Treble</span><input id="micTxFmTreble" type="range" step="1"><output id="micTxFmTrebleV"></output>
-                  <span title="DEXP threshold (USB / LSB / FM): the voice under this level (dBFS after Mic) is a pause and goes down by Depth — the room's noise, fan, keyboard between the words. Too high: quiet syllables are cut; too low: the noise stays. MIC CHECK proposes it 12 dB over the room's noise">DEXP</span><input id="micTxDexp" type="range" step="1"><output id="micTxDexpV"></output>
-                  <span title="DEXP depth: how much the pauses go down (0 = DEXP off). Opens at once with the voice, closes 150 ms after it">Depth</span><input id="micTxDexpDepth" type="range" step="1"><output id="micTxDexpDepthV"></output>
-                  <span title="Level to the DATA input in USB / LSB (radio: DIG, menu 037 DIG GAIN): the ALC meter should stay low">SSB</span><input id="micTxSsb" type="range" step="0.5"><output id="micTxSsbV"></output>
-                  <span title="Level to the DATA input in FM (radio: PKT, menu 073 PKT RATE = 1200, 071 PKT 1200): set for ±2.5 kHz deviation">FM</span><input id="micTxFm" type="range" step="0.5"><output id="micTxFmV"></output>
+                  <span>Mic</span><input id="micTxMic" type="range" step="1"><output id="micTxMicV"></output>
+                  <span>Comp</span><input id="micTxComp" type="range" step="1"><output id="micTxCompV"></output>
+                  <span>Clip</span><input id="micTxClip" type="range" step="0.5"><output id="micTxClipV"></output>
+                  <span>Treble</span><input id="micTxTreble" type="range" step="1"><output id="micTxTrebleV"></output>
+                  <span>FM Comp</span><input id="micTxFmComp" type="range" step="1"><output id="micTxFmCompV"></output>
+                  <span>FM Treble</span><input id="micTxFmTreble" type="range" step="1"><output id="micTxFmTrebleV"></output>
+                  <span>DEXP</span><input id="micTxDexp" type="range" step="1"><output id="micTxDexpV"></output>
+                  <span>Depth</span><input id="micTxDexpDepth" type="range" step="1"><output id="micTxDexpDepthV"></output>
+                  <span>NR</span><input id="micTxNrLevel" type="range" step="1"><output id="micTxNrLevelV"></output>
+                  <span>SSB</span><input id="micTxSsb" type="range" step="0.5"><output id="micTxSsbV"></output>
+                  <span>FM</span><input id="micTxFm" type="range" step="0.5"><output id="micTxFmV"></output>
                 </div>
                 <input id="micTxLow" type="hidden"><input id="micTxHigh" type="hidden">
                 <div class="rig-form">
-                  <label title="TEST: play the processed voice here as a receiver in this mode hears it (USB, LSB as on the air: turned over for the radio and back; FM). Use headphones: from the speakers it goes back into the microphone and howls. OFF = only the meter, in the VFO's mode">Listen <select id="micTxListen"><option value="">OFF</option><option value="USB">USB</option><option value="LSB">LSB</option><option value="FM">FM</option></select></label>
-                  <label title="FM pre-emphasis +6 dB/octave 300–3000 Hz, if the radio's PKT input does not add it (to be measured)"><input id="micTxPre" type="checkbox"> FM pre-emphasis</label>
+                  <label>Listen <select id="micTxListen"><option value="">OFF</option><option value="USB">USB</option><option value="LSB">LSB</option><option value="FM">FM</option></select></label>
+                  <label>NR <select id="micTxNr"><option value="">OFF</option><option value="dnr">DNR</option><option value="nr4">NR4</option></select></label>
+                  <label><input id="micTxPre" type="checkbox"> FM pre-emphasis</label>
                 </div>
-                <canvas id="micTestCanvas" class="mic-test" title="Voice band: drag the two lines — the high-pass (rumble, hum) and the low-pass (the SSB width, no splatter); the darkened sides are cut. TEST: the spectrum of the processed microphone.IN = the microphone itself (red at 0 dB: it clips in the browser, lower it in Windows), PK = the peak after the processing, GR = how much the compressor holds it down"></canvas>
-                <div class="rig-ctl"><div class="keys rc-keys"><button class="key accent" id="micTxSave">SAVE</button><button class="key" id="micTest"title="TEST: speak and watch the meter — the microphone goes through the same processing as on the air, but nothing is transmitted (no PTT, no sound card, the radio is not touched). Changes are saved at once while it runs">TEST</button><button class="key" id="micTone" title="TONE: while MIC is armed, PTT / SPACE sends a steady 1 kHz tone at the voice's peak instead of the microphone. Set the levels with it: SSB — raise the radio's 037 DIG GAIN (or SSB here) until full PO with only a little ALC, and lower SSB here if the radio distorts first; FM — 071 PKT 1200 / FM here for ±2.5 kHz">TONE</button><button class="key" id="micTone2" title="2-TONE: while MIC is armed, PTT / SPACE sends two equal tones, 700 + 1900 Hz, at TONE's PEP instead of the microphone (the average power is half). The transmitter's linearity: on the spectrum of another VFO the 3rd-order IMD products, 1200 Hz outside each tone (−500 Hz and 3100 Hz from the carrier), should stay over 30 dB under each tone; if they rise, lower SSB here or the radio's power. Watch the ALC: it should barely move">2-TONE</button></div><span class="note" id="micTxSetMsg"></span></div>
+                <canvas id="micTestCanvas" class="mic-test"></canvas>
+                <div class="rig-ctl"><div class="keys rc-keys"><button class="key accent" id="micTxSave">SAVE</button><button class="key" id="micTest">TEST</button><button class="key" id="micTone">TONE</button><button class="key" id="micTone2">2-TONE</button></div><span class="note" id="micTxSetMsg"></span></div>
               </div>
               <div class="sdg-b rig-b" id="bwTestB" title="BW TEST: the radio's TX passband for the DATA audio, measured on the air: the radio transmits a sweep 100–3300 Hz for ~4 s on the VFO's frequency and a VFO receives it. The result sets the LSB shift of MIC TX, the FT8 TX range and the upper edge of the MIC TX band (data\bwtest.json)">
                 <b><span>BW TEST · TX PASSBAND · WHOLE STATION</span><span class="rig-st" id="bwTestSt"></span></b>
@@ -3662,7 +3684,7 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
         <div class="set-panel sdg-panel" data-set-panel="sta" role="tabpanel" hidden>
           <div class="setting sdg">
             <div class="row"><span>The whole station, live</span><span class="muted" id="sdgInfo"></span></div>
-            <div class="sdg-top"><span class="sdg-sec">STATION</span><div class="sdg-shared" id="sdgShared"></div></div>
+            <div class="sdg-top"><span class="sdg-sec">STATION</span><div class="sdg-shared" id="sdgShared"></div><div class="sdg-shared" id="alatRow"></div></div>
             <div class="sdg-top" id="sdgTxWrap" hidden><span class="sdg-sec">TRANSMIT · FT-897</span><div class="sdg-tx" id="sdgTx"></div></div>
             <span class="sdg-sec">RECEIVE CHAIN · ONE ROW PER VFO</span>
             <div class="sdg-scroll"><div class="sdg-lanes" id="sdgLanes"></div></div>
@@ -3771,6 +3793,7 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
 <script src="/static/layoutb.js"></script><!-- LAYOUT B of the head (A/B test): SETTINGS › GENERAL › SKINS › LAYOUT -->
 <script src="/static/afset.js"></script><!-- AF SETTINGS under TX CONTROL in B: right click on BPF (afset.css) -->
 <script src="/static/spectrum3d.js"></script><!-- 3D SPECTRUM: SPECTRUM SETTINGS › 3D SPECTRUM (WebGL2) -->
+<script src="/static/wfgl.js"></script><!-- WebGL2 waterfalls: WATERFALL SETTINGS › WEBGL -->
 <script src="/static/cwtx.js"></script><!-- DECODERS › CW › CW TX (experimental, cwtx.py) -->
 <script src="/static/hoverline.js"></script><!-- the green line of the frequency bubble over the waterfall and spectrum -->
 <script src="/static/contest.js"></script><!-- HAMLOG › CONTEST: contest log (contest.py, contest.css) -->
@@ -3778,5 +3801,6 @@ Key lit = on · fast blinking = a transmission is being transcribed · slow blin
 <script src="/static/mtbubble.js"></script><!-- DECODERS › GRAVES: info bubbles over the LIVE waterfall (mtbubble.css) -->
 <script src="/static/mthist.js"></script><!-- DECODERS › GRAVES › HISTORY: 48 hours of echoes in pages (meteor_hist.py, mthist.css) -->
 <script src="/static/mtstats.js"></script><!-- DECODERS › GRAVES › STATS: LAST HOUR and LAST DAY charts (meteor_hist.py) -->
+<script src="/static/audiolat.js"></script><!-- SETTINGS › RADIMCOM › AUDIO LATENCY: the age of the sound, part by part (audiolat.py, audiolat.css) -->
 </body>
 </html>

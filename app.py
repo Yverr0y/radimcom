@@ -39,6 +39,7 @@ if __name__ == "__main__" and "--vfo" not in sys.argv:
     sys.exit(0)
 
 import audiofx
+import audiolat
 import multiwatch
 import nrx
 import location
@@ -656,6 +657,7 @@ threading.Thread(target=_dab_recording, daemon=True, name="dab-rec").start()
 def on_audio(pcm):
     if dab.enabled or audio_muted():      # DAB: the audio is welle-cli's MP3
         return
+    audiolat.produced(pcm)                # SETTINGS › RADIMCOM › AUDIO LATENCY (audiolat.py)
     hub.audio_chunk(pcm)
     mw = receiver.mw.rec_parts(recorder.tracks["squelch"].on)   # MULTIWATCH: REC SQ per demodulator
     recorder.feed(pcm, receiver.fs / DECIM, cfg["tune_hz"], cfg["mode"], mw)
@@ -1322,6 +1324,7 @@ import outvol  # noqa: E402
 outvol.register(app, data(outvol.SETTINGS_FILE), lambda: ft8_station.cfg["device"], same_host)   # /api/outvol
 import dbgstats  # noqa: E402
 dbgstats.register(app)      # /api/debug/threads: SETTINGS › DEBUG (CPU of each thread, where they work)
+audiolat.register(app)      # /api/audio/latency: SETTINGS › RADIMCOM › AUDIO LATENCY (stamps of the audio blocks)
 import mobile  # noqa: E402
 mobile.register(app, hub, state)   # /api/m/events, /api/m/mp3: the light page /m (phone), only while a phone is on
 
@@ -3913,16 +3916,22 @@ def api_events():
 def api_audio():
     """Endless stream of 16-bit stereo PCM (L, R interleaved, little endian) at audio_rate."""
     q = hub._add(hub.audio, 12)
+    cid, rate, pos = request.args.get("cid", "")[:40], receiver.state()["audio_rate"], 0   # cid: AUDIO LATENCY (audiolat.py)
 
     def gen():
+        nonlocal pos
         try:
             while True:
                 try:
-                    yield q.get(timeout=5)
+                    pcm = q.get(timeout=5)
+                    pos += len(pcm)
+                    audiolat.sent(cid, pcm, pos, rate)
+                    yield pcm
                 except queue.Empty:
                     yield b""
         finally:
             hub._remove(hub.audio, q)
+            audiolat.gone(cid)
 
     return Response(gen(), mimetype="application/octet-stream",
                     headers={"Cache-Control": "no-cache", "X-Sample-Rate": str(int(receiver.state()["audio_rate"])),

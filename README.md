@@ -11,6 +11,13 @@ with a transceiver-style screen (S-meter, 7-segment displays, spectrum, waterfal
 
 What each part of the screen does: [annotated main screen](docs/images/main_annotated.png).
 
+> [!TIP]
+> **New in 1.4 – QRM, the local interference remover.** A second receiver with a small telescopic antenna, on another
+> VFO, listens to the interference of your own house (switching power supplies, chargers, LED drivers). RADIMCOM
+> subtracts what both antennas hear from the whole band of the main VFO, so the interference is gone from the audio,
+> the spectrum and every decoder, while the stations stay. On 80 m: −8 to −15 dB, with DEEP the lines −13 to −30 dB.
+> No setting needed: the interference is found by itself. → [QRM](docs/qrm.md)
+
 > [!NOTE]
 > **A word from us.** Thank you for visiting our project – we really appreciate it. We are Radim and Brano,
 > two radio amateurs, and RADIMCOM grew out of our years on the bands.
@@ -101,6 +108,7 @@ Up to four SDRs at once, each assigned to a VFO by its serial number; one dongle
 
 - **Up to eight SDRs as eight VFOs (A–H, two banks of four windows)**, or one dongle shared by several VFOs (chaining). → [Configuration](docs/configuration.md)
 - **Modes** AM (and SAM, synchronous AM), FM, WFM (stereo + RDS), LSB, USB, CW, DAB and DSD, with notch, ALC, NB (noise blanker), HUM (mains hum filter), DNR (spectral noise reduction: WIENER or NR4, also under speech), NTH (quiet between words), TNF (tracking notches), APF (CW audio peak filter), BIN (binaural), audio LPF / HPF and AFI (voice inversion); automatic LSB / USB on ham bands, AM on shortwave broadcast bands. → [Function keys](docs/controls.md#function-keys)
+- **QRM – local interference remover:** a second receiver with a small telescopic antenna on another VFO is the reference; the local interference both hear (the comb of a switching supply) is subtracted from the whole I/Q band of the VFO, before the spectrum, the audio and all decoders. → [QRM](docs/qrm.md)
 - **Squelch with ASQ (auto squelch)**: the level follows the measured noise floor plus a margin; **CTCSS / DCS tone squelch** (TSQ-C / TSQ-D) in FM. → [AUDIO keys](docs/controls.md#function-keys)
 - **AGC+**: tuner gain from the A/D and the band's noise floor (inspired by the auto gain of OnAir): **smart clipping** drives the A/D to its top by the mean clipping of 1 s, probes the next tuner step and returns at once when it clips too much, stops when more gain buys nothing, shows *why this gain*; tuned on real short-wave signals, better also on FM, DAB and airband AM. → [GAIN keys](docs/controls.md#function-keys)
 - **MULTIWATCH**: up to 32 more demodulators in the band of one VFO (Ctrl+click adds, drag moves), each with its own squelch, the audio left / right where it is in the spectrum; one shared FFT for all. → [TUNE keys](docs/controls.md#function-keys)

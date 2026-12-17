@@ -22,6 +22,7 @@ import multiwatch
 import nrx
 import wfcomp
 import alclink
+import audiolat
 from autotune import AutoTune
 from gainctl import (SAGC_PARAMS, SAGC_SETTLE, SmartAgc, Target, analyse, kind_for, sagc_params,  # noqa: F401
                      warning)
@@ -436,9 +437,11 @@ class Decimator:
             return oaconvolve(x, self.h, mode="valid")[::self.d].astype(np.complex64)
         rows = x.reshape(-1, self.d)
         nout = rows.shape[0] - self.t + 1
-        y = np.zeros(nout, np.complex64)
-        for t in range(self.t):
-            y += rows[t:t + nout] @ self.hr[t]
+        # one GEMM z[r, t] = rows[r] . hr[t], then y[m] = sum_t z[m + t, t]: ~5x faster than a GEMV per phase
+        z = rows @ self.hr.T
+        y = z[:nout, 0].copy()
+        for t in range(1, self.t):
+            y += z[t:t + nout, t]
         self.hist = x[-(self.t - 1) * self.d:]
         return y
 
@@ -1043,12 +1046,16 @@ class SpurFilter:
         N, H, w = self.N, self.H, self.win
         buf = np.concatenate((self.inp, x))
         nf = (len(buf) - N) // H + 1
-        out = np.empty(nf * H, np.complex64)
-        for k in range(nf):
-            y = np.fft.ifft(np.fft.fft(buf[k * H:k * H + N] * w) * self.gain).astype(np.complex64) * w / 1.5   # Hann² at 75 % = 1.5
-            self.ola += y
-            out[k * H:(k + 1) * H] = self.ola[:H]
-            self.ola = np.concatenate((self.ola[H:], np.zeros(H, np.complex64)))
+        # all frames of the block in one FFT (complex64), then overlap-added in N / H strided steps
+        segs = np.lib.stride_tricks.sliding_window_view(buf, N)[::H][:nf] * w
+        y = scipy_fft.ifft(scipy_fft.fft(segs, axis=1, overwrite_x=True) * self.gain, axis=1, overwrite_x=True)
+        y *= w / np.float32(1.5)                                       # Hann² at 75 % = 1.5
+        acc = np.zeros(nf * H + N, np.complex64)
+        acc[:N] = self.ola
+        for j in range(N // H):
+            acc[j * H:j * H + nf * H].reshape(nf, H)[:] += y[:, j * H:(j + 1) * H]
+        out = acc[:nf * H]
+        self.ola = acc[nf * H:nf * H + N].copy()
         self.inp = buf[nf * H:]
         allout = np.concatenate((self.pending, out))
         self.pending = allout[len(x):]
@@ -2313,7 +2320,7 @@ class Receiver:
                     self.on_status()
                     sdr.calibrate()
                 sdr.reset_buffer()
-                blocks = queue.Queue(maxsize=24)
+                blocks = audiolat.StampQueue(maxsize=24)   # stamps the blocks for SETTINGS › RADIMCOM › AUDIO LATENCY
                 self.dropped = 0
 
                 def on_block(raw):
@@ -2829,7 +2836,7 @@ class Receiver:
         from WF_FFT2 spectra (Hann, 50 % overlap, one row each: 3 a block) instead of stretching the coarse points.
         Sine-normalised like the coarse one: a carrier keeps its level, the noise per point is 3 dB lower."""
         k = WF_FFT2 // WF_FFT
-        segs = np.stack([iq[i:i + WF_FFT2] for i in range(0, len(iq) - WF_FFT2 + 1, WF_FFT2 // 2)]) * self.win2
+        segs = np.lib.stride_tricks.sliding_window_view(iq, WF_FFT2)[::WF_FFT2 // 2] * self.win2
         a, b = start * k, (start + span_bins) * k
         spec = np.fft.fftshift(scipy_fft.fft(segs, axis=1, overwrite_x=True), axes=1)[:, a:b]   # complex64
         out = (spec.real ** 2 + spec.imag ** 2) * self.wf_norm2

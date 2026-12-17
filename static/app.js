@@ -1436,7 +1436,11 @@ function wfConBuild() {
 }
 wfConBuild();
 
+// WebGL waterfall (wfgl.js): the picture is a ring there; the newest row back on top before other work on the picture
+const wfFlat = () => { if (window.wfGl) wfGl.flat(); };
+
 function clearWaterfall(bins) {
+  wfFlat();
   wfCanvas.width = bins;
   wfCanvas.height = WF_ROWS;
   wfCtx.fillStyle = wfBg();
@@ -1706,6 +1710,7 @@ function wfBatchPut(ctx, list, n) {
 function wfBatchFlush() {
   if (!wfBatch) return;
   if (wfBatch.main.length && wfRow) {
+    wfFlat();
     const H = wfBatchPut(wfCtx, wfBatch.main, wfRow.width);
     if (H) retroRowDrawn(H);
   }
@@ -1766,6 +1771,7 @@ const wfFullOf = (ev) => (ev.full ? { c: ev.fc, span: ev.fspan, row: ev.full } :
 function paintFromFull(x0, x1) {
   const F = wfFull;
   if (!F || !view || x1 <= x0) return;
+  wfFlat();
   const n = wfCanvas.width, left = imgC - view.span / 2, fLeft = F.c - F.span / 2;
   const src = (x) => ((left + (x * view.span) / n - fLeft) / F.span) * F.n;   // waterfall column → history column
   const dst = (s) => ((fLeft + (s * F.span) / F.n - left) / view.span) * n;
@@ -1877,6 +1883,7 @@ function onRow(center, span, b64, replay = false, full = null, more = false) {
 
   if (!wfRow || wfRow.width !== n || !view || Math.abs(view.span - span) > 1) {
     wfBatchFlush();        // rows of a replay so far go on the picture first
+    wfFlat();
     // zoom changed: keep the shown picture, it is sharper than the whole-band history
     let prev = null;
     if (wfRow && view && wfCanvas.width === n) {
@@ -1928,8 +1935,10 @@ function onRow(center, span, b64, replay = false, full = null, more = false) {
     if (hidden) wfStale = true;   // only the history below gets the row; the waterfall is painted from it when shown
     else if (replay && wfBatch) wfBatch.main.push({ px: d.slice(), h });   // drawn at once by wfBatchEnd
     else {
-      wfCtx.drawImage(wfCanvas, 0, 0, n, WF_ROWS - h, 0, h, n, WF_ROWS - h);
-      for (let y = 0; y < h; y++) wfCtx.putImageData(wfRow, 0, y);
+      if (!(window.wfGl && wfGl.put(wfRow, h))) {   // WebGL (wfgl.js): one line into the ring, nothing moved
+        wfCtx.drawImage(wfCanvas, 0, 0, n, WF_ROWS - h, 0, h, n, WF_ROWS - h);
+        for (let y = 0; y < h; y++) wfCtx.putImageData(wfRow, 0, y);
+      }
       retroRowDrawn(h);
     }
   }
@@ -1954,6 +1963,7 @@ function setView(c) {
   const n = wfCanvas.width;
   const dx = Math.round(((c - imgC) / view.span) * n);
   if (dx) {
+    wfFlat();
     const img = wfCtx.getImageData(0, 0, n, WF_ROWS);
     wfCtx.fillStyle = wfBg();
     wfCtx.fillRect(0, 0, n, WF_ROWS);
@@ -2674,6 +2684,7 @@ function resizeWaterfall() {
   const rows = wfRowsWanted();
   if (rows === WF_ROWS || !wfRow) { WF_ROWS = rows; return; }
   const w = wfCanvas.width;
+  wfFlat();
   const old = wfCtx.getImageData(0, 0, w, Math.min(rows, WF_ROWS));
   WF_ROWS = rows;
   wfCanvas.height = rows;
@@ -15940,7 +15951,7 @@ function setCue(v, on) {
 async function pumpStream(ctx, base, me, isMain) {
   const { gain, ctrl } = me;
   try {
-    const res = await fetch(base + "/api/audio", { signal: ctrl.signal });
+    const res = await fetch(base + "/api/audio" + (isMain ? `?cid=${EV_ID}` : ""), { signal: ctrl.signal });   // cid: AUDIO LATENCY
     const rate = Number(res.headers.get("X-Sample-Rate")) || st.audio_rate;
     const chans = Number(res.headers.get("X-Channels")) || 1;
     const frame = 2 * chans; // bytes per sample of all channels
@@ -15949,6 +15960,7 @@ async function pumpStream(ctx, base, me, isMain) {
     for (;;) {
       const { value, done } = await reader.read();
       if (done || !me.live) break;
+      me.rx = (me.rx || 0) + value.length;   // bytes of the stream so far (AUDIO LATENCY joins the server's stamps by it)
       let bytes = value;
       if (carry) {
         bytes = new Uint8Array(carry.length + value.length);
@@ -15966,25 +15978,60 @@ async function pumpStream(ctx, base, me, isMain) {
         for (let i = 0; i < n; i++) ch[i] = dv.getInt16(i * frame + c * 2, true) / 32768;
       }
       const now = ctx.currentTime;
-      // Adaptive buffer against dropouts (as the SpyServer source of SDR#): 150 ms; each time the sound ran dry (the
-      // samples come in bursts, e.g. a SpyServer over the internet) it grows by 250 ms up to 2 s, after 30 s without a
-      // dropout it shrinks by 50 ms. If latency builds up over the buffer, a bit is dropped.
+      // Adaptive buffer against dropouts (as the SpyServer source of SDR#): 100 ms; each time the sound ran dry (the
+      // samples come in bursts, e.g. a SpyServer over the internet; or the page was busy) it grows by 250 ms up to 2 s,
+      // after 10 s without a dropout it shrinks by 50 ms (600 -> 100 ms in ~100 s; it was 30 s, 5 min, while the cut
+      // below did not exist). If latency builds up over the buffer, it is cut out (below).
       // (A 60 ms low-latency buffer for local dongles was tried in 1.4beta4 and removed: the server's own 64 ms blocks
-      // come with gaps up to ~175 ms (VFO A, measured), so it ran dry ~7× and dropped ~80 blocks a minute, audible,
-      // for only ~80 ms less latency; playing the surplus 5 % faster shifted the pitch and a CW tone wobbled.)
-      if (me.jbuf == null) { me.jbuf = 0.15; me.calmAt = now; }
+      // came with gaps up to ~175 ms, so it ran dry ~7× and dropped ~80 blocks a minute, audible; playing the surplus
+      // 5 % faster shifted the pitch and a CW tone wobbled. After the DSP speed-up of 1.4beta4 the gaps are at most
+      // ~116 ms: 100 ms instead of 150 ran dry 0× in 11 recordings of 60 s on 5 VFOs, ~50 ms less latency.)
+      if (me.jbuf == null) { me.jbuf = 0.10; me.calmAt = now; }
       if (me.playTime < now + 0.03) {
         if (me.playTime) { me.jbuf = Math.min(2, me.jbuf + 0.25); me.calmAt = now; }
         me.playTime = now + me.jbuf;
-      } else if (now - me.calmAt > 30 && me.jbuf > 0.15) {
-        me.jbuf = Math.max(0.15, me.jbuf - 0.05); me.calmAt = now;
+      } else if (now - me.calmAt > 10 && me.jbuf > 0.10) {
+        me.jbuf = Math.max(0.10, me.jbuf - 0.05); me.calmAt = now;
       }
-      if (me.playTime > now + me.jbuf + 0.65) continue;
+      // A surplus over the buffer (a burst after the page was busy, e.g. while it loaded, or after a dropout) would stay
+      // as latency for good: nothing else shrinks the queue (SETTINGS › RADIMCOM › AUDIO LATENCY showed 500–700 ms).
+      // It is cut out at one place when it is over 150 ms, or when it stays: the least surplus of the last 3 s over
+      // 40 ms (the normal jitter takes it under 0 within 3 s). Whole chunks are dropped until the rest is shorter than
+      // one, the rest is cut from the start of the next chunk and joined to the scheduled sound with an 8 ms crossfade
+      // (no pitch change as with a faster playbackRate, one soft joint instead of many drops).
+      const excess = me.playTime - (now + me.jbuf);
+      if (me.exAt == null || now - me.exAt > 3) {
+        if (me.exMin > 0.04) me.cut = me.exMin;
+        me.exMin = excess; me.exAt = now;
+      } else me.exMin = Math.min(me.exMin, excess);
+      if (excess > 0.15) me.cut = excess;
+      if (me.cut > excess) me.cut = Math.max(0, excess);   // never more than is over the buffer now
+      let skip = 0;
+      if (me.cut) {
+        if (me.cut >= buf.duration) { me.cut -= buf.duration; continue; }
+        if (me.cut > 0.02) skip = Math.floor(me.cut * rate);
+        me.cut = 0; me.exAt = null;
+      }
+      const XF = 0.008;
+      let play = buf, start = me.playTime;
+      if (skip && me.lastG && n - skip > XF * rate) {
+        play = ctx.createBuffer(chans, n - skip, rate);
+        for (let c = 0; c < chans; c++) play.getChannelData(c).set(buf.getChannelData(c).subarray(skip));
+        start = me.playTime - XF;                    // over the end of the scheduled sound, which fades out there
+        me.lastG.gain.setValueAtTime(1, start);
+        me.lastG.gain.linearRampToValueAtTime(0, me.playTime);
+      } else skip = 0;
+      if (isMain && typeof audioLatPlay === "function") audioLatPlay(me, base, me.rx - bytes.length + skip * frame, even - skip * frame, now, ctx, start);   // audiolat.js
       const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.connect(gain);
-      src.start(me.playTime);
-      me.playTime += buf.duration;
+      src.buffer = play;
+      const g = ctx.createGain();                    // each chunk its own gain: the crossfade of a later cut needs it
+      if (skip) { g.gain.setValueAtTime(0, start); g.gain.linearRampToValueAtTime(1, start + XF); }
+      src.connect(g);
+      g.connect(gain);
+      src.onended = () => g.disconnect();
+      src.start(start);
+      me.lastG = g;
+      me.playTime = start + play.duration;
     }
   } catch (e) {
     if (e.name === "AbortError") return true;
@@ -20569,7 +20616,8 @@ init();
   document.addEventListener("pointerdown", (e) => {
     if (owner && !pop.contains(e.target) && e.target !== owner) { pop.hidden = true; owner.classList.remove("open"); owner = null; }
   });
-  for (const card of document.querySelectorAll("#settingsCard .setting")) {
+  // also STATION-style blocks marked data-info (their title gets the icon): MIC TX AUDIO
+  for (const card of document.querySelectorAll("#settingsCard .setting, #settingsCard .sdg-b[data-info]")) {
     const notes = [...card.children].filter((n) => n.classList.contains("note") && !n.id && !n.hidden
       && !n.classList.contains("warn") && !n.classList.contains("error") && !n.querySelector("input, select, button, textarea"));
     if (!notes.length) continue;
@@ -20586,7 +20634,8 @@ init();
     btn.addEventListener("mouseleave", hide);
     btn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); if (owner === btn && !pop.hidden) hide(); else show(btn); });
     const row = card.firstElementChild && card.firstElementChild.classList.contains("row") ? card.firstElementChild : null;
-    if (row) { row.classList.add("has-i"); row.append(btn); } else card.append(btn);   // absolute, top right
+    if (card.matches(".sdg-b")) card.firstElementChild.append(btn);                    // in the block's title
+    else if (row) { row.classList.add("has-i"); row.append(btn); } else card.append(btn);   // absolute, top right
     card.append(box);
   }
 })();
@@ -20736,6 +20785,7 @@ function sdgShared() {
   out.push(sdgBlk("AUDIO", `<span class="v">MAIN ${active && active.name ? "VFO-" + escHtml(active.name) : "–"}</span><span>CUE ${cues.length ? escHtml(cues.join(" ")) : "–"}</span>` +
     (mutes.length ? `<span class="err">MUTE ${escHtml(mutes.join(" "))}</span>` : ""),
     "lit k-mon", "The VFO you listen to and the VFOs on CUE"));
+  if (typeof audioLatBlk === "function") out.push(audioLatBlk());   // AUDIO LATENCY (audiolat.js)
   return out.join("");
 }
 

@@ -2384,6 +2384,7 @@ body.map-only .ft8-map.map-only-box { flex-direction: column; }
 .set-i-pop { position: fixed; z-index: 1000; max-width: 420px; padding: 8px 10px; border: 1px solid var(--line2); border-radius: 6px;
   background: var(--set-card, #10161d); box-shadow: 0 6px 20px rgba(0, 0, 0, .6); font-size: 12px; line-height: 1.45; color: var(--text); }
 .set-i-pop[hidden] { display: none; }
+.set-i-pop { max-height: calc(100vh - 16px); overflow-y: auto; box-sizing: border-box; }   /* a long one (MIC TX AUDIO) scrolls */
 .set-i-pop .note { font-size: 12px; color: var(--text); }
 .set-i-pop .note + .note { margin-top: 6px; }
 .set-panel select, .set-panel input[type=number] { padding: 5px 9px; font-size: 13px; }
@@ -3675,10 +3676,12 @@ html.app-shell .r-master .r-logo { margin-top: 10px; }
 .sdg-shared { display: flex; flex-wrap: wrap; gap: 10px; }
 .sdg-shared .sdg-b { flex: 1 1 170px; max-width: 280px; }
 .sdg-scroll { overflow-x: auto; }
-.sdg-lanes { display: flex; flex-direction: column; gap: 8px; min-width: 1540px; }
-.sdg-lane { display: grid; grid-template-columns: minmax(108px, 1fr) minmax(130px, 1.3fr) minmax(224px, 2fr) minmax(76px, .7fr) minmax(104px, .95fr)
-    minmax(56px, .5fr) minmax(76px, .7fr) minmax(88px, .8fr) minmax(196px, 2.3fr) minmax(120px, 1.2fr) 210px; justify-content: stretch;
-  gap: 16px; align-items: stretch; padding: 6px; border: 1px solid transparent; border-radius: 8px; }
+/* 1400 px: the whole row fits the 1410 px of SETTINGS at a 1920 px window (was 1540: MAIN / CUE heads cut off on the
+   right); the minimums = what the blocks need (measured), the columns 12 px apart (was 16) */
+.sdg-lanes { display: flex; flex-direction: column; gap: 8px; min-width: 1400px; }
+.sdg-lane { display: grid; grid-template-columns: minmax(102px, 1fr) minmax(130px, 1.3fr) minmax(190px, 2fr) minmax(60px, .7fr) minmax(101px, .95fr)
+    minmax(53px, .5fr) minmax(75px, .7fr) minmax(81px, .8fr) minmax(168px, 2.3fr) minmax(98px, 1.2fr) 210px; justify-content: stretch;
+  gap: 16px 12px; align-items: stretch; padding: 6px; border: 1px solid transparent; border-radius: 8px; }
 .sdg-h { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; font-size: 11px; color: var(--muted); }
 .sdg-h b { font: 800 14px system-ui, sans-serif; color: var(--text); letter-spacing: .04em; }
 .sdg-h .f { font: 700 13px ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--text); white-space: nowrap; }
@@ -3698,7 +3701,7 @@ html.app-shell .r-master .r-logo { margin-top: 10px; }
 .sdg-b.off { opacity: .45; }
 .sdg-b.sdg-span { grid-column: 2 / -1; }
 /* the wire into a block (not into the first one after the VFO name) */
-.sdg-lane .sdg-b:not(:nth-child(2))::before { content: ""; position: absolute; left: -15px; top: 50%; width: 9px; border-top: 2px solid var(--muted); }
+.sdg-lane .sdg-b:not(:nth-child(2))::before { content: ""; position: absolute; left: -11px; top: 50%; width: 5px; border-top: 2px solid var(--muted); }
 .sdg-lane .sdg-b:not(:nth-child(2))::after { content: ""; position: absolute; left: -7px; top: calc(50% - 4px); border: 5px solid transparent;
   border-left: 6px solid var(--muted); border-right: 0; }
 .sdg-b .chips { display: flex; flex-wrap: wrap; gap: 3px; white-space: normal; }
@@ -3915,10 +3918,10 @@ html.app-shell .r-master .r-logo { margin-top: 10px; }
 .sdg-dabl > em { position: absolute; left: 50%; bottom: -14px; transform: translateX(-50%); padding: 0 6px; font: 700 9px system-ui, sans-serif;
   font-style: normal; letter-spacing: .06em; color: var(--muted); white-space: nowrap; }
 /* DSD: its own block before AUDIO, both in the AUDIO column */
-.sdg-pair { display: flex; gap: 16px; min-width: 0; }
+.sdg-pair { display: flex; gap: 12px; min-width: 0; }
 .sdg-pair > .sdg-dsd { flex: 0 0 auto; min-width: 84px; }
 .sdg-pair > .sdg-b:last-child { flex: 1 1 auto; }
-.sdg-lane .sdg-pair > .sdg-b:nth-child(2)::before { content: ""; position: absolute; left: -15px; top: 50%; width: 9px; border-top: 2px solid var(--muted); }
+.sdg-lane .sdg-pair > .sdg-b:nth-child(2)::before { content: ""; position: absolute; left: -11px; top: 50%; width: 5px; border-top: 2px solid var(--muted); }
 .sdg-lane .sdg-pair > .sdg-b:nth-child(2)::after { content: ""; position: absolute; left: -7px; top: calc(50% - 4px); border: 5px solid transparent;
   border-left: 6px solid var(--muted); border-right: 0; }
 /* SONDE MAP: the profile and the altitude / time chart under it share the height of the panel */

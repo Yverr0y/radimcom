@@ -49,7 +49,7 @@
   cv.style.pointerEvents = "none";
   cv.hidden = true;
   $("spectrum").after(cv);
-  let gl = null, prog = null, lineProg = null, buf = null, ibuf = null, idxCount = 0, M = 0, meshRows = 0;
+  let gl = null, prog = null, lineProg = null, buf = null, ibuf = null, sbuf = null, idxCount = 0, M = 0, meshRows = 0;
   let dataTex = null, rowTex = null, lutTex = null, texN = 0, texR = 0;
   let head = -1, count = 0, lutSig = "";
   const rowInfo = new Float32Array(2);
@@ -84,6 +84,8 @@
 
   const VS = `#version 300 es
   in vec2 aP;
+  in float aS;    // 0 = the surface; the skirt (the floor colour, so no background shows under the surface): 1 = down to
+                  // the bottom edge (under the front row), 2 / 3 = out to the left / right edge (beside the narrower back rows)
   uniform sampler2D uData; uniform sampler2D uRow;
   uniform float uHead, uR, uN, uCount, uViewC, uViewSpan, uD, uK, uHs, uLift, uFrac;
   uniform vec2 uH, uC;
@@ -114,7 +116,12 @@
     float d = (k < 0.5 ? 0.0 : k - 1.0 + uFrac) / (uR - 1.0);
     float p = 1.0 / (1.0 + d * uD);
     vDepth = d;
-    gl_Position = vec4((aP.x * 2.0 - 1.0) * p, -1.0 + (1.0 - p) * uK + h * uHs * p + uLift, d * 2.0 - 1.0 - uLift * 0.5, 1.0);
+    vec4 pos = vec4((aP.x * 2.0 - 1.0) * p, -1.0 + (1.0 - p) * uK + h * uHs * p + uLift, d * 2.0 - 1.0 - uLift * 0.5, 1.0);
+    if (aS > 0.5) { vT = 0.0; vH = 1.0; }   // the lowest colour of the waterfall as it is (vH 1: not darkened)
+    if (aS > 0.5 && aS < 1.5) pos.y = -1.0;
+    else if (aS > 1.5 && aS < 2.5) pos.x = -1.0;
+    else if (aS > 2.5) pos.x = 1.0;
+    gl_Position = pos;
   }`;
   const FS = `#version 300 es
   precision highp float;
@@ -141,6 +148,7 @@
     gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
     gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
     gl.bindAttribLocation(p, 0, "aP");
+    gl.bindAttribLocation(p, 1, "aS");
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     p.u = {};
@@ -176,6 +184,14 @@
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibuf);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
     idxCount = idx.length;
+    // the skirt, three strips of (x, row, kind): under the front row, left and right of the side edges
+    const s = [];
+    for (let i = 0; i < M; i++) s.push(i / (M - 1), 0, 0, i / (M - 1), 0, 1);
+    for (let k = 0; k < rows; k++) s.push(0, k, 0, 0, k, 2);
+    for (let k = 0; k < rows; k++) s.push(1, k, 0, 1, k, 3);
+    if (!sbuf) sbuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, sbuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(s), gl.STATIC_DRAW);
   }
   function texture() {
     const t = gl.createTexture();
@@ -272,9 +288,20 @@
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
       gl.enableVertexAttribArray(0);
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.disableVertexAttribArray(1);
+      gl.vertexAttrib1f(1, 0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibuf);
       gl.uniform1f(u.uLine, 0); gl.uniform1f(u.uLift, 0);
       gl.drawElements(gl.TRIANGLES, idxCount, gl.UNSIGNED_INT, 0);   // the surface only: ridge lines over it disturbed
+      // the skirt in the floor colour (behind the surface by depth, so the surface stays in front of it)
+      gl.bindBuffer(gl.ARRAY_BUFFER, sbuf);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 12, 0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 12, 8);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, M * 2);
+      gl.drawArrays(gl.TRIANGLE_STRIP, M * 2, rows * 2);
+      gl.drawArrays(gl.TRIANGLE_STRIP, M * 2 + rows * 2, rows * 2);
+      gl.disableVertexAttribArray(1);
     } catch (e) { fail(e); }
   };
 

@@ -20,7 +20,8 @@ its peak and the compressor's gain reduction, for the bubble under the passband 
 
 Settings for the whole station in data\\mictx.json; the output card is the one of FT8 TX AUDIO (the same DATA input).
 Cost: nothing while not transmitting (armed is only a flag); while transmitting the chain at 16 kHz, the ×3 filter and
-a 512-point FFT per block: ~1-2 % of one core, one output stream, < 1 MB.
+a 512-point FFT per block: ~1-2 % of one core, one output stream, < 1 MB. MIC NR (micnr.py, right after the
+microphone's EQ) adds ~1.6 % (DNR) / ~2 % (NR4) of one core while on (measured 2026-12-17, tests/test_micnr.py).
 """
 import base64
 import json
@@ -33,6 +34,7 @@ from flask import jsonify, request
 from scipy.signal import bilinear_zpk, butter, ellip, freqz_zpk, sosfilt, sosfilt_zi, zpk2sos
 
 import miccheck
+import micnr
 import rigfollow
 import ssbproc
 import tonesq
@@ -43,13 +45,15 @@ SETTINGS_FILE = "mictx.json"
 # steady deviation; MIC CHECK sets both sets from one test)
 DEFAULTS = {"mic_db": 0.0, "comp_db": 10.0, "ssb_db": -10.0, "fm_db": -10.0, "low_hz": 300, "high_hz": 2700,
             "preemph": False, "treble_db": 10.0, "clip_db": 3.0, "fm_comp_db": 6.0, "fm_treble_db": 0.0, "eq": {},
-            "dexp_db": ssbproc.GATE_DB, "dexp_depth_db": -ssbproc.GATE_FLOOR_DB}
+            "dexp_db": ssbproc.GATE_DB, "dexp_depth_db": -ssbproc.GATE_FLOOR_DB,
+            "nr": "", "nr_level": float(micnr.LEVEL_DEFAULT)}
+# NR: spectral noise reduction of the microphone (micnr.py): "" off, "dnr", "nr4"; nr_level 1-10 (6-30 dB)
 # DEXP (downward expander, USB / LSB / FM): under dexp_db (dBFS after Mic) the voice is a pause and goes down by
 # dexp_depth_db (0 = off): the room's noise between the words; MIC CHECK proposes the threshold from the room's noise
 LIMITS = {"mic_db": (-20.0, 40.0), "comp_db": (0.0, 20.0), "ssb_db": (-40.0, 0.0), "fm_db": (-40.0, 0.0),
           "low_hz": (100, 500), "high_hz": (2000, 3000), "treble_db": (0.0, 15.0), "clip_db": (0.0, 12.0),
           "fm_comp_db": (0.0, 20.0), "fm_treble_db": (0.0, 15.0), "dexp_db": (-70.0, -20.0),
-          "dexp_depth_db": (0.0, 40.0)}
+          "dexp_depth_db": (0.0, 40.0), "nr_level": (micnr.LEVEL_MIN, micnr.LEVEL_MAX)}
 HEADROOM = 4.0          # the page sends the microphone ×1/HEADROOM (12 dB), so no peak is cut in its 16-bit samples
 # Treble: a presence peak (RBJ peaking EQ) at TREBLE_HZ, the consonants that carry the words on HF SSB; the rest of the
 # voice stays (+3.5 dB at 1.5 kHz, -2.5 dB at 300-500 Hz against 1 kHz with 10 dB). Q chosen against the target curve
@@ -90,6 +94,10 @@ def clean(body, old):
             c[k] = type(DEFAULTS[k])(round(v, 1))
     if "preemph" in body:
         c["preemph"] = bool(body["preemph"])
+    if "nr" in body:
+        if body["nr"] not in micnr.ALGOS:
+            raise ValueError(f"nr is one of {', '.join(a or 'off' for a in micnr.ALGOS)}")
+        c["nr"] = body["nr"]
     if "eq" in body:                    # MIC CHECK: {microphone name: [dB of miccheck.EQ_F]}
         eq = body["eq"] or {}
         if not isinstance(eq, dict) or len(eq) > 20:
@@ -246,9 +254,12 @@ def _card_rate(device):
     return txaudio.find(device, "output")["rate"]
 
 
-def build(c, fs, mode, eq_gains=None, t0=0.0):
+def build(c, fs, mode, eq_gains=None, t0=0.0, nr=None):
     """The processing of one transmission (or of TEST, or of MIC CHECK's offline runs of its recording): settings c,
-    the mode (USB / LSB / FM), the microphone's EQ gains (MIC CHECK)."""
+    the mode (USB / LSB / FM), the microphone's EQ gains (MIC CHECK); nr: MIC NR's reducer kept between
+    transmissions (micnr.Keeper), None = a new one when NR is on."""
+    if nr is None:
+        nr = micnr.make(c.get("nr", ""), fs, c.get("nr_level", micnr.LEVEL_DEFAULT))
     fm = mode == "FM"
     comp = c["fm_comp_db"] if fm else c["comp_db"]
     treble = c["fm_treble_db"] if fm else c["treble_db"]
@@ -266,6 +277,7 @@ def build(c, fs, mode, eq_gains=None, t0=0.0):
             "pre": PreEmphasis(fs) if fm and c["preemph"] else None,
             "eq": Presence(fs, treble) if treble > 0 else None,
             "meq": miccheck.make_eq(fs, eq_gains),          # this microphone's EQ (MIC CHECK)
+            "nr": nr,                                       # MIC NR, right after it
             # LSB: turned over by SsbProc.out (on the analytic signal), with Clip 0 by the Inverter
             "inv": Inverter(fs, low_hz=c["low_hz"]) if mode == "LSB" and ssb is None else None,
             "up": Up(fs * UP, max(c["high_hz"], 3000.0)), "hist": np.zeros(SPEC_N),
@@ -278,14 +290,18 @@ def voice(s, x_in):
     x = x_in
     if s.get("meq") is not None:        # the microphone made neutral first (MIC CHECK), then the HF presence
         x = s["meq"].process(x)
+    if s.get("nr") is not None:         # MIC NR: the room's noise out before anything lifts it
+        x = np.asarray(s["nr"].process(x), np.float64)
     if s["eq"] is not None:
         x = s["eq"].process(x)
-    if s["pre"] is not None:
+    det = None
+    if s["pre"] is not None:            # FM: DEXP measures the voice before the pre-emphasis, as SSB's does
+        det = x
         x = s["pre"].process(x)
     if s.get("ssb") is not None:        # SSB: the analytic signal is kept for the output (s["z"]), its real part metered
         s["z"] = s["ssb"].analytic(x)
         return np.real(s["z"])
-    return s["chain"].process(x).astype(np.float64)
+    return s["chain"].process(x, det).astype(np.float64)
 
 
 class MicTx:
@@ -316,6 +332,7 @@ class MicTx:
         self.mic_name = ""              # the page's microphone (its name in the browser): picks its EQ (MIC CHECK)
         self.check = miccheck.Check()   # MIC CHECK: fed with the raw microphone of TEST while it runs
         self.check.cfg_fn = lambda: self.cfg   # its offline runs start from these settings
+        self.nr_keep = micnr.Keeper()   # MIC NR: its noise estimate kept from one transmission to the next
 
     @property
     def armed(self):
@@ -375,7 +392,8 @@ class MicTx:
     # ---------- the voice ----------
     def _build(self, mode):
         """The processing of one transmission (or of TEST) for the VFO's mode."""
-        return build(self.cfg, self.rate_in, mode, (self.cfg.get("eq") or {}).get(self.mic_name), self.clock())
+        nr = self.nr_keep.get(self.cfg["nr"], self.rate_in, self.cfg["nr_level"])
+        return build(self.cfg, self.rate_in, mode, (self.cfg.get("eq") or {}).get(self.mic_name), self.clock(), nr)
 
     def _start(self, mode):
         s = self._build(mode)

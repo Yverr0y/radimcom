@@ -122,7 +122,18 @@ Layout B
 - TOOLS group: HAMLOG | SETTINGS, COM | COD; AI group with ATC right of DIGI; the decoders group is now DEC.
 - COMPOSITE DECODER tab (COD key): decoders of all VFOs joined, a page per kind (ADS-B, ISM placeholders for now,
   template in static/cod.js); the COMPOSITE tab renamed COMPOSITE MAP.
+Performance
+- ~18 % less CPU for the whole station (5 VFOs measured live: 114 -> 93 % of one core): the channel decimator as one
+  matrix product (5.7x faster), the GRAVES fine waterfall in one complex64 FFT (2.5x), the spur filter and the
+  32x / 64x waterfall section without Python loops (2.7x). Same output.
+- Audio buffer of the page 100 ms instead of 150 (still grows by itself after a dropout): ~50 ms less latency
+  (~170 -> ~120 ms). With the faster DSP the gaps between audio blocks are at most ~116 ms (was ~175): 0 dropouts in
+  11 one-minute recordings on 5 VFOs at once.
 Spectrum and waterfall
+- 3D SPECTRUM: under its front edge and beside its back part the lowest waterfall colour, no background shows through.
+- WEBGL waterfall (WATERFALL SETTINGS > WEBGL, on by default): the main waterfall shown by WebGL2, a new row = one
+  line of a ring instead of moving the whole picture; off = 2D as before. No measurable CPU difference on a desktop
+  (Chrome, GT 1030), +4.5 MB video memory.
 - Zoom 32x from the finer FFT (23 Hz per point at 1.536 MS/s) as 64x: 2048 real points, not doubled ones; 3 waterfall
   rows per block at 32x / 64x. +~1.5 % CPU per VFO, only at 32x / 64x.
 Transceiver (FT-897)
@@ -132,6 +143,16 @@ Transceiver (FT-897)
   Nothing while off; on and sending ~0.2 % CPU on the server, ~25 KB.
 - SETTINGS > FT-897 in sub-pages CAT, FT8 and AUDIO (TX MON, MIC TX, BW TEST, MIC CHECK), the whole width, bigger graphs.
 - MIC CHECK shows the saved EQ of the chosen microphone also before it is opened (after a restart it showed 0).
+- MIC NR (SETTINGS > FT-897 > AUDIO > MIC TX AUDIO > NR): spectral noise reduction of the microphone, also under the
+  words (DEXP only lowers the pauses); DNR (steady noise) or NR4 (changing noise), level 1-10 = 6-30 dB; before the
+  compressor; the noise learnt stays between overs. Synthetic test: DNR -7 to -11 dB noise, cleaner voice; NR4 -8 to
+  -9 dB. +1.6 % (DNR) / +2 % (NR4) CPU while transmitting, +32 ms; nothing while off. Not tried on the air yet.
+- DEXP in FM cut quiet syllables (it measured the block's RMS after the pre-emphasis, ~11 dB stricter than USB): now
+  the same 1 ms peak as USB / LSB, before the pre-emphasis; one threshold for all modes.
+- MIC TX AUDIO: the explanations in the i bubble of the block instead of tooltips (long bubbles scroll).
+Settings
+- SETTINGS > RADIMCOM > AUDIO LATENCY: how old the MAIN VFO's sound is at the speaker, part by part from the dongle
+  to the sound card; stamps only while the block is shown.
 Decoders
 - FT8: the audio waterfall also on a VFO without the radio (RX only, no TX / RX marks).
 - GRAVES: the meteor showers active now (peak, ZHR) in the head of the page.

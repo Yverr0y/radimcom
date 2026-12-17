@@ -1,0 +1,10 @@
+/* SETTINGS › RADIMCOM › AUDIO LATENCY (audiolat.js): one compact block in the STATION row, sized in advance (nothing jumps) */
+.sdg-b.k-lat { --bc: #ff8a65; }
+/* its own line under the STATION row (#alatRow), the same gap as between the lines of that row */
+#alatRow { margin-top: 2px; }
+.sdg-b.k-lat .alat-v { display: inline-block; min-width: 7ch; font-variant-numeric: tabular-nums; }
+.sdg-b.k-lat .alat-mm { display: inline-block; min-width: 15ch; font-variant-numeric: tabular-nums; }
+/* the parts as one bar, each its share of the total (its name and ms in its tooltip) */
+.sdg-b.k-lat .alat-bar { display: inline-flex; align-self: center; width: 140px; height: 9px; gap: 1px; overflow: hidden;
+  border-radius: 2px; background: rgba(255, 255, 255, .06); }
+.sdg-b.k-lat .alat-bar > i { display: block; flex-basis: 0; min-width: 2px; height: 100%; }

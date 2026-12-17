@@ -76,8 +76,30 @@ Test beta (GitHub branch `1.4beta4`; continues 1.4beta3).
   tree of the DECODERS categories. ADS-B and ISM are placeholders for now; `static/cod.js` holds the template for
   contributors' pages. The COMPOSITE tab is renamed **COMPOSITE MAP**. No cost while the tab is closed.
 
+#### Performance
+
+- **~18 % less CPU for the whole station** (5 running VFOs measured live: 114 → 93 % of one core). The channel
+  decimator runs one matrix product instead of one per filter phase (5.7× faster, ~3.3 → ~0.4 % per VFO); the GRAVES
+  fine waterfall computes its three spectra in one complex64 FFT (2.5× faster, ~3.5 → ~1.5 %); the spur filter and the
+  32× / 64× waterfall section run without Python loops (2.7× faster). The output stays the same (differences at the
+  float32 rounding level; GRAVES waterfall 0.003 % of the cells by one step of 255).
+- **Audio ~50 ms sooner**: the page's audio buffer starts at 100 ms instead of 150 (it still grows by itself after a
+  dropout, as before). With the faster DSP the gaps between the server's audio blocks are at most ~116 ms (was
+  ~175 ms); 11 one-minute recordings on 5 VFOs at once, replayed with the page's logic: 0 dropouts, latency ~170 →
+  ~120 ms. Checked live in Chrome (no dropout, no dropped block in 60 s).
+
 #### Spectrum and waterfall
 
+- **WEBGL waterfall** (WATERFALL SETTINGS › WEBGL, on by default, per browser): the main waterfall is shown by WebGL2.
+  A new row goes into the picture as one line of a ring and one line of a texture, instead of moving the whole picture
+  down by a row; zoom, a moved section and a new height work on the picture as before. Off = the 2D drawing as before;
+  without WebGL2 the 2D drawing is used by itself. Measured (Chrome, GT 1030, 2048 × 550): no measurable difference
+  in browser CPU (the 2D copy already ran on the graphics card; the waterfall costs ~1 % of the page's main thread
+  either way), +4.5 MB of video memory. Kept as a switch for weaker graphics; the FT8, GRAVES, RTTY and phone
+  waterfalls stay 2D.
+- **3D SPECTRUM without gaps:** under the front edge of the surface and beside its narrower back part (left and right)
+  the lowest colour of the waterfall scheme fills in, so the spectrum background no longer shows through under the
+  surface. No measurable cost (three strips more in the same draw).
 - **Zoom 32×** takes its points from the finer FFT (65536 points, 23 Hz per point at 1.536 MS/s) as 64× did: 2048
   real points instead of the 47 Hz points doubled. At 32× and 64× the waterfall has 3 rows per block (~35 per second)
   instead of 4. Cost: +~1.5 % of one core per VFO (benchmark), only while the zoom is 32× or 64×.
@@ -97,6 +119,28 @@ Test beta (GitHub branch `1.4beta4`; continues 1.4beta3).
   them, the BW TEST and MIC CHECK graphs half the width and 120 px high; graphs are drawn again when the width changes.
 - **MIC CHECK** shows the saved EQ of the chosen microphone also before the microphone is opened (after a restart the
   faders stood at 0 although the EQ was kept and used).
+- **MIC NR – spectral noise reduction of the microphone** (SETTINGS › FT-897 › AUDIO › MIC TX AUDIO › NR, `micnr.py`):
+  the room's noise (fan, PC, hum) is taken out of the voice also under the words, in USB, LSB and FM; DEXP only turns
+  down the pauses. **DNR** (minimum statistics + Wiener, for a steady noise) or **NR4** (SPP-MMSE, follows a changing
+  noise), the receiver's two algorithms with 32 ms frames for the 16 kHz microphone; level 1–10 = 6–30 dB less noise
+  where there is no voice. Right after the microphone's EQ, before the compressor, so the compressor does not lift the
+  noise again. The noise learnt stays from one over to the next (the microphone is heard only while PTT is held).
+  Measured on synthetic speech with pink noise 20 dB under it: DNR level 3 / 6 lowers the noise in the pauses by
+  7.4 / 10.6 dB and the voice comes out cleaner (SNR 17.5 → 21 dB); NR4 by 8–9 dB with a little distortion of the
+  voice. Cost: +1.6 % (DNR) / +2 % (NR4) of one core while transmitting or in TEST, < 100 kB, +32 ms delay; nothing
+  while off. Not tried on the air yet.
+- **DEXP in FM cut quiet syllables:** FM's gate compared the block's RMS (and after the pre-emphasis), 3–15 dB under
+  the 1 ms peak that USB / LSB measure; with the same threshold FM opened only ~11 dB higher. Now FM measures the same
+  1 ms peak before the pre-emphasis: one DEXP threshold for all three modes (FM within ~3 dB of USB).
+- **MIC TX AUDIO without tooltips:** the explanation of every control is in the **i** bubble of the block's title
+  (long bubbles scroll).
+
+#### Settings
+
+- **SETTINGS › RADIMCOM › AUDIO LATENCY** (`audiolat.py`, `static/audiolat.js`): how old the sound of the MAIN VFO is
+  when the speaker plays it, part by part from the dongle to the sound card (the dongle's block, the DSP, the server's
+  queue, the network, the page's buffer, the card). The server stamps each audio block only while the block is shown
+  (asked once a second); otherwise two clock reads per block.
 
 #### Decoders
 
