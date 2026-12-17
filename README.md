@@ -18,6 +18,9 @@ What each part of the screen does: [annotated main screen](docs/images/main_anno
 > the spectrum and every decoder, while the stations stay. On 80 m: −8 to −15 dB, with DEEP the lines −13 to −30 dB.
 > No setting needed: the interference is found by itself. → [QRM](docs/qrm.md)
 
+![80 m waterfall: below, the comb of lines from a switching power supply; above, after QRM and SP were switched on, the lines are gone and the stations stay](docs/images/qrm_and_sp_effect.png)
+*QRM and SP on 80 m: the lower part of the waterfall is before, the upper part after they were switched on.*
+
 > [!NOTE]
 > **A word from us.** Thank you for visiting our project – we really appreciate it. We are Radim and Brano,
 > two radio amateurs, and RADIMCOM grew out of our years on the bands.
